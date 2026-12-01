@@ -44,7 +44,12 @@ type shell struct {
 	diffKey              string
 	diffStates           map[string]*editor.DiffState
 	diffTexts            map[string]string
+	commitMessage        string
+	commitAmend          bool
+	commitNoVerify       bool
+	commitRunning        bool
 	diagnostics          bool
+	externalDiagnostics  bool
 	page                 app.CommandEffect
 	query                string
 	showSearch           bool
@@ -138,6 +143,35 @@ func (s *shell) ShowSearch() {
 	s.showSearch = true
 }
 
+func (s *shell) notification(c *ui.Context, notification *app.Notification, external bool) {
+	if notification == nil {
+		return
+	}
+	diagnostics := &s.diagnostics
+	key := "diagnostics"
+	if external {
+		diagnostics = &s.externalDiagnostics
+		key = "external-diagnostics"
+	}
+	t := c.Theme()
+	notificationColor := t.Danger
+	if notification.Success {
+		notificationColor = t.Success
+	}
+	ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
+		ui.Text(c, notification.Summary).Grow(1).TextColor(notificationColor)
+		if external && ui.Button(c, "Refresh").Clicked() {
+			s.controller.RefreshProject()
+		}
+		if ui.Button(c.Key(key), "Diagnostics").Clicked() {
+			*diagnostics = !*diagnostics
+		}
+	})
+	if *diagnostics {
+		ui.Text(c, notification.Detail).Padding(6, 12).FontSize(11)
+	}
+}
+
 func (s *shell) view(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyO, s.chooseProject)
 	c.OnShortcut(ui.Cmd, ui.KeyS, s.save)
@@ -175,24 +209,8 @@ func (s *shell) view(c *ui.Context) {
 				}
 			})
 		}
-		notification := state.Notification
-		if state.ExternalChangeNotification != nil {
-			notification = state.ExternalChangeNotification
-		}
-		if notification != nil {
-			ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
-				ui.Text(c, notification.Summary).Grow(1).TextColor(t.Danger)
-				if state.ExternalChangeNotification != nil && ui.Button(c, "Refresh").Clicked() {
-					s.controller.RefreshProject()
-				}
-				if ui.Button(c, "Diagnostics").Clicked() {
-					s.diagnostics = !s.diagnostics
-				}
-			})
-			if s.diagnostics {
-				ui.Text(c, notification.Detail).Padding(6, 12).FontSize(11)
-			}
-		}
+		s.notification(c, state.Notification, false)
+		s.notification(c, state.ExternalChangeNotification, true)
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 				if ui.Button(c, "Files").Label(state.Messages.Explorer).FontSize(11).Clicked() {
