@@ -14,3 +14,14 @@
 - [ ] 发布构建无账号、AI、遥测、后台同步或自动更新，更新仅通知
 - [ ] 正式发布完成适当签名、macOS 公证与 Windows 分发验证
 - [ ] 发布证据区分实机通过、构建通过和未验证，不混淆结论
+
+## Comments
+
+- 2026-12-01: **Groundwork available.** `cmd/bygit-release` and
+  `internal/release` now produce reproducible macOS (universal/amd64/arm64)
+  and Windows (amd64/arm64) ZIP archives from committed source, with injected
+  version metadata, ad-hoc signing on macOS, and SHA256SUMS verification. This
+  is build and packaging groundwork only: real macOS and Windows install and
+  launch, Chinese IME, accessibility, performance, signing/notarization, and
+  distribution validation remain open. None of the acceptance boxes above are
+  checked.
