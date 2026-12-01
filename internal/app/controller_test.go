@@ -1202,8 +1202,8 @@ func TestControllerFallsBackToEnglishForUnsupportedLocales(t *testing.T) {
 				t.Fatal(err)
 			}
 			state := controller.State()
-			if state.Language != app.English || state.Messages.Preferences != "Preferences" {
-				t.Fatalf("locale %q produced language %q and label %q, want English fallback", locale, state.Language, state.Messages.Preferences)
+			if state.Language != app.English || state.Messages.Text(app.KeyPreferences) != "Preferences" {
+				t.Fatalf("locale %q produced language %q and label %q, want English fallback", locale, state.Language, state.Messages.Text(app.KeyPreferences))
 			}
 		})
 	}
@@ -1215,13 +1215,13 @@ func TestSystemLanguageChangeRefreshesShellLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := controller.State().Messages; got.Commands != "Commands" || got.EditorFontSize != "Editor font size" || got.Save != "Save" {
+	if got := controller.State().Messages; got.Text(app.KeyCommands) != "Commands" || got.Text(app.KeyEditorFontSize) != "Editor font size" || got.Text(app.KeySave) != "Save" {
 		t.Fatalf("English shell labels = %+v", got)
 	}
 
 	system.locale = "zh-Hans"
 	controller.RefreshSystem()
-	if got := controller.State().Messages; got.Commands != "命令" || got.EditorFontSize != "编辑器字体大小" || got.Save != "存储" {
+	if got := controller.State().Messages; got.Text(app.KeyCommands) != "命令" || got.Text(app.KeyEditorFontSize) != "编辑器字体大小" || got.Text(app.KeySave) != "存储" {
 		t.Fatalf("Simplified Chinese shell labels = %+v", got)
 	}
 }
@@ -1232,14 +1232,14 @@ func TestMenuMessagesAreLocalized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := controller.State().Messages; got.NewWindow != "New Window" || got.OpenProjectInNewWindow != "Open Project in New Window…" {
-		t.Fatalf("English menu labels = %q / %q", got.NewWindow, got.OpenProjectInNewWindow)
+	if got := controller.State().Messages; got.Text(app.KeyNewWindow) != "New Window" || got.Text(app.KeyOpenProjectInNewWindow) != "Open Project in New Window…" {
+		t.Fatalf("English menu labels = %q / %q", got.Text(app.KeyNewWindow), got.Text(app.KeyOpenProjectInNewWindow))
 	}
 
 	system.locale = "zh-Hans"
 	controller.RefreshSystem()
-	if got := controller.State().Messages; got.NewWindow != "新建窗口" || got.OpenProjectInNewWindow != "在新窗口中打开项目…" {
-		t.Fatalf("Simplified Chinese menu labels = %q / %q", got.NewWindow, got.OpenProjectInNewWindow)
+	if got := controller.State().Messages; got.Text(app.KeyNewWindow) != "新建窗口" || got.Text(app.KeyOpenProjectInNewWindow) != "在新窗口中打开项目…" {
+		t.Fatalf("Simplified Chinese menu labels = %q / %q", got.Text(app.KeyNewWindow), got.Text(app.KeyOpenProjectInNewWindow))
 	}
 }
 
@@ -1356,8 +1356,8 @@ func TestControllerFollowsSimplifiedChineseSystemLocale(t *testing.T) {
 	if state.Language != app.SimplifiedChinese {
 		t.Fatalf("language = %q, want %q", state.Language, app.SimplifiedChinese)
 	}
-	if state.Messages.Preferences != "偏好设置" {
-		t.Fatalf("preferences label = %q, want 偏好设置", state.Messages.Preferences)
+	if state.Messages.Text(app.KeyPreferences) != "偏好设置" {
+		t.Fatalf("preferences label = %q, want 偏好设置", state.Messages.Text(app.KeyPreferences))
 	}
 }
 

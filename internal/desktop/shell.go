@@ -478,19 +478,19 @@ func (s *shell) updateBanner(c *ui.Context, state app.State) {
 	color := t.Danger
 	switch check.Status {
 	case app.UpdateChecking:
-		text = messages.CheckingForUpdates
+		text = messages.Text(app.KeyCheckingForUpdates)
 	case app.UpdateAvailable:
-		text = fmt.Sprintf(messages.UpdateAvailable, check.LatestVersion, check.CurrentVersion)
+		text = fmt.Sprintf(messages.Text(app.KeyUpdateAvailable), check.LatestVersion, check.CurrentVersion)
 		color = t.Success
 	case app.UpdateUpToDate:
-		text = fmt.Sprintf(messages.UpdateUpToDate, check.CurrentVersion)
+		text = fmt.Sprintf(messages.Text(app.KeyUpdateUpToDate), check.CurrentVersion)
 		color = t.Success
 	case app.UpdateFailed:
-		text = fmt.Sprintf(messages.UpdateCheckFailed, check.Failure)
+		text = fmt.Sprintf(messages.Text(app.KeyUpdateCheckFailed), check.Failure)
 	case app.UpdateNotConfigured:
-		text = messages.UpdateFeedNotConfigured
+		text = messages.Text(app.KeyUpdateFeedNotConfigured)
 	case app.UpdateCancelled:
-		text = messages.UpdateCheckCancelled
+		text = messages.Text(app.KeyUpdateCheckCancelled)
 	default:
 		return
 	}
@@ -503,18 +503,18 @@ func (s *shell) updateBanner(c *ui.Context, state app.State) {
 		})
 		switch check.Status {
 		case app.UpdateChecking:
-			if ui.Button(c.Key("cancel-update"), messages.Cancel).Clicked() {
+			if ui.Button(c.Key("cancel-update"), messages.Text(app.KeyCancel)).Clicked() {
 				s.controller.CancelUpdateCheck()
 			}
 		case app.UpdateAvailable:
-			if ui.Button(c.Key("open-release"), messages.OpenReleasePage).Clicked() {
+			if ui.Button(c.Key("open-release"), messages.Text(app.KeyOpenReleasePage)).Clicked() {
 				s.openReleasePage()
 			}
-			if ui.Button(c.Key("dismiss-update"), messages.Close).Clicked() {
+			if ui.Button(c.Key("dismiss-update"), messages.Text(app.KeyClose)).Clicked() {
 				s.controller.DismissUpdateCheck()
 			}
 		default:
-			if ui.Button(c.Key("dismiss-update"), messages.Close).Clicked() {
+			if ui.Button(c.Key("dismiss-update"), messages.Text(app.KeyClose)).Clicked() {
 				s.controller.DismissUpdateCheck()
 			}
 		}
@@ -600,7 +600,7 @@ func (s *shell) view(c *ui.Context) {
 		if s.err != "" {
 			ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
 				ui.Text(c, s.err).Grow(1).TextColor(t.Danger)
-				if ui.Button(c, state.Messages.Close).Clicked() {
+				if ui.Button(c, state.Messages.Text(app.KeyClose)).Clicked() {
 					s.err = ""
 				}
 			})
@@ -610,7 +610,7 @@ func (s *shell) view(c *ui.Context) {
 		s.updateBanner(c, state)
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-				if ui.Button(c, "Files").Label(state.Messages.Explorer).FontSize(11).Clicked() {
+				if ui.Button(c, "Files").Label(state.Messages.Text(app.KeyExplorer)).FontSize(11).Clicked() {
 					s.showSearch = false
 					s.setSidebar(app.SidebarExplorer)
 				}
@@ -634,7 +634,7 @@ func (s *shell) view(c *ui.Context) {
 				if s.showSearch {
 					s.searchPanel(c)
 				} else {
-					ui.Text(c, state.Messages.Explorer).FontSize(12).Bold()
+					ui.Text(c, state.Messages.Text(app.KeyExplorer)).FontSize(12).Bold()
 				}
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
 				if !s.showSearch {
@@ -698,8 +698,8 @@ func (s *shell) view(c *ui.Context) {
 					s.documentContent(c)
 				} else {
 					ui.Column(c).Grow(1).Center().Children(func() {
-						ui.Text(c, state.Messages.SelectFile).FontSize(16)
-						ui.Text(c, state.Messages.FileOpenHint).TextColor(t.TextMuted)
+						ui.Text(c, state.Messages.Text(app.KeySelectFile)).FontSize(16)
+						ui.Text(c, state.Messages.Text(app.KeyFileOpenHint)).TextColor(t.TextMuted)
 					})
 				}
 				if s.editor != nil {
@@ -716,8 +716,8 @@ func (s *shell) welcome(c *ui.Context, state app.State) {
 	t := c.Theme()
 	ui.Column(c).Fill().Center().Gap(12).Children(func() {
 		ui.Text(c, "bygit").FontSize(30).Bold()
-		ui.Text(c, messages.Welcome).TextColor(t.TextMuted)
-		if ui.PrimaryButton(c, messages.OpenProject).Clicked() {
+		ui.Text(c, messages.Text(app.KeyWelcome)).TextColor(t.TextMuted)
+		if ui.PrimaryButton(c, messages.Text(app.KeyOpenProject)).Clicked() {
 			s.chooseProject()
 		}
 		ui.TextInput(c.Key("project-path"), &s.projectPath).Label("Project folder").Placeholder("/path/to/project").Width(420)
@@ -838,7 +838,7 @@ func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Mess
 	document := state.Document
 	t := c.Theme()
 	ui.Row(c).Height(46).Padding(6, 12).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		name := messages.NoFileSelected
+		name := messages.Text(app.KeyNoFileSelected)
 		if document.Path != "" {
 			name = document.Name
 			if document.Dirty {
@@ -859,7 +859,7 @@ func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Mess
 				s.toggleInlineBlame(document.Path)
 			}
 		}
-		if ui.Button(c, messages.Save).Disabled(document.Path == "" || !document.IsText() || !document.Dirty).Clicked() {
+		if ui.Button(c, messages.Text(app.KeySave)).Disabled(document.Path == "" || !document.IsText() || !document.Dirty).Clicked() {
 			s.save()
 		}
 	})

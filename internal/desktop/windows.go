@@ -252,11 +252,11 @@ func menuClick(action func()) func(*mygo.MenuItem, *mygo.Window) {
 // Quit in the application menu; other platforms put them in File.
 func menuItems(messages app.Messages, mac bool, actions menuActions) []*mygo.MenuItem {
 	file := []*mygo.MenuItem{
-		{Label: messages.NewWindow, Accelerator: "Cmd+N", Click: menuClick(actions.newWindow)},
-		{Label: messages.OpenProject, Accelerator: "Cmd+O", Click: menuClick(actions.openProject)},
-		{Label: messages.OpenProjectInNewWindow, Accelerator: "CmdOrCtrl+Shift+O", Click: menuClick(actions.openProjectInNewWindow)},
+		{Label: messages.Text(app.KeyNewWindow), Accelerator: "Cmd+N", Click: menuClick(actions.newWindow)},
+		{Label: messages.Text(app.KeyOpenProject), Accelerator: "Cmd+O", Click: menuClick(actions.openProject)},
+		{Label: messages.Text(app.KeyOpenProjectInNewWindow), Accelerator: "CmdOrCtrl+Shift+O", Click: menuClick(actions.openProjectInNewWindow)},
 		mygo.Separator(),
-		{Label: messages.Save, Accelerator: "Cmd+S", Click: menuClick(actions.save)},
+		{Label: messages.Text(app.KeySave), Accelerator: "Cmd+S", Click: menuClick(actions.save)},
 	}
 	if mac {
 		file = append(file,
@@ -266,8 +266,8 @@ func menuItems(messages app.Messages, mac bool, actions menuActions) []*mygo.Men
 	} else {
 		file = append(file,
 			mygo.Separator(),
-			&mygo.MenuItem{Label: messages.CheckForUpdates, Click: menuClick(actions.checkUpdates)},
-			&mygo.MenuItem{Label: messages.Preferences, Accelerator: "CmdOrCtrl+,", Click: menuClick(actions.preferences)},
+			&mygo.MenuItem{Label: messages.Text(app.KeyCheckForUpdates), Click: menuClick(actions.checkUpdates)},
+			&mygo.MenuItem{Label: messages.Text(app.KeyPreferences), Accelerator: "CmdOrCtrl+,", Click: menuClick(actions.preferences)},
 			mygo.Separator(),
 			&mygo.MenuItem{Role: mygo.RoleQuit},
 		)
@@ -277,9 +277,9 @@ func menuItems(messages app.Messages, mac bool, actions menuActions) []*mygo.Men
 	if mac {
 		items = append(items, &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
-			{Label: messages.CheckForUpdates, Click: menuClick(actions.checkUpdates)},
+			{Label: messages.Text(app.KeyCheckForUpdates), Click: menuClick(actions.checkUpdates)},
 			mygo.Separator(),
-			{Label: messages.Preferences, Accelerator: "CmdOrCtrl+,", Click: menuClick(actions.preferences)},
+			{Label: messages.Text(app.KeyPreferences), Accelerator: "CmdOrCtrl+,", Click: menuClick(actions.preferences)},
 			mygo.Separator(),
 			{Role: mygo.RoleServices},
 			mygo.Separator(),
@@ -291,13 +291,13 @@ func menuItems(messages app.Messages, mac bool, actions menuActions) []*mygo.Men
 		}})
 	}
 	items = append(items,
-		&mygo.MenuItem{Label: messages.File, Submenu: file},
+		&mygo.MenuItem{Label: messages.Text(app.KeyFile), Submenu: file},
 		&mygo.MenuItem{Role: mygo.RoleEditMenu},
 		&mygo.MenuItem{Label: "Search", Submenu: []*mygo.MenuItem{
 			{Label: "Find in Project…", Accelerator: "CmdOrCtrl+Shift+F", Click: menuClick(actions.search)},
 		}},
-		&mygo.MenuItem{Label: messages.Commands, Submenu: []*mygo.MenuItem{
-			{Label: messages.Commands, Accelerator: "CmdOrCtrl+Shift+P", Click: menuClick(actions.commands)},
+		&mygo.MenuItem{Label: messages.Text(app.KeyCommands), Submenu: []*mygo.MenuItem{
+			{Label: messages.Text(app.KeyCommands), Accelerator: "CmdOrCtrl+Shift+P", Click: menuClick(actions.commands)},
 		}},
 		&mygo.MenuItem{Role: mygo.RoleWindowMenu},
 	)

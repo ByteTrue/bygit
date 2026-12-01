@@ -41,18 +41,12 @@ var (
 
 // Commands returns finite built-in commands matching a case-insensitive query.
 func (c *Controller) Commands(query string) []Command {
-	chinese := c.State().Language == SimplifiedChinese
+	language := c.State().Language
 	commands := []Command{
-		{ID: CommandPreferences, Title: "Preferences", Enabled: true},
-		{ID: CommandShowAll, Title: "Show All Commands", Enabled: true},
-		{ID: CommandCheckUpdates, Title: "Check for Updates…", Enabled: true},
-		{ID: CommandQuit, Title: "Quit", Enabled: true},
-	}
-	if chinese {
-		commands[0].Title = "偏好设置"
-		commands[1].Title = "显示所有命令"
-		commands[2].Title = "检查更新…"
-		commands[3].Title = "退出"
+		{ID: CommandPreferences, Title: Text(language, KeyPreferences), Enabled: true},
+		{ID: CommandShowAll, Title: Text(language, KeyShowAllCommands), Enabled: true},
+		{ID: CommandCheckUpdates, Title: Text(language, KeyCheckForUpdates), Enabled: true},
+		{ID: CommandQuit, Title: Text(language, KeyQuit), Enabled: true},
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
 	matches := make([]Command, 0, len(commands))
