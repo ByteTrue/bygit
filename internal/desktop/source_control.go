@@ -327,6 +327,23 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			if ui.Button(c, "Stash").Disabled(s.stashRunning).Clicked() {
 				s.createStash()
 			}
+			stageable, staged := false, false
+			for _, change := range state.Changes {
+				switch change.Area {
+				case app.WorkingTree, app.Untracked, app.Conflicts:
+					stageable = true
+				case app.Staged:
+					staged = true
+				}
+			}
+			ui.Row(c).Gap(6).Children(func() {
+				if ui.Button(c, "Stage All").Disabled(s.batchRunning || !stageable).Clicked() {
+					s.stageAll()
+				}
+				if ui.Button(c, "Unstage All").Disabled(s.batchRunning || !staged).Clicked() {
+					s.unstageAll()
+				}
+			})
 		}
 		if state.IsRepository && !state.Loading && len(state.Changes) == 0 {
 			ui.Text(c, "No changes").TextColor(t.TextMuted)
@@ -469,6 +486,36 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			return
 		}
 		s.syncDiff(state.Project.Root, state.Diff)
+		if state.Diff.Editable && s.diffMatches(state) {
+			hunk, hunkOK := s.currentHunkSelection()
+			lines, linesOK := s.selectedLinesSelection()
+			ui.Row(c).Padding(0, 12).Gap(6).Children(func() {
+				switch state.Selected.Area {
+				case app.WorkingTree, app.Untracked:
+					if ui.Button(c, "Stage Hunk").Disabled(!hunkOK).Clicked() {
+						s.stageDiffSelection(hunk)
+					}
+					if ui.Button(c, "Stage Lines").Disabled(!linesOK).Clicked() {
+						s.stageDiffSelection(lines)
+					}
+				case app.Staged:
+					if ui.Button(c, "Unstage Hunk").Disabled(!hunkOK).Clicked() {
+						s.unstageDiffSelection(hunk)
+					}
+					if ui.Button(c, "Unstage Lines").Disabled(!linesOK).Clicked() {
+						s.unstageDiffSelection(lines)
+					}
+				}
+				if state.Selected.Area == app.WorkingTree {
+					if ui.Button(c, "Discard Hunk").Disabled(!hunkOK).Clicked() {
+						s.discardDiffSelection(hunk)
+					}
+					if ui.Button(c, "Discard Lines").Disabled(!linesOK).Clicked() {
+						s.discardDiffSelection(lines)
+					}
+				}
+			})
+		}
 		if s.diff != nil {
 			editor.DiffView(c, s.diff).Grow(1).FillWidth()
 			if s.diff.Editable && s.diff.New != nil {
@@ -672,6 +719,136 @@ func (s *shell) discardSelected() {
 	})
 }
 
+func (s *shell) stageAll() {
+	if s.batchRunning {
+		return
+	}
+	s.batchRunning = true
+	s.run(func() {
+		err := s.controller.StageAll(context.Background())
+		s.update(func() {
+			s.batchRunning = false
+			if err != nil {
+				s.err = fmt.Sprint(err)
+			}
+		})
+	})
+}
+
+func (s *shell) unstageAll() {
+	if s.batchRunning {
+		return
+	}
+	s.batchRunning = true
+	s.run(func() {
+		err := s.controller.UnstageAll(context.Background())
+		s.update(func() {
+			s.batchRunning = false
+			if err != nil {
+				s.err = fmt.Sprint(err)
+			}
+		})
+	})
+}
+
+func (s *shell) stageDiffSelection(selection app.DiffSelection) {
+	state := s.controller.Snapshot()
+	if state.Selected == nil {
+		return
+	}
+	change := *state.Selected
+	s.run(func() {
+		if err := s.controller.StageDiffSelection(context.Background(), change, selection); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) unstageDiffSelection(selection app.DiffSelection) {
+	state := s.controller.Snapshot()
+	if state.Selected == nil {
+		return
+	}
+	change := *state.Selected
+	s.run(func() {
+		if err := s.controller.UnstageDiffSelection(context.Background(), change, selection); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) discardDiffSelection(selection app.DiffSelection) {
+	state := s.controller.Snapshot()
+	if state.Selected == nil {
+		return
+	}
+	confirmation, err := s.controller.RequestDiscardDiffSelection(*state.Selected, selection)
+	if err != nil {
+		s.err = fmt.Sprint(err)
+		return
+	}
+	s.run(func() {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Discard selected lines?",
+			Message: confirmation.Path, Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Discard"}, DefaultButton: 0, CancelButton: 0,
+			DestructiveButtons: []int{1},
+		})
+		if err != nil {
+			s.controller.CancelDiscard()
+			s.setError(err)
+			return
+		}
+		if result.Button != 1 {
+			s.controller.CancelDiscard()
+			s.update(func() {})
+			return
+		}
+		if err := s.controller.ConfirmDiscard(context.Background(), confirmation); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) diffMatches(state app.State) bool {
+	if state.Diff == nil || s.diff == nil {
+		return false
+	}
+	return s.diffStates[diffStateKey(state.Project.Root, state.Diff, "")] == s.diff
+}
+
+func (s *shell) currentHunkSelection() (app.DiffSelection, bool) {
+	if s.diff == nil {
+		return app.DiffSelection{}, false
+	}
+	hunk, inside := s.diff.CurrentHunk()
+	if !inside || hunk < 0 {
+		return app.DiffSelection{}, false
+	}
+	return app.DiffSelection{Hunk: hunk}, true
+}
+
+func (s *shell) selectedLinesSelection() (app.DiffSelection, bool) {
+	if s.diff == nil {
+		return app.DiffSelection{}, false
+	}
+	lines, ok := s.diff.SelectedLines()
+	if !ok {
+		return app.DiffSelection{}, false
+	}
+	side := app.NewLines
+	if lines.Side == editor.DiffOld {
+		side = app.OldLines
+	}
+	return app.DiffSelection{Lines: &app.LineSelection{Side: side, Start: lines.Start + 1, End: lines.End + 1}}, true
+}
+
 func areaName(area app.ChangeArea) string {
 	switch area {
 	case app.WorkingTree:
@@ -689,12 +866,16 @@ func areaName(area app.ChangeArea) string {
 	}
 }
 
+func diffStateKey(root string, diff *app.DiffView, scope string) string {
+	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", scope, root, diff.Path, diff.OldPath, diff.Area)
+}
+
 func (s *shell) syncDiff(root string, diff *app.DiffView, scopes ...string) {
 	scope := ""
 	if len(scopes) > 0 {
 		scope = scopes[0]
 	}
-	key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", scope, root, diff.Path, diff.OldPath, diff.Area)
+	key := diffStateKey(root, diff, scope)
 	layout := editor.DiffSplit
 	if diff.Layout == app.Inline {
 		layout = editor.DiffUnified
@@ -702,6 +883,7 @@ func (s *shell) syncDiff(root string, diff *app.DiffView, scopes ...string) {
 	if state := s.diffStates[key]; state != nil {
 		state.Layout = layout
 		state.Editable = diff.Editable
+		state.LineSelection = true
 		state.ExpandUnchanged = diff.ContextLines > 3
 		if state.Old.String() != diff.OldText {
 			state.Old.Edit(editor.Edit{Start: 0, End: state.Old.Len(), Text: diff.OldText})
@@ -740,7 +922,7 @@ func (s *shell) syncDiff(root string, diff *app.DiffView, scopes ...string) {
 		}
 		patch.Hunks = append(patch.Hunks, converted)
 	}
-	state := &editor.DiffState{Inline: editor.DiffInlineChar, ExpandUnchanged: diff.ContextLines > 3, Editable: diff.Editable}
+	state := &editor.DiffState{Inline: editor.DiffInlineChar, ExpandUnchanged: diff.ContextLines > 3, Editable: diff.Editable, LineSelection: true}
 	if err := state.SetPatchFiles(patch, diff.OldText, diff.CurrentText); err != nil {
 		s.err = fmt.Sprintf("prepare diff: %v", err)
 		s.diff = nil

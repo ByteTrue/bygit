@@ -17,7 +17,7 @@ other extension as part of the reference product.
 | Built-in Git extension version | 10.0.0 |
 | VS Code documentation commit | d4293d9dff92ac20e9efded4bb85fc2b0ed3d81a |
 | Documentation DateApproved | 11/25/2026 |
-| bygit branch | ticket/26-commit-options |
+| bygit branch | ticket/25-hunk-staging |
 | Host | macOS 27.0.1 (build 26A434), arm64 |
 | Go | go1.27.3 darwin/arm64 |
 | Git | 2.54.0 (Apple Git-157) |
@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 114 |
-| Difference | 27 |
+| Match, including Match (superset) | 123 |
+| Difference | 18 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -84,7 +84,10 @@ The pinned documentation states these comparisons in the diff section of staging
 The built-in Git extension exposes whole-file operations and line or hunk operations.
 commands.ts:1700 and 2048 are the file commands; commands.ts:1718 and 1727 are hunk and
 selection staging; commands.ts:1989 is selected-range revert; staging.ts:16 applies line
-changes. The bygit Controller is intentionally per-file today.
+changes. The bygit Controller exposes whole-file commands plus StageDiffSelection,
+UnstageDiffSelection, RequestDiscardDiffSelection, StageAll, and UnstageAll. Partial
+operations rebuild a patch from the selected units and pass it to system Git, so filters
+and line endings stay Git's responsibility.
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -92,11 +95,11 @@ changes. The bygit Controller is intentionally per-file today.
 | C2 | Unstage a whole file | commands.ts:2048 git.unstage; commands.ts:2140 unstageFile | UnstageChange runs git reset for the path without touching working bytes | internal/app/controller_test.go:748 TestUnstageChangeRestoresTheIndexWithoutRevertingWorkingText | Match |
 | C3 | Discard a tracked file after confirmation | commands.ts:1971 revertChange; staging-commits discard description | RequestDiscard and ConfirmDiscard use a nonce and git restore --worktree | internal/app/controller_test.go:864 TestDiscardRequiresConfirmationAndRestoresWorkingTreeFromIndex | Match |
 | C4 | Discard an untracked file after confirmation | commands.ts:1971; built-in Git deletes the untracked resource | ConfirmDiscard deletes only the confirmed untracked file | internal/app/controller_test.go:913 TestConfirmedDiscardDeletesOnlyTheUntrackedFile | Match |
-| C5 | Stage a hunk or selected lines | commands.ts:1718 git.diff.stageHunk; commands.ts:1727 stageSelection; staging.ts:16 applyLineChanges | No hunk or line staging command exists in Controller; only whole files | No executable test: source audit of internal/app/source_control.go shows StageChange takes a Change, not a range; internal/app/controller_test.go:715 proves file scope only | Difference: per-hunk staging is not implemented |
-| C6 | Unstage a hunk or selected lines | commands.ts:2048 and 2079 unstageSelectedRanges | No hunk or line unstaging command exists | No executable test: source audit of internal/app/source_control.go | Difference: not implemented |
-| C7 | Discard a hunk or selected lines | commands.ts:1989 revertSelectedRanges | No hunk or line discard command exists | No executable test: source audit of internal/app/source_control.go | Difference: not implemented |
-| C8 | Stage all changes | commands.ts:1598 stageAll, including tracked and untracked | No StageAll command; callers must stage files individually | No executable test: source audit of internal/app/source_control.go; internal/app/controller_test.go:715 proves per-file staging | Difference: no stage-all command |
-| C9 | Unstage all changes | commands.ts:2074 unstageAll | No UnstageAll command; callers must unstage files individually | No executable test: source audit of internal/app/source_control.go; internal/app/controller_test.go:748 proves per-file unstaging | Difference: no unstage-all command |
+| C5 | Stage a hunk or selected lines | commands.ts:1718 git.diff.stageHunk; commands.ts:1727 stageSelection; staging.ts:16 applyLineChanges | StageDiffSelection re-reads the selected file, rejects unsaved/stale/binary/oversize/conflict/renamed input, rebuilds only the selected units as a patch, and applies it to the index with git apply --cached --recount; the Diff View exposes Stage Hunk and Stage Lines | internal/app/hunk_staging_test.go:71 TestStageHunkStagesOnlyThatHunk; internal/app/hunk_staging_test.go:115 TestStageSelectedLinesStagesOnlyThoseAddedLines; internal/app/hunk_staging_test.go:148 TestStageSelectedLinesRejectsSplittingAReplacementBlock; internal/desktop/shell_test.go:693 TestSourceControlStagesHunkThenAllAndUnstagesAll; internal/desktop/shell_test.go:808 TestSourceControlStagesAndUnstagesSelectedLines | Match: hunk and line staging use the same system-Git index semantics as VS Code |
+| C6 | Unstage a hunk or selected lines | commands.ts:2048 and 2079 unstageSelectedRanges | UnstageDiffSelection rebuilds the inverse of the selected units and applies it to the index; unstaging every line of a newly added file removes the index entry | internal/app/hunk_staging_test.go:177 TestUnstageHunkRestoresOnlyThatHunkInTheIndex; internal/app/hunk_staging_test.go:214 TestUnstageSelectedLineKeepsOtherLinesStagedForNewFile; internal/app/hunk_staging_test.go:239 TestUnstageEveryLineRemovesTheIndexEntryForANewFile; internal/desktop/shell_test.go:808 TestSourceControlStagesAndUnstagesSelectedLines | Match: selected lines leave the index while the working tree and other staged lines stay byte-identical |
+| C7 | Discard a hunk or selected lines | commands.ts:1989 revertSelectedRanges | RequestDiscardDiffSelection returns a nonce-bound confirmation explaining the impact and defaults to Cancel; confirming restores only the selected units from the index without touching other working lines | internal/app/hunk_staging_test.go:266 TestDiscardHunkRequiresConfirmationAndRestoresOnlyThatHunk; internal/app/hunk_staging_test.go:329 TestPartialDiscardRejectsStaleDiffSnapshot | Match: discard requires explicit confirmation and restores only the selected hunk or lines |
+| C8 | Stage all changes | commands.ts:1598 stageAll, including tracked and untracked | StageAll re-reads status, refuses the whole batch on any unsaved edit or unresolved conflict markers, runs git add -A, and refreshes groups and diff | internal/app/hunk_staging_test.go:351 TestStageAllStagesTrackedAndUntrackedChanges; internal/app/hunk_staging_test.go:384 TestStageAllRejectsTheWholeBatchWhenAnyPathHasUnsavedEdits; internal/app/hunk_staging_test.go:555 TestPartialOperationsRejectConflictPaths; internal/desktop/shell_test.go:693 TestSourceControlStagesHunkThenAllAndUnstagesAll | Match: tracked and untracked changes enter the index in one command with all-or-nothing safety checks |
+| C9 | Unstage all changes | commands.ts:2074 unstageAll | UnstageAll refuses unsaved edits and conflict paths, runs git reset (or removes index entries before the first commit), and leaves untracked or working changes in place | internal/app/hunk_staging_test.go:414 TestUnstageAllRestoresTheIndexAndKeepsWorkingTreeBytes; internal/app/hunk_staging_test.go:458 TestUnstageAllWorksBeforeTheFirstCommit; internal/app/hunk_staging_test.go:581 TestUnstageAllRejectsConflictPathsWithoutResettingThem; internal/desktop/shell_test.go:693 TestSourceControlStagesHunkThenAllAndUnstagesAll | Match: every staged path leaves the index and working bytes are preserved, including an unborn HEAD |
 
 ## D. Commit, amend, no-verify, and undo
 
@@ -247,8 +250,8 @@ either, so this is excluded rather than presented as a bygit omission.
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | K1 | Project history graph with parents, refs, and lanes | history, Source Control Graph | The graph exposes merge parents, branch references, stable lanes, and edges | internal/app/history_graph_test.go:14 TestProjectHistoryExposesMergeParentsAndBranchReferences; internal/app/history_graph_test.go:65 TestHistoryGraphAssignsStableLanesEdgesAndReferencesForRealMerge | Match |
-| K2 | File history, following renames | history, file history and Timeline | ShowFileHistory uses git log --follow and filters the selected file | internal/app/branches_test.go:271 TestHistoryUsesRealGitAndFiltersFileCommits | Match |
-| K3 | Open an immutable historical file version | history, open file at revision | OpenHistoryVersion opens a read-only historical blob without changing the worktree | internal/app/branches_test.go:317 TestHistoryOpensImmutableVersionAndRealCommitDiffWithoutChangingWorktree | Match |
+| K2 | File history, following renames | history, file history and Timeline | ShowFileHistory uses git log --follow and filters the selected file | internal/app/branches_test.go:280 TestHistoryUsesRealGitAndFiltersFileCommits | Match |
+| K3 | Open an immutable historical file version | history, open file at revision | OpenHistoryVersion opens a read-only historical blob without changing the worktree | internal/app/branches_test.go:326 TestHistoryOpensImmutableVersionAndRealCommitDiffWithoutChangingWorktree | Match |
 | K4 | Open a commit diff | history, inspect commit | OpenCommitDiff loads the structured read-only commit diff | internal/app/commit_diff_test.go:11 TestCommitDiffProvidesStructuredReadOnlyDiffForEveryChangedFile | Match |
 | K5 | Multi-file diff for a change set or commit | package.json:159 git.openAllChanges | ShowMultiDiff reviews all real changes and can open one editable diff | internal/app/multi_diff_test.go:10 TestMultiDiffReviewsRealChangesAndOpensEditableSingleDiff | Match |
 | K6 | Blame committed and working lines | history, blame editor decoration and status bar | ShowBlame attributes committed and working lines, including NotCommitted | internal/app/blame_test.go:11 TestBlameAttributesCommittedAndWorkingLinesAndJumpsToCommitDiff | Match |
@@ -301,8 +304,10 @@ products that are not part of VS Code's built-in Git.
 
 ## Fixed gaps
 
-Two acceptance gaps were closed in this ticket. They are the only production change and
-the only new evidence test added for a previously unproven group.
+Two acceptance gaps were closed in the ticket that produced the main record. They are
+the only production changes and new evidence tests from that pass. The five gaps that
+follow were closed later by follow-up ticket 25 and are held to the same executable
+standard.
 
 1. Undoing the repository's first commit. The Controller previously ran reset --soft HEAD~1
    and failed on a root commit. It now inspects rev-list --parents and, for a root commit,
@@ -316,18 +321,64 @@ the only new evidence test added for a previously unproven group.
    unique file contents so Git cannot pair the rename with an unrelated deletion. Evidence:
    internal/app/controller_test.go:298 TestSourceControlGroupsDeletedAndRenamedPaths.
 
-No other production behavior was changed while writing this record. The remaining gaps
-below are deliberately recorded rather than hidden or silently dropped.
+3. Hunk and selected-line staging. StageDiffSelection rebuilds a patch for the selected
+   units and applies it with git apply --cached --recount, so the working tree is never
+   modified. It rejects a stale snapshot, unsaved edits, binary or oversize content,
+   conflict paths, renames, and a line selection that splits a replacement block before
+   Git runs. Evidence: internal/app/hunk_staging_test.go
+   TestStageHunkStagesOnlyThatHunk, TestStageSelectedLinesStagesOnlyThoseAddedLines,
+   TestStageSelectedLinesRejectsSplittingAReplacementBlock,
+   TestPartialStageRejectsStaleDiffSnapshot,
+   TestPartialStageRejectsUnsavedEditsWithoutTouchingTheIndex,
+   TestPartialStageRejectsBinaryDiff, TestPartialStageRejectsOversizeText, and
+   TestPartialOperationsRejectConflictPaths; the desktop flow is covered by
+   internal/desktop/shell_test.go TestSourceControlStagesHunkThenAllAndUnstagesAll and
+   TestSourceControlStagesAndUnstagesSelectedLines. Source:
+   internal/app/diff_selection.go.
+
+4. Hunk and selected-line unstaging. UnstageDiffSelection applies the inverse selection
+   to the index and leaves other staged hunks in place. Unstaging every line of a newly
+   added file removes its index entry instead of leaving an empty file. Evidence:
+   internal/app/hunk_staging_test.go TestUnstageHunkRestoresOnlyThatHunkInTheIndex,
+   TestUnstageSelectedLineKeepsOtherLinesStagedForNewFile,
+   TestUnstageEveryLineRemovesTheIndexEntryForANewFile, and
+   TestPartialUnstageRejectsRenamedPath.
+
+5. Hunk and selected-line discard. RequestDiscardDiffSelection records a nonce-bound
+   pending discard, and the native dialog defaults to Cancel. Confirming restores only
+   the selected lines from the index with git apply --recount and rechecks the snapshot
+   first. Evidence: internal/app/hunk_staging_test.go
+   TestDiscardHunkRequiresConfirmationAndRestoresOnlyThatHunk and
+   TestPartialDiscardRejectsStaleDiffSnapshot; internal/desktop/shell_test.go
+   TestSourceControlStagesHunkThenAllAndUnstagesAll covers the hunk action surface.
+
+6. Stage All. StageAll reads fresh status and refuses the whole batch if any changed path
+   has unsaved edits or an unresolved conflict marker, then runs git add -A for tracked
+   and untracked files and refreshes the groups and diff. Evidence:
+   internal/app/hunk_staging_test.go TestStageAllStagesTrackedAndUntrackedChanges,
+   TestStageAllRejectsTheWholeBatchWhenAnyPathHasUnsavedEdits, and
+   TestPartialOperationsRejectConflictPaths; internal/desktop/shell_test.go
+   TestSourceControlStagesHunkThenAllAndUnstagesAll.
+
+7. Unstage All. UnstageAll refuses unsaved edits and conflict paths, then restores the
+   index with git reset -q, or git rm -r --cached for a repository without HEAD, and
+   leaves untracked files untracked. Evidence: internal/app/hunk_staging_test.go
+   TestUnstageAllRestoresTheIndexAndKeepsWorkingTreeBytes,
+   TestUnstageAllWorksBeforeTheFirstCommit, and
+   TestUnstageAllRejectsConflictPathsWithoutResettingThem; internal/desktop/shell_test.go
+   TestSourceControlStagesHunkThenAllAndUnstagesAll.
+
+No other production behavior was changed by the ticket 25 acceptance pass. Ticket 26's
+commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. The
+remaining gaps below are deliberately recorded rather than hidden or silently dropped.
 
 ## Documented differences and rationale
 
-Per-hunk and per-line staging, unstaging, and discard are absent because bygit's shared
-Controller command boundary is currently file-oriented. The ticket allowed per-hunk work
-"if implemented"; it is not implemented, so this remains a visible difference rather than
-a claimed match. Stage-all and unstage-all remain absent for the same reason: they are
-outside the implemented command surface and are recorded as gaps rather than expanded
-during an acceptance pass. Commit-all, empty commit, and signoff were implemented by
-ticket 26 and are recorded in D8-D11 with executable evidence.
+Commit-all, empty commit, signoff, and the separate merge-commit undo confirmation were
+implemented by ticket 26 and are recorded in D8-D11 with executable evidence. Per-hunk
+and per-line stage, unstage, and discard, plus Stage All and Unstage All, were implemented
+by ticket 25 and are no longer differences; the fixed-gaps record above names their
+executable evidence.
 
 Branch creation now defaults to switching and accepts an arbitrary start point, with an
 explicit Create only option for ref-only creation. Unmerged branch deletion follows VS
@@ -358,13 +409,13 @@ differences and are listed individually above rather than folded into a general 
 
 ## Follow-up ownership
 
-Every Difference row is owned by one of the follow-up tickets below. None is a catch-all
-backlog item; each names the exact matrix rows it must convert to Match or to a documented
-bygit-specific decision.
+Every remaining Difference row is owned by one of the follow-up tickets below. None is a
+catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
+documented bygit-specific decision. Tickets 25 and 26 converted C5-C9 and D8-D11 to
+Match, so their rows were removed rather than left as stale owners.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
-| 25: Hunk 级暂存与批量变更操作 | C5, C6, C7, C8, C9 |
 | 26: 提交选项补全 | D8, D9, D10, D11 |
 | 27: 分支操作补全 | F2, F3, F6, F8 |
 | 28: 远程同步补全 | G6, G7, G9, G13, G15 |
@@ -382,6 +433,7 @@ The acceptance gate was run on 2026-12-01 against the pinned environment above:
 - go vet ./... completed with no findings.
 - The root-undo and deleted/renamed evidence was also run directly with -run before the full suite.
 - The D8-D11 commit-option and desktop merge-undo evidence was also run directly with -run.
+- The C5-C9 hunk, selected-line, and batch evidence was also run directly with -run.
 
 No timeout was raised and no assertion was loosened to obtain these results.
 
