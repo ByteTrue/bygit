@@ -16,6 +16,14 @@ import (
 
 func newDiffReadingRig(t *testing.T) (string, *app.Controller, *shell, *ui.Tester) {
 	t.Helper()
+	return newDiffReadingRigWithNote(t, func(base string) string {
+		changed := strings.Replace(base, "line 10\n", "line 10 changed\n", 1)
+		return strings.Replace(changed, "line 50\n", "line 50 changed\n", 1)
+	})
+}
+
+func newDiffReadingRigWithNote(t *testing.T, change func(string) string) (string, *app.Controller, *shell, *ui.Tester) {
+	t.Helper()
 	root := t.TempDir()
 	runDesktopGit(t, root, "init")
 	runDesktopGit(t, root, "config", "user.name", "bygit tests")
@@ -33,9 +41,7 @@ func newDiffReadingRig(t *testing.T) (string, *app.Controller, *shell, *ui.Teste
 	}
 	runDesktopGit(t, root, "add", ".")
 	runDesktopGit(t, root, "commit", "-m", "base")
-	changed := strings.Replace(base.String(), "line 10\n", "line 10 changed\n", 1)
-	changed = strings.Replace(changed, "line 50\n", "line 50 changed\n", 1)
-	if err := os.WriteFile(notePath, []byte(changed), 0o644); err != nil {
+	if err := os.WriteFile(notePath, []byte(change(base.String())), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "other.txt"), []byte("first\nsecond changed\nthird\n"), 0o644); err != nil {
@@ -245,6 +251,36 @@ func TestDiffChangeNavigationAnnouncesSemanticChange(t *testing.T) {
 	}
 	if got := tt.Announcements(); !containsAnnouncement(got, "Change 1 of 2: replaced old line 10 with new line 10") {
 		t.Fatalf("Shift+F7 announcements = %q, want the first change's semantics", got)
+	}
+}
+
+func TestDiffChangeNavigationSplitsOneGitHunkIntoChanges(t *testing.T) {
+	_, controller, shell, tt := newDiffReadingRigWithNote(t, func(base string) string {
+		base = strings.Replace(base, "line 10\n", "line 10 changed\n", 1)
+		return strings.Replace(base, "line 15\n", "line 15 changed\n", 1)
+	})
+	state := frameUntil(t, tt, controller, func(s app.State) bool {
+		return s.Diff != nil && !s.DiffLoading
+	})
+	if len(state.Diff.Hunks) != 1 {
+		t.Fatalf("close changes produced %d Git hunks, want 1 merged hunk", len(state.Diff.Hunks))
+	}
+	if got := len(shell.diff.Hunks()); got != 2 {
+		t.Fatalf("rendered merged hunk has %d changes, want 2", got)
+	}
+	shell.diff.GoToHunk(0)
+	tt.Frame()
+	tt.UseScreenReader()
+	tt.Frame()
+	tt.Announcements()
+
+	tt.Key(0, ui.KeyF7)
+	tt.Frame()
+	if hunk, inside := shell.diff.CurrentHunk(); hunk != 1 || !inside {
+		t.Fatalf("F7 moved to rendered change %d (inside %v), want change 1", hunk, inside)
+	}
+	if got := tt.Announcements(); !containsAnnouncement(got, "Change 2 of 2: replaced old line 15 with new line 15") {
+		t.Fatalf("F7 announcements = %q, want the second change inside one Git hunk", got)
 	}
 }
 

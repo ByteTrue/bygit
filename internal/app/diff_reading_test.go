@@ -214,6 +214,36 @@ func TestDiffChangeSummaryDescribesRealGitHunks(t *testing.T) {
 	}
 }
 
+func TestDiffChangeSummarySplitsMergedGitHunkIntoChanges(t *testing.T) {
+	controller := openDiffTestProject(t)
+	var merged strings.Builder
+	for i := 1; i <= 60; i++ {
+		switch i {
+		case 10:
+			fmt.Fprintln(&merged, "line 10 changed")
+		case 15:
+			fmt.Fprintln(&merged, "line 15 changed")
+		default:
+			fmt.Fprintf(&merged, "line %02d\n", i)
+		}
+	}
+	writeFile(t, controller.Snapshot().Project.Root, "note.txt", merged.String())
+	controller.RefreshSourceControl()
+	state := selectDiffChange(t, controller, "note.txt")
+	if len(state.Diff.Hunks) != 1 {
+		t.Fatalf("close changes produced %d Git hunks, want 1 merged hunk", len(state.Diff.Hunks))
+	}
+	if got := state.Diff.ChangeSummary(0); !strings.Contains(got, "Change 1 of 2:") || !strings.Contains(got, "old line 10") {
+		t.Fatalf("first change inside merged hunk = %q", got)
+	}
+	if got := state.Diff.ChangeSummary(1); !strings.Contains(got, "Change 2 of 2:") || !strings.Contains(got, "old line 15") {
+		t.Fatalf("second change inside merged hunk = %q", got)
+	}
+	if got := state.Diff.ChangeSummary(2); got != "" {
+		t.Fatalf("summary past the merged hunk's changes = %q, want empty", got)
+	}
+}
+
 func TestAutomaticLayoutAndCollapseSurviveLargeDiffReload(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init")
@@ -271,6 +301,28 @@ func TestAutomaticLayoutAndCollapseSurviveLargeDiffReload(t *testing.T) {
 	}
 	if state.Diff.Snapshot != snapshot {
 		t.Fatalf("reload changed unchanged large-diff content: %q -> %q", snapshot, state.Diff.Snapshot)
+	}
+}
+
+func TestDiffChangeSummarySplitsRunsInsideOneHunk(t *testing.T) {
+	diff := &app.DiffView{Hunks: []app.DiffHunk{{
+		OldStart: 10, OldLines: 6, NewStart: 10, NewLines: 6, Section: "func main()",
+		Lines: []app.DiffLine{
+			{Kind: app.DeletedLine, OldNumber: 10},
+			{Kind: app.AddedLine, NewNumber: 10},
+			{Kind: app.ContextLine, OldNumber: 11, NewNumber: 11},
+			{Kind: app.DeletedLine, OldNumber: 15},
+			{Kind: app.AddedLine, NewNumber: 15},
+		},
+	}}}
+	if got, want := diff.ChangeSummary(0), "Change 1 of 2: replaced old line 10 with new line 10, func main()."; got != want {
+		t.Fatalf("first run summary = %q, want %q", got, want)
+	}
+	if got, want := diff.ChangeSummary(1), "Change 2 of 2: replaced old line 15 with new line 15, func main()."; got != want {
+		t.Fatalf("second run summary = %q, want %q", got, want)
+	}
+	if got := diff.ChangeSummary(2); got != "" {
+		t.Fatalf("summary after the last run = %q, want empty", got)
 	}
 }
 
