@@ -983,7 +983,7 @@ func (s *shell) openSubmoduleProject(relative string) {
 		}
 		s.update(func() {
 			if s.projectWindowOpener == nil {
-				s.err = fmt.Sprint(fmt.Errorf("opening %s in a new window is unavailable", relative))
+				s.err = s.Messages().Format(app.KeyNewWindowUnavailable, relative)
 				return
 			}
 			s.projectWindowOpener(root)
@@ -1014,7 +1014,7 @@ func (s *shell) confirmOpenLargeDocument(path string) {
 	}
 	if s.confirmOpenLarge == nil {
 		s.controller.CancelOpenLargeDocument()
-		s.setError(fmt.Errorf("open document %s: large-file confirmation is unavailable", path))
+		s.setError(errors.New(s.Messages().Format(app.KeyLargeDocConfirmUnavailable, path)))
 		return
 	}
 	confirmed, err := s.confirmOpenLarge(confirmation)

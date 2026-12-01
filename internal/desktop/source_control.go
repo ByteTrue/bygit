@@ -48,7 +48,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 							for _, submodule := range state.Submodules {
 								submodule := submodule
 								ui.Text(c, submodule.Path).FontSize(11).Bold()
-								ui.Text(c, fmt.Sprintf(messages.Text(app.KeySubmoduleLabel), submodule.State.Label())).FontSize(10)
+								ui.Text(c, fmt.Sprintf(messages.Text(app.KeySubmoduleLabel), submoduleStateName(submodule.State, messages))).FontSize(10)
 								if submodule.Detail != "" {
 									ui.Text(c, submodule.Detail).FontSize(10).TextColor(t.TextMuted)
 								}
@@ -390,7 +390,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 								s.controller.SelectChange(change)
 							}
 							if change.Submodule != app.SubmoduleNone && change.Submodule != app.SubmoduleClean {
-								ui.Text(c, fmt.Sprintf(messages.Text(app.KeySubmoduleLabel), change.Submodule.Label())).FontSize(10).TextColor(t.TextMuted)
+								ui.Text(c, fmt.Sprintf(messages.Text(app.KeySubmoduleLabel), submoduleStateName(change.Submodule, messages))).FontSize(10).TextColor(t.TextMuted)
 							}
 						})
 					}
@@ -1060,7 +1060,7 @@ func (s *shell) syncDiff(root string, diff *app.DiffView, scopes ...string) {
 	}
 	state := &editor.DiffState{Inline: editor.DiffInlineChar, ExpandUnchanged: diff.ExpandUnchanged, Editable: diff.Editable, LineSelection: true}
 	if err := state.SetPatchFiles(patch, diff.OldText, diff.CurrentText); err != nil {
-		s.err = fmt.Sprintf("prepare diff: %v", err)
+		s.err = s.Messages().Format(app.KeyPrepareDiffFailed, err)
 		s.diff = nil
 		return
 	}

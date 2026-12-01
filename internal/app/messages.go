@@ -24,6 +24,7 @@ const (
 	KeyOpenProject                      MessageKey = "KeyOpenProject"
 	KeyNewWindow                        MessageKey = "KeyNewWindow"
 	KeyOpenProjectInNewWindow           MessageKey = "KeyOpenProjectInNewWindow"
+	KeyNewWindowUnavailable             MessageKey = "KeyNewWindowUnavailable"
 	KeyWelcome                          MessageKey = "KeyWelcome"
 	KeyExplorer                         MessageKey = "KeyExplorer"
 	KeyNoFileSelected                   MessageKey = "KeyNoFileSelected"
@@ -273,6 +274,12 @@ const (
 	KeyCurrentBranchLabel               MessageKey = "KeyCurrentBranchLabel"
 	KeySubmodules                       MessageKey = "KeySubmodules"
 	KeySubmoduleLabel                   MessageKey = "KeySubmoduleLabel"
+	KeySubmoduleStateClean              MessageKey = "KeySubmoduleStateClean"
+	KeySubmoduleStateModified           MessageKey = "KeySubmoduleStateModified"
+	KeySubmoduleStateConflicted         MessageKey = "KeySubmoduleStateConflicted"
+	KeySubmoduleStateNotInitialized     MessageKey = "KeySubmoduleStateNotInitialized"
+	KeySubmoduleStateMissing            MessageKey = "KeySubmoduleStateMissing"
+	KeySubmoduleStateBroken             MessageKey = "KeySubmoduleStateBroken"
 	KeyOpenAsProject                    MessageKey = "KeyOpenAsProject"
 	KeyBranchName                       MessageKey = "KeyBranchName"
 	KeyNewOrRenamedBranch               MessageKey = "KeyNewOrRenamedBranch"
@@ -323,6 +330,7 @@ const (
 	KeyParents                          MessageKey = "KeyParents"
 	KeyRefs                             MessageKey = "KeyRefs"
 	KeyDiffRevision                     MessageKey = "KeyDiffRevision"
+	KeyPrepareDiffFailed                MessageKey = "KeyPrepareDiffFailed"
 	KeyVersionRevision                  MessageKey = "KeyVersionRevision"
 	KeyTagName                          MessageKey = "KeyTagName"
 	KeyTagTarget                        MessageKey = "KeyTagTarget"
@@ -518,6 +526,7 @@ const (
 	KeyExternalChangePreservedDetail    MessageKey = "KeyExternalChangePreservedDetail"
 	KeyCouldNotRefreshPath              MessageKey = "KeyCouldNotRefreshPath"
 	KeyLargeDocumentImpact              MessageKey = "KeyLargeDocumentImpact"
+	KeyLargeDocConfirmUnavailable       MessageKey = "KeyLargeDocConfirmUnavailable"
 	KeyDeleteRemoteBranchImpact         MessageKey = "KeyDeleteRemoteBranchImpact"
 	KeyCouldNotDeleteRemoteBranch       MessageKey = "KeyCouldNotDeleteRemoteBranch"
 	KeyDeletedRemoteBranch              MessageKey = "KeyDeletedRemoteBranch"
@@ -564,6 +573,7 @@ var englishMessages = map[MessageKey]string{
 	KeyOpenProject:                      "Open Project…",
 	KeyNewWindow:                        "New Window",
 	KeyOpenProjectInNewWindow:           "Open Project in New Window…",
+	KeyNewWindowUnavailable:             "Opening %s in a new window is unavailable.",
 	KeyWelcome:                          "Open a folder to browse and edit its files.",
 	KeyExplorer:                         "Explorer",
 	KeyNoFileSelected:                   "No file selected",
@@ -813,6 +823,12 @@ var englishMessages = map[MessageKey]string{
 	KeyCurrentBranchLabel:               "Current: %s",
 	KeySubmodules:                       "Submodules",
 	KeySubmoduleLabel:                   "Submodule: %s",
+	KeySubmoduleStateClean:              "Clean",
+	KeySubmoduleStateModified:           "Modified",
+	KeySubmoduleStateConflicted:         "Conflicted",
+	KeySubmoduleStateNotInitialized:     "Not initialized",
+	KeySubmoduleStateMissing:            "Missing",
+	KeySubmoduleStateBroken:             "Broken",
 	KeyOpenAsProject:                    "Open as Project",
 	KeyBranchName:                       "Branch name",
 	KeyNewOrRenamedBranch:               "New or renamed branch",
@@ -863,6 +879,7 @@ var englishMessages = map[MessageKey]string{
 	KeyParents:                          "%s · Parents: %s",
 	KeyRefs:                             "Refs: %s",
 	KeyDiffRevision:                     "Diff %s",
+	KeyPrepareDiffFailed:                "Prepare diff: %v",
 	KeyVersionRevision:                  "Version %s",
 	KeyTagName:                          "Tag name",
 	KeyTagTarget:                        "Tag target",
@@ -1058,6 +1075,7 @@ var englishMessages = map[MessageKey]string{
 	KeyExternalChangePreservedDetail:    "The file changed on disk. Your editor content was not replaced: %s",
 	KeyCouldNotRefreshPath:              "Could not refresh %s",
 	KeyLargeDocumentImpact:              "This text file is %s (%d bytes), larger than the %s (%d bytes) text protection limit. Opening loads the entire file into the editor for this one open only.",
+	KeyLargeDocConfirmUnavailable:       "Open document %s: large-file confirmation is unavailable.",
 	KeyDeleteRemoteBranchImpact:         "Delete remote branch %s/%s from remote %s. This removes the remote ref for collaborators and may make commits reachable only from local branches. Local branches and commits are kept. Cancel is the safe default.",
 	KeyCouldNotDeleteRemoteBranch:       "Could not delete remote branch %s/%s",
 	KeyDeletedRemoteBranch:              "Deleted remote branch %s/%s",
@@ -1104,6 +1122,7 @@ var simplifiedChineseMessages = map[MessageKey]string{
 	KeyOpenProject:                      "打开项目…",
 	KeyNewWindow:                        "新建窗口",
 	KeyOpenProjectInNewWindow:           "在新窗口中打开项目…",
+	KeyNewWindowUnavailable:             "无法在新窗口中打开 %s。",
 	KeyWelcome:                          "打开文件夹以浏览和编辑文件。",
 	KeyExplorer:                         "资源管理器",
 	KeyNoFileSelected:                   "未选择文件",
@@ -1353,6 +1372,12 @@ var simplifiedChineseMessages = map[MessageKey]string{
 	KeyCurrentBranchLabel:               "当前：%s",
 	KeySubmodules:                       "子模块",
 	KeySubmoduleLabel:                   "子模块：%s",
+	KeySubmoduleStateClean:              "干净",
+	KeySubmoduleStateModified:           "已修改",
+	KeySubmoduleStateConflicted:         "冲突",
+	KeySubmoduleStateNotInitialized:     "未初始化",
+	KeySubmoduleStateMissing:            "缺失",
+	KeySubmoduleStateBroken:             "损坏",
 	KeyOpenAsProject:                    "作为项目打开",
 	KeyBranchName:                       "分支名称",
 	KeyNewOrRenamedBranch:               "新建或重命名的分支",
@@ -1403,6 +1428,7 @@ var simplifiedChineseMessages = map[MessageKey]string{
 	KeyParents:                          "%s · 父提交：%s",
 	KeyRefs:                             "引用：%s",
 	KeyDiffRevision:                     "差异 %s",
+	KeyPrepareDiffFailed:                "准备差异失败：%v",
 	KeyVersionRevision:                  "版本 %s",
 	KeyTagName:                          "标签名称",
 	KeyTagTarget:                        "标签目标",
@@ -1598,6 +1624,7 @@ var simplifiedChineseMessages = map[MessageKey]string{
 	KeyExternalChangePreservedDetail:    "磁盘上的文件已更改。编辑器内容未被替换：%s",
 	KeyCouldNotRefreshPath:              "无法刷新 %s",
 	KeyLargeDocumentImpact:              "此文本文件为 %s（%d 字节），超过 %s（%d 字节）的文本保护上限。打开时会将整个文件载入编辑器，仅限本次打开。",
+	KeyLargeDocConfirmUnavailable:       "打开文档 %s：大文件确认不可用。",
 	KeyDeleteRemoteBranchImpact:         "从远程 %s 删除远程分支 %s/%s。这会移除协作者可见的远程引用，并可能使提交仅能从本地分支访问。本地分支和提交会保留。默认操作为取消，更安全。",
 	KeyCouldNotDeleteRemoteBranch:       "无法删除远程分支 %s/%s",
 	KeyDeletedRemoteBranch:              "已删除远程分支 %s/%s",

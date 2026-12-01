@@ -138,6 +138,25 @@ func statusName(status app.ChangeStatus, messages app.Messages) string {
 	}
 }
 
+func submoduleStateName(state app.SubmoduleState, messages app.Messages) string {
+	switch state {
+	case app.SubmoduleClean:
+		return messages.Text(app.KeySubmoduleStateClean)
+	case app.SubmoduleModified:
+		return messages.Text(app.KeySubmoduleStateModified)
+	case app.SubmoduleConflicted:
+		return messages.Text(app.KeySubmoduleStateConflicted)
+	case app.SubmoduleUninitialized:
+		return messages.Text(app.KeySubmoduleStateNotInitialized)
+	case app.SubmoduleMissing:
+		return messages.Text(app.KeySubmoduleStateMissing)
+	case app.SubmoduleBroken:
+		return messages.Text(app.KeySubmoduleStateBroken)
+	default:
+		return ""
+	}
+}
+
 func (s *shell) readOnlyDiff(c *ui.Context, root string, diff *app.DiffView, scope string) {
 	if diff.Binary {
 		ui.Text(c, s.Messages().Text(app.KeyBinaryNoTextDiff)).Padding(12, 12)
