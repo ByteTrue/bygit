@@ -190,7 +190,7 @@ func gitCommandError(result gitResult, err error) error {
 	if detail == "" {
 		detail = err.Error()
 	}
-	return fmt.Errorf("%s failed: %s", result.command, detail)
+	return fmt.Errorf("%s failed: %s", redactCredentialText(result.command), redactCredentialText(detail))
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@(?: (.*))?$`)

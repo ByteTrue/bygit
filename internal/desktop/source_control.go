@@ -22,6 +22,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)
 		if state.IsRepository {
 			ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
+			s.remoteControls(c, state)
 			ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
 			ui.Row(c).Gap(6).Children(func() {
 				if ui.Button(c, "New Branch").Clicked() {
