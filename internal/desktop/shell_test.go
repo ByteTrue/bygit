@@ -3,8 +3,10 @@ package desktop
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"bygit/internal/app"
 	"github.com/egoist/mygo/ui"
@@ -58,6 +60,40 @@ func TestExplorerEditorAndSaveShareControllerCommands(t *testing.T) {
 	}
 }
 
+func TestMarkdownPreviewModesUseTheSharedController(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# Native preview\n\nA rendered paragraph.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	shell.openProject(root)
+	shell.openDocument("README.md")
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+
+	if controller.MarkdownState().Mode != app.MarkdownSource {
+		t.Fatalf("initial Markdown mode = %q, want source", controller.MarkdownState().Mode)
+	}
+	tt.Click("Preview")
+	tt.Frame()
+	if controller.MarkdownState().Mode != app.MarkdownPreview || !tt.HasText("Native preview") || !tt.HasText("A rendered paragraph.") {
+		t.Fatalf("Preview did not render through the controller: mode=%q texts=%v", controller.MarkdownState().Mode, tt.Texts())
+	}
+	tt.Click("Split")
+	tt.Frame()
+	if controller.MarkdownState().Mode != app.MarkdownSplit {
+		t.Fatalf("Split mode = %q", controller.MarkdownState().Mode)
+	}
+	tt.Click("Source")
+	tt.Frame()
+	if controller.MarkdownState().Mode != app.MarkdownSource {
+		t.Fatalf("Source mode = %q", controller.MarkdownState().Mode)
+	}
+}
+
 func TestBackgroundCommandsInvalidateTheNativeView(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {
@@ -103,6 +139,83 @@ func TestFirstOpenProjectUsesDirectoryPickerAndShowsExplorer(t *testing.T) {
 		t.Fatalf("first Project did not show Explorer: %v", tt.Texts())
 	}
 }
+
+func TestSourceControlShowsRealChangesAndReadOnlyDiffControls(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("old text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "."}, {"commit", "-m", "base"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("new text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 1 })
+	tt.Frame()
+	if !tt.HasText("Working Tree") || !tt.HasText("note.txt") {
+		t.Fatalf("change list missing real Git change: %v", tt.Texts())
+	}
+	if err := tt.Click("note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.DiffLoading && s.Diff != nil })
+	tt.Frame()
+	for _, label := range []string{"Split", "Inline", "Ignore whitespace", "Expand context"} {
+		if !tt.HasText(label) {
+			t.Fatalf("Diff View lacks %q control: %v", label, tt.Texts())
+		}
+	}
+	if err := tt.Click("Inline"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := controller.Snapshot().Diff.Layout; got != app.Inline {
+		t.Fatalf("layout = %v, want Inline", got)
+	}
+}
+
+func waitDesktopState(t *testing.T, controller *app.Controller, predicate func(app.State) bool) app.State {
+	t.Helper()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		state := controller.Snapshot()
+		if predicate(state) {
+			return state
+		}
+		select {
+		case <-controller.Updates():
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for desktop state: %#v", state)
+		}
+	}
+}
+
 func TestNativeTabsSwitchAndDirtyCloseConfirmation(t *testing.T) {
 	root := t.TempDir()
 	for name, text := range map[string]string{"a.txt": "alpha", "b.txt": "beta"} {
@@ -177,6 +290,7 @@ func TestNativeTabsSwitchAndDirtyCloseConfirmation(t *testing.T) {
 		t.Fatalf("Don't Save wrote original: %q", contents)
 	}
 }
+
 func TestNativeRecoveryComparisonRestoresWithoutWritingOriginal(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "note.txt")
@@ -225,6 +339,7 @@ func TestNativeRecoveryComparisonRestoresWithoutWritingOriginal(t *testing.T) {
 		t.Fatalf("Restore to Editor wrote original: %q", contents)
 	}
 }
+
 func TestNativeRecoveryCanBeDiscarded(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "note.txt")
@@ -268,6 +383,7 @@ func TestNativeRecoveryCanBeDiscarded(t *testing.T) {
 		t.Fatalf("Discard Recovery wrote original: %q", contents)
 	}
 }
+
 func TestNativeSidebarSelectionUsesPersistentControllerState(t *testing.T) {
 	root := t.TempDir()
 	controller := app.NewControllerWithStateDir(t.TempDir())

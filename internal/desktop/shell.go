@@ -8,21 +8,29 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 type shell struct {
-	controller       *app.Controller
-	window           *mygo.Window
-	allowWindowClose bool
-	run              func(func())
-	update           func(func())
-	pickProject      func() ([]string, error)
-	editor           *editor.State
-	editorPath       string
-	expanded         map[string]bool
-	restoredProject  string
-	closeDialogOpen  bool
-	err              string
+	controller           *app.Controller
+	window               *mygo.Window
+	allowWindowClose     bool
+	run                  func(func())
+	update               func(func())
+	pickProject          func() ([]string, error)
+	editor               *editor.State
+	editorPath           string
+	expanded             map[string]bool
+	restoredProject      string
+	closeDialogOpen      bool
+	err                  string
+	previewPath          string
+	previewAnchor        string
+	previewAnchorVersion uint64
+	markdown             markdown.Options
+	diff                 *editor.DiffState
+	diffKey              string
+	diagnostics          bool
 }
 
 func newShell(controller *app.Controller) *shell {
@@ -64,6 +72,11 @@ func (s *shell) AttachWindow(window *mygo.Window) {
 	window.OnEnterFullScreen(s.recordWindowState)
 	window.OnLeaveFullScreen(s.recordWindowState)
 	s.restoreWindow()
+	go func() {
+		for range s.controller.Updates() {
+			window.Update(func() {})
+		}
+	}()
 }
 
 func (s *shell) ChooseProject() {
@@ -97,6 +110,17 @@ func (s *shell) view(c *ui.Context) {
 				}
 			})
 		}
+		if state.Notification != nil {
+			ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
+				ui.Text(c, state.Notification.Summary).Grow(1).TextColor(t.Danger)
+				if ui.Button(c, "Diagnostics").Clicked() {
+					s.diagnostics = !s.diagnostics
+				}
+			})
+			if s.diagnostics {
+				ui.Text(c, state.Notification.Detail).Padding(6, 12).FontSize(11)
+			}
+		}
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 				if ui.Button(c, "Files").Label("Explorer").FontSize(11).Clicked() {
@@ -104,20 +128,21 @@ func (s *shell) view(c *ui.Context) {
 				}
 				if ui.Button(c, "Git").Label("Source Control").FontSize(11).Clicked() {
 					s.setSidebar(app.SidebarSourceControl)
+					s.controller.RefreshSourceControl()
 				}
 			})
+			if state.Sidebar == app.SidebarSourceControl {
+				s.sourceControl(c, state)
+				return
+			}
 			ui.Column(c).Width(250).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
-				ui.Text(c, string(state.Sidebar)).FontSize(12).Bold()
+				ui.Text(c, "Explorer").FontSize(12).Bold()
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
-				if state.Sidebar == app.SidebarExplorer {
-					ui.Tree(c, func() {
-						for _, entry := range state.Entries {
-							s.entry(c, entry, state.Document.Path)
-						}
-					}).Grow(1).FillWidth()
-				} else {
-					ui.Text(c, "Source Control").TextColor(t.TextMuted)
-				}
+				ui.Tree(c, func() {
+					for _, entry := range state.Entries {
+						s.entry(c, entry, state.Document.Path)
+					}
+				}).Grow(1).FillWidth()
 			})
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.tabs(c, state.Documents, state.Document.Path)
@@ -125,10 +150,7 @@ func (s *shell) view(c *ui.Context) {
 				if len(state.Recoveries) > 0 {
 					s.recoveryComparison(c, state.Recoveries[0])
 				} else if s.editor != nil {
-					editor.View(c, s.editor).Grow(1).FillWidth().AutoFocus()
-					if s.editorPath == s.controller.Snapshot().Document.Path {
-						_ = s.controller.EditDocument(s.editor.Buffer.String())
-					}
+					s.documentContent(c)
 				} else {
 					ui.Column(c).Grow(1).Center().Children(func() {
 						ui.Text(c, "Select a text file in Explorer").FontSize(16)
@@ -259,6 +281,7 @@ func (s *shell) documentHeader(c *ui.Context, document app.Document) {
 		}
 		ui.Text(c, name).Grow(1)
 		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
+		s.markdownModeControls(c)
 		if ui.Button(c, "Save").Disabled(document.Path == "" || !document.Dirty).Clicked() {
 			s.save()
 		}

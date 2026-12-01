@@ -17,7 +17,7 @@ type Sidebar string
 
 const (
 	SidebarExplorer      Sidebar = "Explorer"
-	SidebarSourceControl Sidebar = "Source Control"
+	SidebarSourceControl Sidebar = "SourceControl"
 )
 
 type WindowState struct {
@@ -83,14 +83,31 @@ type State struct {
 	Window       WindowState
 	Recoveries   []Recovery
 	CloseRequest *CloseRequest
+	IsRepository bool
+	Loading      bool
+	Changes      []Change
+	Selected     *Change
+	Diff         *DiffView
+	DiffLoading  bool
+	Notification *Notification
 }
 
 type Controller struct {
-	mu         sync.RWMutex
-	state      State
-	savedTexts map[string]string
-	stateDir   string
-	configErr  error
+	mu            sync.RWMutex
+	state         State
+	savedTexts    map[string]string
+	stateDir      string
+	configErr     error
+	markdownRoot  string
+	markdown      markdownView
+	browser       Browser
+	closed        bool
+	statusVersion uint64
+	diffVersion   uint64
+	updates       chan struct{}
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
 }
 
 type storedRecovery struct {
@@ -109,28 +126,32 @@ type projectSession struct {
 	Window  WindowState `json:"window"`
 }
 
-func NewController() *Controller {
+func NewController(browsers ...Browser) *Controller {
 	configDir, err := os.UserConfigDir()
-	return newController(filepath.Join(configDir, "bygit"), err)
+	return newController(filepath.Join(configDir, "bygit"), err, browsers...)
 }
 
-func NewControllerWithStateDir(stateDir string) *Controller {
-	return newController(stateDir, nil)
+func NewControllerWithStateDir(stateDir string, browsers ...Browser) *Controller {
+	return newController(stateDir, nil, browsers...)
 }
 
-func newController(stateDir string, configErr error) *Controller {
+func newController(stateDir string, configErr error, browsers ...Browser) *Controller {
+	var browser Browser
+	if len(browsers) != 0 {
+		browser = browsers[0]
+	}
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Controller{
-		state:      State{Sidebar: SidebarExplorer},
-		savedTexts: make(map[string]string),
-		stateDir:   stateDir,
-		configErr:  configErr,
+		state: State{Sidebar: SidebarExplorer}, savedTexts: make(map[string]string),
+		stateDir: stateDir, configErr: configErr, updates: make(chan struct{}, 1),
+		ctx: ctx, cancel: cancel, browser: browser,
 	}
 }
 
 func (c *Controller) Snapshot() State {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	snapshot := c.state
+	snapshot := cloneState(c.state)
 	snapshot.Documents = append([]Document(nil), c.state.Documents...)
 	snapshot.Recoveries = append([]Recovery(nil), c.state.Recoveries...)
 	if c.state.CloseRequest != nil {
@@ -153,6 +174,10 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("open project: %s is not a directory", root)
 	}
+	canonicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("open project: %w", err)
+	}
 	entries, err := scanDirectory(ctx, root, "")
 	if err != nil {
 		return err
@@ -167,14 +192,14 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	documents := make([]Document, 0, len(session.Paths))
 	savedTexts := make(map[string]string)
 	for _, relative := range session.Paths {
-		contents, err := readProjectFile(root, relative)
+		contents, err := readProjectFile(root, canonicalRoot, relative)
 		if err != nil {
 			return fmt.Errorf("restore document %s: %w", relative, err)
 		}
 		documents = append(documents, Document{Path: relative, Name: filepath.Base(relative), Text: string(contents)})
 		savedTexts[relative] = string(contents)
 	}
-	recoveries, err := c.loadRecoveries(root)
+	recoveries, err := c.loadRecoveries(root, canonicalRoot)
 	if err != nil {
 		return err
 	}
@@ -201,15 +226,19 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.state.Recoveries = recoveries
 	c.state.CloseRequest = nil
 	c.savedTexts = savedTexts
+	c.resetSourceControlLocked()
+	c.markdownRoot = canonicalRoot
+	c.setActiveDocumentLocked(active)
 	return c.saveSessionLocked()
 }
 
 func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	c.mu.Lock()
 	root := c.state.Project.Root
+	markdownRoot := c.markdownRoot
 	for _, document := range c.state.Documents {
 		if document.Path == filepath.ToSlash(relative) {
-			c.state.Document = document
+			c.setActiveDocumentLocked(document)
 			err := c.saveSessionLocked()
 			c.mu.Unlock()
 			return err
@@ -224,6 +253,13 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 		return fmt.Errorf("open document: path %q is outside the Project root", relative)
 	}
 	path := filepath.Join(root, clean)
+	if isMarkdownDocument(relative) {
+		resolved, resolveErr := resolveMarkdownPath(markdownRoot, filepath.Join(markdownRoot, "_"), relative)
+		if resolveErr != nil {
+			return fmt.Errorf("open document %s: %w", relative, resolveErr)
+		}
+		path = resolved
+	}
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("open document %s: %w", relative, err)
@@ -233,14 +269,24 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.state.Document = Document{
+	document := Document{
 		Path: filepath.ToSlash(relative),
 		Name: filepath.Base(relative),
 		Text: string(contents),
 	}
+	c.setActiveDocumentLocked(document)
 	c.state.Documents = append(c.state.Documents, c.state.Document)
 	c.savedTexts[c.state.Document.Path] = string(contents)
 	return c.saveSessionLocked()
+}
+
+func (c *Controller) setActiveDocumentLocked(document Document) {
+	c.state.Document = document
+	c.markdown = markdownView{}
+	if document.Path != "" && isMarkdownDocument(document.Path) {
+		path := filepath.Join(c.markdownRoot, filepath.FromSlash(document.Path))
+		c.markdown = newMarkdownView(c.markdownRoot, path, document.Text)
+	}
 }
 
 func (c *Controller) SelectDocument(relative string) error {
@@ -248,7 +294,7 @@ func (c *Controller) SelectDocument(relative string) error {
 	defer c.mu.Unlock()
 	for _, document := range c.state.Documents {
 		if document.Path == relative {
-			c.state.Document = document
+			c.setActiveDocumentLocked(document)
 			return c.saveSessionLocked()
 		}
 	}
@@ -373,13 +419,14 @@ func (c *Controller) closeDocumentLocked(relative string) {
 		c.state.Documents = append(c.state.Documents[:i], c.state.Documents[i+1:]...)
 		delete(c.savedTexts, relative)
 		if wasActive {
-			c.state.Document = Document{}
+			active := Document{}
 			if len(c.state.Documents) > 0 {
 				if i >= len(c.state.Documents) {
 					i = len(c.state.Documents) - 1
 				}
-				c.state.Document = c.state.Documents[i]
+				active = c.state.Documents[i]
 			}
+			c.setActiveDocumentLocked(active)
 		}
 		return
 	}
@@ -414,6 +461,9 @@ func (c *Controller) EditDocument(text string) error {
 	if c.state.Document.Path == "" {
 		return fmt.Errorf("edit document: no document is open")
 	}
+	if text == c.state.Document.Text {
+		return nil
+	}
 	for _, recovery := range c.state.Recoveries {
 		if recovery.Path == c.state.Document.Path {
 			return fmt.Errorf("edit document: resolve recovery for %s first", recovery.Path)
@@ -435,6 +485,9 @@ func (c *Controller) EditDocument(text string) error {
 		if c.state.Documents[i].Path == c.state.Document.Path {
 			c.state.Documents[i] = c.state.Document
 		}
+	}
+	if c.markdown.document != nil {
+		c.refreshMarkdownLocked()
 	}
 	return nil
 }
@@ -519,7 +572,7 @@ func (c *Controller) RestoreRecovery(relative string) error {
 		document.Text = recovery.RecoveredText
 		document.Dirty = true
 		c.state.Documents[i] = document
-		c.state.Document = document
+		c.setActiveDocumentLocked(document)
 	}
 	for i := range c.state.Recoveries {
 		if c.state.Recoveries[i].Path == relative {
@@ -579,7 +632,7 @@ func (c *Controller) removeRecoveryLocked(root, relative string) error {
 	return nil
 }
 
-func (c *Controller) loadRecoveries(root string) ([]Recovery, error) {
+func (c *Controller) loadRecoveries(root, canonicalRoot string) ([]Recovery, error) {
 	items, err := os.ReadDir(c.recoveryDir(root))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -603,7 +656,7 @@ func (c *Controller) loadRecoveries(root string) ([]Recovery, error) {
 		if stored.Version != 1 || stored.Root != root {
 			return nil, fmt.Errorf("restore recovery %s: incompatible recovery", item.Name())
 		}
-		original, err := readProjectFile(root, stored.Path)
+		original, err := readProjectFile(root, canonicalRoot, stored.Path)
 		if err != nil {
 			return nil, fmt.Errorf("compare recovery for %s: %w", stored.Path, err)
 		}
@@ -681,12 +734,20 @@ func (c *Controller) saveSessionLocked() error {
 	return nil
 }
 
-func readProjectFile(root, relative string) ([]byte, error) {
+func readProjectFile(root, canonicalRoot, relative string) ([]byte, error) {
 	clean := filepath.Clean(filepath.FromSlash(relative))
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return nil, fmt.Errorf("path %q is outside the Project root", relative)
 	}
-	return os.ReadFile(filepath.Join(root, clean))
+	path := filepath.Join(root, clean)
+	if isMarkdownDocument(relative) {
+		resolved, err := resolveMarkdownPath(canonicalRoot, filepath.Join(canonicalRoot, "_"), filepath.ToSlash(clean))
+		if err != nil {
+			return nil, err
+		}
+		path = resolved
+	}
+	return os.ReadFile(path)
 }
 
 func scanDirectory(ctx context.Context, root, relative string) ([]Entry, error) {
