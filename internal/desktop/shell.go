@@ -43,6 +43,10 @@ type shell struct {
 	diffKey              string
 	diffStates           map[string]*editor.DiffState
 	diffTexts            map[string]string
+	commitMessage        string
+	commitAmend          bool
+	commitNoVerify       bool
+	commitRunning        bool
 	diagnostics          bool
 	page                 app.CommandEffect
 	query                string
@@ -175,8 +179,12 @@ func (s *shell) view(c *ui.Context) {
 			})
 		}
 		if state.Notification != nil {
+			notificationColor := t.Danger
+			if state.Notification.Success {
+				notificationColor = t.Success
+			}
 			ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
-				ui.Text(c, state.Notification.Summary).Grow(1).TextColor(t.Danger)
+				ui.Text(c, state.Notification.Summary).Grow(1).TextColor(notificationColor)
 				if ui.Button(c, "Diagnostics").Clicked() {
 					s.diagnostics = !s.diagnostics
 				}

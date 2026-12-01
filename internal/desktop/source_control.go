@@ -26,6 +26,19 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		if !state.Loading && !state.IsRepository {
 			ui.Text(c, "This Project is not a Git repository.").TextColor(t.TextMuted)
 		}
+		if state.IsRepository {
+			ui.TextInput(c.Key("commit-message"), &s.commitMessage).Label("Commit message").Placeholder("Message").FillWidth().Disabled(s.commitRunning)
+			ui.Checkbox(c, &s.commitAmend, "Amend").Disabled(s.commitRunning)
+			ui.Checkbox(c, &s.commitNoVerify, "No Verify").Disabled(s.commitRunning)
+			ui.Row(c).Gap(6).Children(func() {
+				if ui.Button(c, "Commit").Disabled(s.commitRunning).Clicked() {
+					s.commitChanges()
+				}
+				if ui.Button(c, "Undo Commit").Disabled(s.commitRunning).Clicked() {
+					s.undoCommit()
+				}
+			})
+		}
 		if state.IsRepository && !state.Loading && len(state.Changes) == 0 {
 			ui.Text(c, "No changes").TextColor(t.TextMuted)
 		}
@@ -105,6 +118,30 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				s.diffTexts[s.diffKey] = s.diff.New.String()
 			}
 		}
+	})
+}
+
+func (s *shell) commitChanges() {
+	options := app.CommitOptions{Message: s.commitMessage, Amend: s.commitAmend, NoVerify: s.commitNoVerify}
+	s.commitRunning = true
+	s.run(func() {
+		err := s.controller.Commit(context.Background(), options)
+		s.update(func() {
+			s.commitRunning = false
+			if err == nil {
+				s.commitMessage = ""
+			}
+		})
+	})
+}
+
+func (s *shell) undoCommit() {
+	s.commitRunning = true
+	s.run(func() {
+		_ = s.controller.UndoCommit(context.Background())
+		s.update(func() {
+			s.commitRunning = false
+		})
 	})
 }
 

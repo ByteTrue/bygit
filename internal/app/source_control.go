@@ -20,6 +20,7 @@ const (
 type Notification struct {
 	Summary string
 	Detail  string
+	Success bool
 }
 
 // OpenProject is a convenience constructor; the established Controller seam remains method-based.
@@ -162,6 +163,7 @@ func (c *Controller) SelectChange(change Change) {
 	}
 	selected := change
 	c.state.Selected = &selected
+	c.state.Notification = nil
 	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.mu.Unlock()
 	c.signal()
@@ -196,7 +198,6 @@ func (c *Controller) startDiffLoadLocked(ignoreWhitespace bool, contextLines int
 				diff.CurrentText = c.state.Document.Text
 				diff.Dirty = c.state.Document.Dirty
 			}
-			c.state.Notification = nil
 		}
 		c.signalLocked()
 	}()

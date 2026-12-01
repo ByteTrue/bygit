@@ -1,0 +1,380 @@
+package app_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"bygit/internal/app"
+)
+
+func TestCommitCreatesCommitFromStagedChangesAndRefreshesSourceControl(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "committed text\n")
+	git(t, root, "add", "note.txt")
+
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 1
+	})
+	controller.SelectChange(state.Changes[0])
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return s.Diff != nil && s.Diff.Area == app.Staged && !s.DiffLoading
+	})
+
+	if err := controller.Commit(context.Background(), app.CommitOptions{Message: "save staged note"}); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+
+	if got := git(t, root, "log", "-1", "--format=%s"); got != "save staged note\n" {
+		t.Fatalf("commit subject = %q", got)
+	}
+	if got := git(t, root, "show", "HEAD:note.txt"); got != "committed text\n" {
+		t.Fatalf("committed blob = %q", got)
+	}
+	git(t, root, "diff", "--cached", "--quiet")
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 0 && s.Diff == nil
+	})
+	if state.Selected != nil {
+		t.Fatalf("committed selection remains: %+v", state.Selected)
+	}
+}
+
+func TestCommitHookFailureKeepsIndexAndPublishesCompleteDiagnostics(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "staged but rejected\n")
+	git(t, root, "add", "note.txt")
+	hook := "#!/bin/sh\nprintf 'hook stdout sentinel\\n'\nprintf 'hook stderr sentinel\\n' >&2\nexit 23\n"
+	if err := os.WriteFile(filepath.Join(root, ".git", "hooks", "pre-commit"), []byte(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 1
+	})
+
+	err = controller.Commit(context.Background(), app.CommitOptions{Message: "must not exist"})
+	if err == nil {
+		t.Fatal("Commit succeeded despite a failing pre-commit hook")
+	}
+	if _, headErr := runGit(root, "rev-parse", "--verify", "HEAD"); headErr == nil {
+		t.Fatal("failed hook still created HEAD")
+	}
+	if got := git(t, root, "show", ":note.txt"); got != "staged but rejected\n" {
+		t.Fatalf("failed hook changed index blob = %q", got)
+	}
+	state := controller.SourceControlState()
+	if state.Notification == nil {
+		t.Fatal("failed hook produced no notification")
+	}
+	for _, want := range []string{"hook stdout sentinel", "hook stderr sentinel", "git --no-optional-locks commit"} {
+		if !strings.Contains(state.Notification.Detail, want) {
+			t.Fatalf("diagnostic %q does not contain %q", state.Notification.Detail, want)
+		}
+	}
+	if len(state.Changes) != 1 || state.Changes[0].Area != app.Staged {
+		t.Fatalf("failed commit changed Source Control state: %+v", state.Changes)
+	}
+}
+
+func TestCommitRunsHooksAndPublishesSuccessOutput(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "hooked commit\n")
+	git(t, root, "add", "note.txt")
+	hookOrder := filepath.Join(root, ".git", "hook-order")
+	hooks := map[string]string{
+		"pre-commit":  fmt.Sprintf("#!/bin/sh\nprintf 'pre-commit ran\\n' >> %q\nprintf 'pre-commit output\\n'\n", hookOrder),
+		"commit-msg":  fmt.Sprintf("#!/bin/sh\nprintf 'commit-msg ran\\n' >> %q\nprintf 'commit-msg output\\n'\n", hookOrder),
+		"post-commit": fmt.Sprintf("#!/bin/sh\nprintf 'post-commit ran\\n' >> %q\nprintf 'post-commit output\\n'\n", hookOrder),
+	}
+	for name, body := range hooks {
+		if err := os.WriteFile(filepath.Join(root, ".git", "hooks", name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	if err := controller.Commit(context.Background(), app.CommitOptions{Message: "hooks visible"}); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	order, err := os.ReadFile(filepath.Join(root, ".git", "hook-order"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(order), "pre-commit ran\ncommit-msg ran\npost-commit ran\n"; got != want {
+		t.Fatalf("hook order = %q, want %q", got, want)
+	}
+	notification := controller.SourceControlState().Notification
+	if notification == nil || !notification.Success {
+		t.Fatalf("successful commit notification = %+v", notification)
+	}
+	for _, want := range []string{"pre-commit output", "commit-msg output", "post-commit output"} {
+		if !strings.Contains(notification.Detail, want) {
+			t.Fatalf("success diagnostic %q does not contain %q", notification.Detail, want)
+		}
+	}
+}
+
+func TestCommitRefreshesOpenDiffToRemainingWorkingTreeChanges(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "staged\n")
+	git(t, root, "add", "note.txt")
+	writeFile(t, root, "note.txt", "working\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 2
+	})
+	controller.SelectChange(state.Changes[1])
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return s.Diff != nil && s.Diff.Area == app.Staged && !s.DiffLoading
+	})
+
+	if err := controller.Commit(context.Background(), app.CommitOptions{Message: "only staged"}); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if got := git(t, root, "show", "HEAD:note.txt"); got != "staged\n" {
+		t.Fatalf("HEAD blob = %q, want staged version", got)
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && s.Diff != nil && !s.DiffLoading
+	})
+	if len(state.Changes) != 1 || state.Changes[0].Area != app.WorkingTree {
+		t.Fatalf("remaining changes = %+v", state.Changes)
+	}
+	if state.Selected == nil || state.Selected.Area != app.WorkingTree || state.Diff.Area != app.WorkingTree {
+		t.Fatalf("selection/diff did not move to working tree: selected=%+v diff=%+v", state.Selected, state.Diff)
+	}
+	if state.Diff.OldText != "staged\n" || state.Diff.CurrentText != "working\n" {
+		t.Fatalf("remaining diff is stale: %+v", state.Diff)
+	}
+	if state.Document.Area != app.WorkingTree || state.Document.Text != "working\n" || state.Document.Dirty {
+		t.Fatalf("shared Document is stale after commit: %+v", state.Document)
+	}
+}
+
+func TestUndoCommitSoftResetsHeadAndRestoresCommittedChangesToIndex(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	base := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	writeFile(t, root, "note.txt", "committed\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "to undo")
+	writeFile(t, root, "note.txt", "still in working tree\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 1
+	})
+	controller.SelectChange(state.Changes[0])
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return s.Diff != nil && s.Diff.Area == app.WorkingTree && !s.DiffLoading
+	})
+
+	if err := controller.UndoCommit(context.Background()); err != nil {
+		t.Fatalf("UndoCommit: %v", err)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != base {
+		t.Fatalf("HEAD = %s, want base %s", got, base)
+	}
+	if got := git(t, root, "show", ":note.txt"); got != "committed\n" {
+		t.Fatalf("index after undo = %q, want committed version", got)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "still in working tree\n" {
+		t.Fatalf("undo changed working tree = %q", got)
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 2 && s.Diff != nil && !s.DiffLoading
+	})
+	if state.Selected == nil || state.Selected.Area != app.Staged || state.Diff.Area != app.Staged {
+		t.Fatalf("undo did not select restored staged diff: %+v", state)
+	}
+	if state.Diff.CurrentText != "committed\n" {
+		t.Fatalf("restored staged diff = %+v", state.Diff)
+	}
+	if state.Notification == nil || !state.Notification.Success || state.Notification.Summary != "Commit undone" {
+		t.Fatalf("undo notification = %+v", state.Notification)
+	}
+}
+
+func TestCommitNoVerifySkipsPreCommitAndCommitMsgButRunsPostCommit(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "committed without verification\n")
+	git(t, root, "add", "note.txt")
+	blocked := filepath.Join(root, ".git", "blocked-hooks")
+	postCommit := filepath.Join(root, ".git", "post-commit-ran")
+	hooks := map[string]string{
+		"pre-commit":  fmt.Sprintf("#!/bin/sh\nprintf blocked >> %q\nexit 1\n", blocked),
+		"commit-msg":  fmt.Sprintf("#!/bin/sh\nprintf blocked >> %q\nexit 1\n", blocked),
+		"post-commit": fmt.Sprintf("#!/bin/sh\nprintf 'post-commit output\\n'\nprintf ran > %q\n", postCommit),
+	}
+	for name, body := range hooks {
+		if err := os.WriteFile(filepath.Join(root, ".git", "hooks", name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	if err := controller.Commit(context.Background(), app.CommitOptions{Message: "skip verification", NoVerify: true}); err != nil {
+		t.Fatalf("Commit --no-verify: %v", err)
+	}
+	if _, err := os.Stat(blocked); !os.IsNotExist(err) {
+		t.Fatalf("pre-commit or commit-msg ran despite --no-verify: %v", err)
+	}
+	if got := string(mustReadFile(t, postCommit)); got != "ran" {
+		t.Fatalf("post-commit marker = %q", got)
+	}
+	notification := controller.SourceControlState().Notification
+	if notification == nil || !notification.Success || !strings.Contains(notification.Detail, "post-commit output") || !strings.Contains(notification.Detail, "--no-verify") {
+		t.Fatalf("no-verify notification = %+v", notification)
+	}
+}
+
+func TestCommitAmendReplacesHeadWithoutAddingAParent(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "original\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "original subject")
+	original := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	writeFile(t, root, "note.txt", "amended\n")
+	git(t, root, "add", "note.txt")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	if err := controller.Commit(context.Background(), app.CommitOptions{Message: "amended subject", Amend: true}); err != nil {
+		t.Fatalf("Commit --amend: %v", err)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-list", "--count", "HEAD")); got != "1" {
+		t.Fatalf("commit count after amend = %s, want 1", got)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got == original {
+		t.Fatal("amend did not replace HEAD")
+	}
+	if got := git(t, root, "log", "-1", "--format=%s"); got != "amended subject\n" {
+		t.Fatalf("amended subject = %q", got)
+	}
+	if got := git(t, root, "show", "HEAD:note.txt"); got != "amended\n" {
+		t.Fatalf("amended blob = %q", got)
+	}
+	if notification := controller.SourceControlState().Notification; notification == nil || notification.Summary != "Commit amended" || !notification.Success {
+		t.Fatalf("amend notification = %+v", notification)
+	}
+}
+
+func TestCommitWithoutStagedChangesFailsLikeSystemGit(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	head := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	err = controller.Commit(context.Background(), app.CommitOptions{Message: "empty"})
+	if err == nil {
+		t.Fatal("Commit without staged changes succeeded")
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != head {
+		t.Fatalf("empty commit moved HEAD to %s", got)
+	}
+	notification := controller.SourceControlState().Notification
+	if notification == nil || notification.Success || !strings.Contains(notification.Detail, "nothing to commit") {
+		t.Fatalf("empty commit diagnostic = %+v", notification)
+	}
+}
+
+func TestUndoCommitRejectsRootCommitWithoutChangingRepository(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "root\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "root")
+	head := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	err = controller.UndoCommit(context.Background())
+	if err == nil {
+		t.Fatal("UndoCommit on root commit succeeded")
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != head {
+		t.Fatalf("failed undo moved HEAD to %s", got)
+	}
+	if got := git(t, root, "show", ":note.txt"); got != "root\n" {
+		t.Fatalf("failed undo changed index: %q", got)
+	}
+	notification := controller.SourceControlState().Notification
+	if notification == nil || notification.Success || notification.Summary != "Could not undo commit" || !strings.Contains(notification.Detail, "git --no-optional-locks reset --soft HEAD~1") {
+		t.Fatalf("root undo diagnostic = %+v", notification)
+	}
+}
