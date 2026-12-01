@@ -66,9 +66,13 @@ func (s *shell) mergeEditorPanel(c *ui.Context, state app.State) {
 		})
 
 		ui.Row(c).Grow(1).FillWidth().Gap(8).Children(func() {
-			mergeVersionPane(c, "Base (common ancestor)", s.mergeBase)
-			mergeVersionPane(c, "Current (ours)", s.mergeCurrent)
-			mergeVersionPane(c, "Incoming (theirs)", s.mergeIncoming)
+			baseLabel := "Base (common ancestor)"
+			if merge.BaseMissing {
+				baseLabel += " — not present"
+			}
+			mergeVersionPane(c, baseLabel, s.mergeBase, false, "No common base version.")
+			mergeVersionPane(c, "Current (ours)", s.mergeCurrent, merge.CurrentDeleted, "Deleted in this version.")
+			mergeVersionPane(c, "Incoming (theirs)", s.mergeIncoming, merge.IncomingDeleted, "Deleted in this version.")
 		})
 
 		ui.Row(c).Grow(1).FillWidth().Gap(8).Children(func() {
@@ -79,7 +83,22 @@ func (s *shell) mergeEditorPanel(c *ui.Context, state app.State) {
 			ui.Scroll(c).Width(310).Grow(1).FillHeight().Children(func() {
 				ui.Column(c).Gap(6).Children(func() {
 					ui.Text(c, "Conflicts").FontSize(11).Bold()
-					if len(merge.Conflicts) == 0 {
+					if merge.CurrentDeleted || merge.IncomingDeleted {
+						ui.Text(c, "One version deleted this file. Resolve the deletion explicitly; completing an empty result is refused.").FontSize(11).TextColor(t.TextMuted)
+						if merge.CurrentDeleted && ui.Button(c, "Resolve as Deleted (current)").Disabled(s.mergeEditorRunning).Clicked() {
+							s.resolveMergeDeletion(app.MergeAcceptCurrent)
+						}
+						if merge.IncomingDeleted && ui.Button(c, "Resolve as Deleted (incoming)").Disabled(s.mergeEditorRunning).Clicked() {
+							s.resolveMergeDeletion(app.MergeAcceptIncoming)
+						}
+						if !merge.CurrentDeleted && ui.Button(c, "Keep Current Version").Disabled(s.mergeEditorRunning).Clicked() {
+							s.acceptMergeFile(app.MergeAcceptCurrent)
+						}
+						if !merge.IncomingDeleted && ui.Button(c, "Keep Incoming Version").Disabled(s.mergeEditorRunning).Clicked() {
+							s.acceptMergeFile(app.MergeAcceptIncoming)
+						}
+					}
+					if len(merge.Conflicts) == 0 && !merge.CurrentDeleted && !merge.IncomingDeleted {
 						ui.Text(c, "No marker-delimited regions remain. Review the Result, then save or complete.").FontSize(11).TextColor(t.TextMuted)
 					}
 					for _, conflict := range merge.Conflicts {
@@ -111,9 +130,16 @@ func (s *shell) mergeEditorPanel(c *ui.Context, state app.State) {
 	})
 }
 
-func mergeVersionPane(c *ui.Context, label string, state *editor.State) {
+func mergeVersionPane(c *ui.Context, label string, state *editor.State, deleted bool, absentText string) {
+	if deleted {
+		label += " — deleted"
+	}
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		ui.Text(c, label).FontSize(11).Bold().Padding(0, 2)
+		if deleted || state == nil {
+			ui.Text(c, absentText).FontSize(11).TextColor(c.Theme().TextMuted).Padding(0, 2)
+			return
+		}
 		editor.View(c, state).Grow(1).FillWidth()
 	})
 }
@@ -184,6 +210,29 @@ func (s *shell) acceptMergeRegion(index int, side app.MergeSide) {
 	if err := s.controller.AcceptMergeRegion(index, side); err != nil {
 		s.setError(err)
 	}
+}
+
+func (s *shell) acceptMergeFile(side app.MergeSide) {
+	s.flushMergeEditorResult()
+	if err := s.controller.AcceptMergeFile(side); err != nil {
+		s.setError(err)
+	}
+}
+
+func (s *shell) resolveMergeDeletion(side app.MergeSide) {
+	s.flushMergeEditorResult()
+	s.mergeEditorRunning = true
+	s.run(func() {
+		err := s.controller.ResolveMergeDeletion(context.Background(), side)
+		s.update(func() {
+			s.mergeEditorRunning = false
+			s.mergeEditorPath = ""
+			s.mergeEditorText = ""
+			if err != nil {
+				s.setError(err)
+			}
+		})
+	})
 }
 
 func (s *shell) saveMergeEditor() {

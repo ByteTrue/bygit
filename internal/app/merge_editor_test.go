@@ -388,6 +388,252 @@ func TestStageChangeRefusesUnresolvedConflictMarkers(t *testing.T) {
 	}
 }
 
+// modifyDeleteFixture builds a real modify/delete conflict. currentDeleted
+// controls whether main (ours/current) or feature (theirs/incoming) removed
+// the file; the other branch modified it.
+func modifyDeleteFixture(t *testing.T, currentDeleted bool) (*app.Controller, string) {
+	t.Helper()
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "file.txt", "base\n")
+	git(t, root, "add", "file.txt")
+	git(t, root, "commit", "-m", "base")
+	main := strings.TrimSpace(git(t, root, "branch", "--show-current"))
+	git(t, root, "checkout", "-b", "feature")
+	if currentDeleted {
+		writeFile(t, root, "file.txt", "incoming\n")
+		git(t, root, "commit", "-am", "modify incoming")
+	} else {
+		git(t, root, "rm", "file.txt")
+		git(t, root, "commit", "-m", "delete incoming")
+	}
+	git(t, root, "checkout", main)
+	if currentDeleted {
+		git(t, root, "rm", "file.txt")
+		git(t, root, "commit", "-m", "delete current")
+	} else {
+		writeFile(t, root, "file.txt", "current\n")
+		git(t, root, "commit", "-am", "modify current")
+	}
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.Merge(context.Background(), "feature", app.MergeOptions{}); err == nil {
+		controller.Close()
+		t.Fatal("Merge succeeded despite a modify/delete conflict")
+	}
+	return controller, root
+}
+
+func TestMergeEditorDetectsDeletedSidesInBothDirections(t *testing.T) {
+	for _, currentDeleted := range []bool{true, false} {
+		name := "incoming-deleted"
+		if currentDeleted {
+			name = "current-deleted"
+		}
+		t.Run(name, func(t *testing.T) {
+			controller, root := modifyDeleteFixture(t, currentDeleted)
+			defer controller.Close()
+			editor := openConflictEditor(t, controller, "file.txt")
+			if editor.CurrentDeleted != currentDeleted {
+				t.Fatalf("CurrentDeleted = %v, want %v", editor.CurrentDeleted, currentDeleted)
+			}
+			if editor.IncomingDeleted != !currentDeleted {
+				t.Fatalf("IncomingDeleted = %v, want %v", editor.IncomingDeleted, !currentDeleted)
+			}
+			if editor.BaseText != "base\n" || editor.BaseMissing {
+				t.Fatalf("base stage = %q missing=%v", editor.BaseText, editor.BaseMissing)
+			}
+			if len(editor.Conflicts) != 0 || editor.Unresolved != 0 || editor.HasMarkers {
+				t.Fatalf("modify/delete conflict summary = %+v", editor)
+			}
+			deletedText := editor.CurrentText
+			survivingText := editor.IncomingText
+			if !currentDeleted {
+				deletedText = editor.IncomingText
+				survivingText = editor.CurrentText
+			}
+			if deletedText != "" {
+				t.Fatalf("deleted side text = %q, want empty only on absent stage", deletedText)
+			}
+			deletedSide := app.MergeAcceptCurrent
+			if !currentDeleted {
+				deletedSide = app.MergeAcceptIncoming
+			}
+			if err := controller.AcceptMergeFile(deletedSide); err == nil {
+				t.Fatal("AcceptMergeFile accepted a deleted side")
+			}
+			want := "incoming\n"
+			if !currentDeleted {
+				want = "current\n"
+			}
+			if survivingText != want {
+				t.Fatalf("surviving stage = %q, want %q", survivingText, want)
+			}
+			state := controller.State()
+			if state.Document.Text != want {
+				t.Fatalf("initial result = %q, want surviving content %q", state.Document.Text, want)
+			}
+			if disk := string(mustReadFile(t, filepath.Join(root, "file.txt"))); disk != want {
+				t.Fatalf("working result on disk = %q, want %q", disk, want)
+			}
+			survivingSide := app.MergeAcceptCurrent
+			if currentDeleted {
+				survivingSide = app.MergeAcceptIncoming
+			}
+			if err := controller.AcceptMergeFile(survivingSide); err != nil {
+				t.Fatalf("AcceptMergeFile surviving side: %v", err)
+			}
+		})
+	}
+}
+
+func TestMergeEditorResolvesModifyDeleteAsDeletionInBothDirections(t *testing.T) {
+	for _, currentDeleted := range []bool{true, false} {
+		name := "incoming-deleted"
+		side := app.MergeAcceptIncoming
+		if currentDeleted {
+			name = "current-deleted"
+			side = app.MergeAcceptCurrent
+		}
+		t.Run(name, func(t *testing.T) {
+			controller, root := modifyDeleteFixture(t, currentDeleted)
+			defer controller.Close()
+			openConflictEditor(t, controller, "file.txt")
+			if err := controller.ResolveMergeDeletion(context.Background(), side); err != nil {
+				t.Fatalf("ResolveMergeDeletion: %v", err)
+			}
+			state := controller.State()
+			if state.Merge.InProgress {
+				t.Fatalf("deletion did not complete the merge: %+v", state.Merge)
+			}
+			if state.MergeEditor != nil || state.MergeEditorLoading {
+				t.Fatalf("deletion left the editor open: %+v", state.MergeEditor)
+			}
+			if _, err := os.Stat(filepath.Join(root, "file.txt")); !os.IsNotExist(err) {
+				t.Fatalf("deleted file still exists: %v", err)
+			}
+			if got := strings.TrimSpace(git(t, root, "ls-files", "--", "file.txt")); got != "" {
+				t.Fatalf("deleted path remains in the index: %q", got)
+			}
+			if got := strings.TrimSpace(git(t, root, "ls-files", "-u", "--", "file.txt")); got != "" {
+				t.Fatalf("deleted path remains unmerged: %q", got)
+			}
+			if out, err := runGit(root, "cat-file", "-e", "HEAD:file.txt"); err == nil {
+				t.Fatalf("merge commit still contains the deleted file: %s", out)
+			}
+			if parents := strings.Fields(git(t, root, "show", "-s", "--format=%P", "HEAD")); len(parents) != 2 {
+				t.Fatalf("merge parents = %v, want two", parents)
+			}
+			if got := strings.TrimSpace(git(t, root, "status", "--porcelain")); got != "" {
+				t.Fatalf("working tree after deletion = %q, want clean", got)
+			}
+			if state.Notification == nil || state.Notification.Summary != "Merge completed" {
+				t.Fatalf("deletion notification = %+v", state.Notification)
+			}
+		})
+	}
+}
+
+func TestMergeEditorResolvesModifyDeleteKeepingSurvivingSide(t *testing.T) {
+	for _, currentDeleted := range []bool{true, false} {
+		name := "keep-current"
+		survivingSide := app.MergeAcceptCurrent
+		want := "current\n"
+		if currentDeleted {
+			name = "keep-incoming"
+			survivingSide = app.MergeAcceptIncoming
+			want = "incoming\n"
+		}
+		t.Run(name, func(t *testing.T) {
+			controller, root := modifyDeleteFixture(t, currentDeleted)
+			defer controller.Close()
+			openConflictEditor(t, controller, "file.txt")
+			if err := controller.AcceptMergeFile(survivingSide); err != nil {
+				t.Fatalf("AcceptMergeFile: %v", err)
+			}
+			if err := controller.CompleteMergeEditor(context.Background()); err != nil {
+				t.Fatalf("CompleteMergeEditor: %v", err)
+			}
+			state := controller.State()
+			if state.Merge.InProgress || state.MergeEditor != nil {
+				t.Fatalf("surviving-side completion left merge/editor: %+v %+v", state.Merge, state.MergeEditor)
+			}
+			if got := string(mustReadFile(t, filepath.Join(root, "file.txt"))); got != want {
+				t.Fatalf("surviving file = %q, want %q", got, want)
+			}
+			if got := strings.TrimSpace(git(t, root, "ls-files", "-u", "--", "file.txt")); got != "" {
+				t.Fatalf("surviving path remains unmerged: %q", got)
+			}
+			if got := git(t, root, "show", "HEAD:file.txt"); got != want {
+				t.Fatalf("merged blob = %q, want %q", got, want)
+			}
+			if got := strings.TrimSpace(git(t, root, "status", "--porcelain")); got != "" {
+				t.Fatalf("working tree after surviving-side completion = %q", got)
+			}
+		})
+	}
+}
+
+func TestMergeEditorRefusesEmptyOrUnsafeDeletionResolution(t *testing.T) {
+	controller, root := modifyDeleteFixture(t, true)
+	defer controller.Close()
+	openConflictEditor(t, controller, "file.txt")
+	before := string(mustReadFile(t, filepath.Join(root, "file.txt")))
+
+	if err := controller.ResolveMergeDeletion(context.Background(), app.MergeAcceptIncoming); err == nil {
+		t.Fatal("ResolveMergeDeletion accepted the surviving side as a deletion")
+	}
+	if err := controller.EditMergeResult(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.CompleteMergeEditor(context.Background()); err == nil {
+		t.Fatal("CompleteMergeEditor wrote an empty file for a deleted side")
+	} else if !strings.Contains(err.Error(), "deleted") || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("empty completion error = %v", err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "file.txt"))); got != before {
+		t.Fatalf("refused empty completion changed disk: %q", got)
+	}
+	if got := strings.TrimSpace(git(t, root, "ls-files", "-u", "--", "file.txt")); got == "" {
+		t.Fatal("refused empty completion marked the conflict resolved")
+	}
+	if err := controller.ResolveMergeDeletion(context.Background(), app.MergeAcceptCurrent); err == nil {
+		t.Fatal("ResolveMergeDeletion discarded an unsaved result")
+	}
+	if !controller.State().Merge.InProgress || controller.State().MergeEditor == nil {
+		t.Fatalf("refused deletion changed state: merge=%+v editor=%+v", controller.State().Merge, controller.State().MergeEditor)
+	}
+
+	if err := controller.DiscardMergeEditor(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "notes.txt", "notes\n")
+	if err := controller.OpenDocument(context.Background(), "notes.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.EditDocument("unsaved notes\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ResolveMergeDeletion(context.Background(), app.MergeAcceptCurrent); err == nil {
+		t.Fatal("ResolveMergeDeletion ignored another unsaved document")
+	} else if !strings.Contains(err.Error(), "other unsaved changes") {
+		t.Fatalf("other unsaved error = %v", err)
+	}
+
+	normal, _ := conflictFixture(t, map[string][3]string{
+		"file.txt": {"base\n", "current\n", "incoming\n"},
+	})
+	defer normal.Close()
+	openConflictEditor(t, normal, "file.txt")
+	if err := normal.ResolveMergeDeletion(context.Background(), app.MergeAcceptCurrent); err == nil {
+		t.Fatal("ResolveMergeDeletion accepted a non-delete conflict")
+	}
+}
+
 func TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly(t *testing.T) {
 	controller, root := conflictFixture(t, map[string][3]string{
 		"a.txt": {"base a\n", "current a\n", "incoming a\n"},

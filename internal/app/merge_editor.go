@@ -42,13 +42,16 @@ type MergeConflict struct {
 // the working result. The result itself remains State.Document (and its entry
 // in State.Documents); there is deliberately no second text/dirty model here.
 type MergeEditor struct {
-	Path         string
-	BaseText     string
-	CurrentText  string
-	IncomingText string
-	Conflicts    []MergeConflict
-	Unresolved   int
-	HasMarkers   bool
+	Path            string
+	BaseText        string
+	CurrentText     string
+	IncomingText    string
+	BaseMissing     bool
+	CurrentDeleted  bool
+	IncomingDeleted bool
+	Conflicts       []MergeConflict
+	Unresolved      int
+	HasMarkers      bool
 
 	working string
 }
@@ -133,20 +136,21 @@ func loadMergeEditor(ctx context.Context, root, path string) (*MergeEditor, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	readStage := func(revision string) (string, error) {
+	readStage := func(revision string) (string, bool, error) {
 		result, err := runGit(ctx, root, "show", revision+":"+path)
 		if err != nil {
 			// A missing stage is normal for add/add, modify/delete, and delete/
-			// modify conflicts. It is shown as an empty input pane.
-			return "", nil
+			// modify conflicts. Absence is tracked explicitly so a deleted side is
+			// never completed as an empty file.
+			return "", false, nil
 		}
 		if len(result.stdout) > maxTextBytes {
-			return "", &TextTooLargeError{Path: path, Size: int64(len(result.stdout)), Limit: maxTextBytes}
+			return "", false, &TextTooLargeError{Path: path, Size: int64(len(result.stdout)), Limit: maxTextBytes}
 		}
 		if !utf8.ValidString(result.stdout) {
-			return "", fmt.Errorf("read %s: binary or non-UTF-8 file", path)
+			return "", false, fmt.Errorf("read %s: binary or non-UTF-8 file", path)
 		}
-		return result.stdout, nil
+		return result.stdout, true, nil
 	}
 	result, err := runGit(ctx, root, "ls-files", "-u", "-z", "--", path)
 	if err != nil {
@@ -155,15 +159,15 @@ func loadMergeEditor(ctx context.Context, root, path string) (*MergeEditor, erro
 	if strings.TrimSpace(result.stdout) == "" {
 		return nil, fmt.Errorf("%s is not an unresolved conflict", path)
 	}
-	base, err := readStage(":1")
+	base, basePresent, err := readStage(":1")
 	if err != nil {
 		return nil, fmt.Errorf("load base version: %w", err)
 	}
-	current, err := readStage(":2")
+	current, currentPresent, err := readStage(":2")
 	if err != nil {
 		return nil, fmt.Errorf("load current version: %w", err)
 	}
-	incoming, err := readStage(":3")
+	incoming, incomingPresent, err := readStage(":3")
 	if err != nil {
 		return nil, fmt.Errorf("load incoming version: %w", err)
 	}
@@ -173,7 +177,15 @@ func loadMergeEditor(ctx context.Context, root, path string) (*MergeEditor, erro
 	}
 	contents, err := os.ReadFile(workingPath)
 	if errors.Is(err, os.ErrNotExist) {
+		// Git may leave the worktree path absent for modify/delete conflicts.
+		// Seed the editable result from the surviving stage instead of making an
+		// absent side look like an intentionally empty file.
 		contents = nil
+		if currentPresent {
+			contents = []byte(current)
+		} else if incomingPresent {
+			contents = []byte(incoming)
+		}
 	} else if err != nil {
 		return nil, fmt.Errorf("read working result for %s: %w", path, err)
 	}
@@ -185,12 +197,46 @@ func loadMergeEditor(ctx context.Context, root, path string) (*MergeEditor, erro
 		return nil, fmt.Errorf("read working result for %s: binary or non-UTF-8 file", path)
 	}
 	return &MergeEditor{
-		Path:         path,
-		BaseText:     base,
-		CurrentText:  current,
-		IncomingText: incoming,
-		working:      resultText,
+		Path:            path,
+		BaseText:        base,
+		CurrentText:     current,
+		IncomingText:    incoming,
+		BaseMissing:     !basePresent,
+		CurrentDeleted:  !currentPresent,
+		IncomingDeleted: !incomingPresent,
+		working:         resultText,
 	}, nil
+}
+
+// AcceptMergeFile replaces the whole result with one entire side. It is used
+// for modify/delete conflicts, where accepting a text region is meaningless.
+func (c *Controller) AcceptMergeFile(side MergeSide) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.MergeEditor == nil {
+		return fmt.Errorf("accept merge file: no Merge Editor is open")
+	}
+	editor := c.state.MergeEditor
+	var text string
+	switch side {
+	case MergeAcceptCurrent:
+		if editor.CurrentDeleted {
+			return fmt.Errorf("accept merge file: current (ours) deleted %s", editor.Path)
+		}
+		text = editor.CurrentText
+	case MergeAcceptIncoming:
+		if editor.IncomingDeleted {
+			return fmt.Errorf("accept merge file: incoming (theirs) deleted %s", editor.Path)
+		}
+		text = editor.IncomingText
+	default:
+		return fmt.Errorf("accept merge file: side %d does not identify one version", side)
+	}
+	if err := c.setMergeEditorTextLocked(editor.Path, text); err != nil {
+		return err
+	}
+	c.signalLocked()
+	return nil
 }
 
 // EditMergeResult updates the working result without writing or staging it.
@@ -318,6 +364,10 @@ func (c *Controller) CompleteMergeEditor(ctx context.Context) error {
 		c.mu.RUnlock()
 		return fmt.Errorf("complete merge editor: %w", err)
 	}
+	currentDeleted := c.state.MergeEditor.CurrentDeleted
+	incomingDeleted := c.state.MergeEditor.IncomingDeleted
+	currentText := c.state.MergeEditor.CurrentText
+	incomingText := c.state.MergeEditor.IncomingText
 	conflicts, hasMarkers := parseMergeConflicts(text)
 	otherUnsaved := make([]string, 0)
 	for _, unsaved := range c.unsavedPathsLocked() {
@@ -334,6 +384,18 @@ func (c *Controller) CompleteMergeEditor(ctx context.Context) error {
 	}
 	if len(otherUnsaved) > 0 {
 		return fmt.Errorf("complete merge editor: save or discard other unsaved changes first: %s", strings.Join(otherUnsaved, ", "))
+	}
+	if currentDeleted || incomingDeleted {
+		if currentDeleted && incomingDeleted {
+			return fmt.Errorf("complete merge editor: both versions deleted %s; resolve the deletion explicitly", path)
+		}
+		surviving := incomingText
+		if incomingDeleted {
+			surviving = currentText
+		}
+		if text == "" && surviving != "" {
+			return fmt.Errorf("complete merge editor: %s is deleted on one side; the result is empty. Resolve as deleted or keep the surviving version instead of writing an empty file", path)
+		}
 	}
 	fullPath, err := projectPath(root, path)
 	if err != nil {
@@ -355,7 +417,110 @@ func (c *Controller) CompleteMergeEditor(ctx context.Context) error {
 	if err != nil {
 		return c.publishGitError("Could not mark "+path+" resolved", result, err)
 	}
+	return c.finishMergeEditorResolution(ctx, root)
+}
+
+// ResolveMergeDeletion records a modify/delete conflict as a deletion. It
+// removes the worktree file and stages the removal with git rm, which also
+// clears the unmerged index entry, then uses the same completion path as text
+// resolutions.
+func (c *Controller) ResolveMergeDeletion(ctx context.Context, side MergeSide) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	c.mu.RLock()
+	if c.state.MergeEditor == nil {
+		c.mu.RUnlock()
+		return fmt.Errorf("resolve merge deletion: no Merge Editor is open")
+	}
+	path := c.state.MergeEditor.Path
+	root := c.state.Project.Root
+	deleted := false
+	switch side {
+	case MergeAcceptCurrent:
+		deleted = c.state.MergeEditor.CurrentDeleted
+	case MergeAcceptIncoming:
+		deleted = c.state.MergeEditor.IncomingDeleted
+	default:
+		c.mu.RUnlock()
+		return fmt.Errorf("resolve merge deletion: side %d does not identify one version", side)
+	}
+	if !deleted {
+		c.mu.RUnlock()
+		return fmt.Errorf("resolve merge deletion: %s is not deleted on the selected side", path)
+	}
+	if c.mergeEditorDirtyLocked() {
+		c.mu.RUnlock()
+		return fmt.Errorf("resolve merge deletion: save or discard Merge Editor changes first")
+	}
+	otherUnsaved := make([]string, 0)
+	for _, unsaved := range c.unsavedPathsLocked() {
+		if unsaved != path {
+			otherUnsaved = append(otherUnsaved, unsaved)
+		}
+	}
+	c.mu.RUnlock()
+	if len(otherUnsaved) > 0 {
+		return fmt.Errorf("resolve merge deletion: save or discard other unsaved changes first: %s", strings.Join(otherUnsaved, ", "))
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	result, err := runGit(ctx, root, "rm", "-f", "--", path)
+	if err != nil {
+		return c.publishGitError("Could not resolve "+path+" as deleted", result, err)
+	}
 	c.mu.Lock()
+	if c.state.MergeEditor == nil || c.state.MergeEditor.Path != path || c.state.Project.Root != root {
+		c.mu.Unlock()
+		return fmt.Errorf("resolve merge deletion: Merge Editor changed")
+	}
+	c.forgetMergeEditorDocumentLocked(root, path)
+	c.mergeEditorVersion++
+	c.state.MergeEditor = nil
+	c.state.MergeEditorLoading = false
+	c.mu.Unlock()
+	return c.finishMergeEditorResolution(ctx, root)
+}
+
+func (c *Controller) forgetMergeEditorDocumentLocked(root, path string) {
+	c.closeDocumentLocked(path)
+	if c.state.Document.Path == path {
+		active := Document{}
+		if len(c.state.Documents) > 0 {
+			active = c.state.Documents[0]
+		}
+		c.setActiveDocumentLocked(active)
+	}
+	c.savedText = c.savedTexts[c.state.Document.Path]
+	delete(c.savedTexts, path)
+	for key := range c.drafts {
+		if key.Path == path {
+			delete(c.drafts, key)
+		}
+	}
+	recoveries := c.state.Recoveries[:0]
+	for _, recovery := range c.state.Recoveries {
+		if recovery.Path != path {
+			recoveries = append(recoveries, recovery)
+		}
+	}
+	c.state.Recoveries = recoveries
+	_ = c.removeRecoveryLocked(root, path)
+	if c.state.Diff != nil && c.state.Diff.Path == path {
+		c.state.Diff = nil
+		c.state.DiffLoading = false
+	}
+	if c.state.Selected != nil && c.state.Selected.Path == path {
+		c.state.Selected = nil
+	}
+}
+
+func (c *Controller) finishMergeEditorResolution(ctx context.Context, root string) error {
+	c.mu.Lock()
+	if root != c.state.Project.Root {
+		c.mu.Unlock()
+		return fmt.Errorf("complete merge editor: Project changed")
+	}
 	c.mergeEditorVersion++
 	c.state.MergeEditor = nil
 	c.state.MergeEditorLoading = false
@@ -387,7 +552,7 @@ func (c *Controller) CompleteMergeEditor(ctx context.Context) error {
 	}
 	var detail string
 	if mergeState.InProgress {
-		result, err = runGitInputEnv(ctx, root, "", []string{"GIT_EDITOR=true"}, "merge", "--continue")
+		result, err := runGitInputEnv(ctx, root, "", []string{"GIT_EDITOR=true"}, "merge", "--continue")
 		if err != nil {
 			if refreshErr := c.refreshSourceControlNow(ctx, nil); refreshErr != nil {
 				return refreshErr

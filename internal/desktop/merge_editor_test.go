@@ -64,7 +64,7 @@ func TestMergeEditorShowsThreeLabeledVersionsAndCombinesToCompletion(t *testing.
 		t.Fatal(err)
 	}
 	waitDesktopState(t, controller, func(state app.State) bool {
-		return state.Selected != nil && state.Selected.Path == "note.txt"
+		return state.Selected != nil && state.Selected.Path == "note.txt" && !state.DiffLoading
 	})
 	tt.Frame()
 	if err := tt.Click("Merge Editor"); err != nil {
@@ -120,6 +120,152 @@ func TestMergeEditorShowsThreeLabeledVersionsAndCombinesToCompletion(t *testing.
 	}
 	if got := strings.TrimSpace(desktopGit(t, root, "status", "--porcelain")); got != "" {
 		t.Fatalf("working tree after completion = %q", got)
+	}
+}
+
+func desktopModifyDeleteFixture(t *testing.T, currentDeleted bool) (*app.Controller, string) {
+	t.Helper()
+	root := t.TempDir()
+	for _, args := range [][]string{
+		{"init"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"},
+	} {
+		desktopGit(t, root, args...)
+	}
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	desktopGit(t, root, "add", "file.txt")
+	desktopGit(t, root, "commit", "-m", "base")
+	main := strings.TrimSpace(desktopGit(t, root, "branch", "--show-current"))
+	desktopGit(t, root, "checkout", "-b", "feature")
+	if currentDeleted {
+		if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("incoming\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		desktopGit(t, root, "commit", "-am", "modify incoming")
+	} else {
+		desktopGit(t, root, "rm", "file.txt")
+		desktopGit(t, root, "commit", "-m", "delete incoming")
+	}
+	desktopGit(t, root, "checkout", main)
+	if currentDeleted {
+		desktopGit(t, root, "rm", "file.txt")
+		desktopGit(t, root, "commit", "-m", "delete current")
+	} else {
+		if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("current\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		desktopGit(t, root, "commit", "-am", "modify current")
+	}
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		controller.Close()
+		t.Fatal(err)
+	}
+	if err := controller.Merge(context.Background(), "feature", app.MergeOptions{}); err == nil {
+		controller.Close()
+		t.Fatal("Merge succeeded despite a modify/delete conflict")
+	}
+	return controller, root
+}
+
+func TestMergeEditorLabelsDeletedSidesAndResolvesBothDirections(t *testing.T) {
+	for _, currentDeleted := range []bool{true, false} {
+		name := "incoming-deleted"
+		if currentDeleted {
+			name = "current-deleted"
+		}
+		t.Run(name, func(t *testing.T) {
+			controller, root := desktopModifyDeleteFixture(t, currentDeleted)
+			defer controller.Close()
+			var conflict app.Change
+			for _, change := range controller.State().Changes {
+				if change.Path == "file.txt" && change.Area == app.Conflicts {
+					conflict = change
+				}
+			}
+			if conflict.Path == "" {
+				t.Fatalf("conflict change missing: %+v", controller.State().Changes)
+			}
+			controller.SelectChange(conflict)
+			shell := newShell(controller)
+			shell.run = func(fn func()) { fn() }
+			shell.update = func(fn func()) { fn() }
+			tt := ui.NewTester(shell.view, 1500, 900)
+			tt.Frame()
+			if err := tt.Click("Source Control"); err != nil {
+				t.Fatal(err)
+			}
+			waitDesktopState(t, controller, func(state app.State) bool {
+				return state.Selected != nil && state.Selected.Path == "file.txt" && !state.DiffLoading
+			})
+			tt.Frame()
+			shell.openMergeEditor(conflict)
+			waitDesktopState(t, controller, func(state app.State) bool {
+				return !state.MergeEditorLoading && state.MergeEditor != nil && state.MergeEditor.Path == "file.txt"
+			})
+			tt.Frame()
+			deletedLabel := "Incoming (theirs) — deleted"
+			deletedButton := "Resolve as Deleted (incoming)"
+			keepButton := "Keep Current Version"
+			want := "current\n"
+			if currentDeleted {
+				deletedLabel = "Current (ours) — deleted"
+				deletedButton = "Resolve as Deleted (current)"
+				keepButton = "Keep Incoming Version"
+				want = "incoming\n"
+			}
+			for _, label := range []string{deletedLabel, "Deleted in this version.", deletedButton, keepButton} {
+				if !tt.HasText(label) {
+					t.Fatalf("Merge Editor lacks %q: %v", label, tt.Texts())
+				}
+			}
+			if state := controller.State(); state.Document.Text != want {
+				t.Fatalf("initial result = %q, want surviving content %q", state.Document.Text, want)
+			}
+			if currentDeleted {
+				if err := tt.Click(deletedButton); err != nil {
+					t.Fatalf("deletion action is missing: %v; texts=%v", err, tt.Texts())
+				}
+				state := waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress })
+				if state.MergeEditor != nil {
+					t.Fatalf("deletion left the editor open: %+v", state.MergeEditor)
+				}
+				if _, err := os.Stat(filepath.Join(root, "file.txt")); !os.IsNotExist(err) {
+					t.Fatalf("deleted file still exists: %v", err)
+				}
+				if got := strings.TrimSpace(desktopGit(t, root, "ls-files", "--", "file.txt")); got != "" {
+					t.Fatalf("deleted path remains in the index: %q", got)
+				}
+				if got := strings.TrimSpace(desktopGit(t, root, "ls-tree", "--name-only", "HEAD", "--", "file.txt")); got != "" {
+					t.Fatalf("merge commit still contains the deleted file: %q", got)
+				}
+			} else {
+				if err := tt.Click(keepButton); err != nil {
+					t.Fatalf("keep-version action is missing: %v; texts=%v", err, tt.Texts())
+				}
+				tt.Frame()
+				if err := tt.Click("Complete Merge"); err != nil {
+					t.Fatalf("Complete Merge is missing: %v; texts=%v", err, tt.Texts())
+				}
+				state := waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress })
+				if state.MergeEditor != nil {
+					t.Fatalf("completion left the editor open: %+v", state.MergeEditor)
+				}
+				if got := string(mustReadDesktopFile(t, filepath.Join(root, "file.txt"))); got != want {
+					t.Fatalf("surviving file = %q, want %q", got, want)
+				}
+				if got := desktopGit(t, root, "show", "HEAD:file.txt"); got != want {
+					t.Fatalf("merged blob = %q, want %q", got, want)
+				}
+			}
+			if got := strings.TrimSpace(desktopGit(t, root, "ls-files", "-u", "--", "file.txt")); got != "" {
+				t.Fatalf("path remains unmerged: %q", got)
+			}
+			if got := strings.TrimSpace(desktopGit(t, root, "status", "--porcelain")); got != "" {
+				t.Fatalf("working tree after resolution = %q", got)
+			}
+		})
 	}
 }
 
