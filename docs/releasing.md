@@ -1,8 +1,9 @@
 # Building and verifying release archives
 
-bygit currently produces **unsigned development archives**, not approved public
-releases. The command builds from a Git archive of HEAD, so editor changes,
-untracked files, and local build output cannot silently enter an artifact.
+bygit currently produces **development archives that are ad-hoc signed on macOS
+and unsigned on Windows**, not approved public releases. The command builds from
+a Git archive of HEAD, so editor changes, untracked files, and local build
+output cannot silently enter an artifact.
 
 ## Prerequisites
 
@@ -57,7 +58,7 @@ Get-Content .\SHA256SUMS
 
 To check reproducibility, run the identical release command into dist-second
 and compare SHA256SUMS files. With the same commit, Go/MyGo versions, target,
-and packaging platform, the unsigned ZIP archives are byte-for-byte stable.
+and packaging platform, the ZIP archives are byte-for-byte stable.
 Their timestamps come from the Git commit, paths are relative, entries are
 sorted, and build paths/VCS metadata are trimmed. A different signing identity
 or packaging platform is a different build environment; do not claim that its
@@ -88,8 +89,8 @@ Expand-Archive .\dist\bygit-0.1.0-windows-amd64.zip .\bygit-app
 .\bygit-app\bygit.exe
 ~~~
 
-Use the arm64 archive on Windows ARM64 and amd64 on x64. These archives are
-unsigned portable applications, not installers. SmartScreen, installation,
+Use the arm64 archive on Windows ARM64 and amd64 on x64. These Windows archives
+are unsigned portable applications, not installers. SmartScreen, installation,
 uninstallation, IME, accessibility, and real Git interactions have not been
 validated by producing the executable.
 
@@ -100,7 +101,7 @@ identifier, Developer ID signing and Apple notarization, Windows signing and
 installer verification, and the manual platform/performance/accessibility
 matrix in release-status.md. Signing credentials belong in the publisher's
 environment, never in Git. MyGo's signed DMG/installer flow is separate from
-these unsigned ZIPs; see its distribution documentation before enabling it.
+these ZIPs; see its distribution documentation before enabling it.
 
 Record evidence by exact artifact SHA-256, source commit, OS/machine, toolchain,
 test procedure, and result. Never promote cross-compilation or automated view

@@ -4,6 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"debug/macho"
+	"debug/pe"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -13,66 +16,125 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
-func TestReleaseBuildsWindowsArchiveFromCommittedSource(t *testing.T) {
+func TestReleaseBuildsWindowsArchivesFromCommittedSource(t *testing.T) {
+	const version = "0.1.0-rc.1"
 	if testing.Short() {
-		t.Skip("builds a real release archive")
+		t.Skip("builds real release archives")
 	}
 	root := repositoryRoot(t)
 	tool := buildReleaseTool(t, root)
 	repository := committedCopy(t, root)
 	output := filepath.Join(t.TempDir(), "dist")
 
-	run(t, repository, nil, tool, "-version", "0.1.0", "-platform", "windows/amd64", "-output", output)
+	run(t, repository, nil, tool, "-version", version, "-platform", "windows/amd64,windows/arm64", "-output", output)
 
-	archive := openArchive(t, filepath.Join(output, "bygit-0.1.0-windows-amd64.zip"))
-	defer archive.Close()
-	want := []string{"LICENSE", "README.md", "bygit.exe"}
-	if got := archiveNames(archive); strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("archive entries = %v, want %v", got, want)
+	targets := []struct {
+		arch    string
+		machine uint16
+	}{
+		{arch: "amd64", machine: pe.IMAGE_FILE_MACHINE_AMD64},
+		{arch: "arm64", machine: pe.IMAGE_FILE_MACHINE_ARM64},
 	}
-	executable := readArchiveFile(t, archive, "bygit.exe")
-	if !bytes.HasPrefix(executable, []byte("MZ")) {
-		t.Fatalf("bygit.exe is not a Windows executable (starts %q)", executable[:min(len(executable), 2)])
+	names := make([]string, 0, len(targets))
+	for _, target := range targets {
+		name := fmt.Sprintf("bygit-%s-windows-%s.zip", version, target.arch)
+		names = append(names, name)
+		archive := openArchive(t, filepath.Join(output, name))
+		assertArchiveEntries(t, archive, []string{"LICENSE", "README.md", "bygit.exe"})
+		executable := readArchiveFile(t, archive, "bygit.exe")
+		if !bytes.HasPrefix(executable, []byte("MZ")) {
+			t.Fatalf("%s is not a Windows executable (starts %q)", name, executable[:min(len(executable), 2)])
+		}
+		assertPEArchitecture(t, executable, target.machine)
+		if !bytes.Contains(executable, utf16LE(version)) {
+			t.Fatalf("%s does not contain the UTF-16LE version %q", name, version)
+		}
+		if !bytes.Contains(executable, []byte("0.1.0.0")) {
+			t.Fatalf("%s does not contain the normalized manifest version 0.1.0.0", name)
+		}
+		if license := readArchiveFile(t, archive, "LICENSE"); !bytes.Contains(license, []byte("MIT License")) {
+			t.Fatalf("%s LICENSE does not contain the MIT license", name)
+		}
+		if readme := readArchiveFile(t, archive, "README.md"); !bytes.Contains(readme, []byte("bygit")) {
+			t.Fatalf("%s README does not identify bygit", name)
+		}
+		archive.Close()
 	}
-	if license := readArchiveFile(t, archive, "LICENSE"); !bytes.Contains(license, []byte("MIT License")) {
-		t.Fatalf("archive LICENSE does not contain the MIT license")
-	}
-	if readme := readArchiveFile(t, archive, "README.md"); !bytes.Contains(readme, []byte("bygit")) {
-		t.Fatalf("archive README does not identify bygit")
-	}
+	sort.Strings(names)
+	assertChecksums(t, output, names...)
 }
 
-func TestReleaseBuildsMacOSUniversalArchive(t *testing.T) {
+func TestReleaseBuildsMacOSArchivesFromCommittedSource(t *testing.T) {
+	const version = "0.1.0-rc.1"
 	if testing.Short() {
-		t.Skip("builds a real release archive")
+		t.Skip("builds real release archives")
 	}
 	if runtime.GOOS != "darwin" {
-		t.Skip("MyGo creates and signs universal macOS apps on macOS")
+		t.Skip("MyGo creates and signs macOS apps on macOS")
 	}
 	root := repositoryRoot(t)
 	tool := buildReleaseTool(t, root)
 	repository := committedCopy(t, root)
 	output := filepath.Join(t.TempDir(), "dist")
 
-	run(t, repository, nil, tool, "-version", "0.1.0", "-platform", "darwin/universal", "-output", output)
+	run(t, repository, nil, tool, "-version", version, "-platform", "darwin/universal,darwin/amd64,darwin/arm64", "-output", output)
 
-	archive := openArchive(t, filepath.Join(output, "bygit-0.1.0-macos-universal.zip"))
-	defer archive.Close()
 	const executableName = "bygit.app/Contents/MacOS/bygit"
-	executable := readArchiveFile(t, archive, executableName)
-	if !bytes.HasPrefix(executable, []byte{0xca, 0xfe, 0xba, 0xbe}) {
-		t.Fatalf("macOS executable is not a universal Mach-O binary")
+	entries := []string{
+		"LICENSE",
+		"README.md",
+		"bygit.app/Contents/",
+		"bygit.app/Contents/Info.plist",
+		"bygit.app/Contents/MacOS/",
+		"bygit.app/Contents/MacOS/bygit",
+		"bygit.app/Contents/PkgInfo",
+		"bygit.app/Contents/Resources/",
+		"bygit.app/Contents/_CodeSignature/",
+		"bygit.app/Contents/_CodeSignature/CodeResources",
 	}
-	for _, file := range archive.File {
-		if file.Name == executableName && file.Mode()&0o111 == 0 {
-			t.Fatalf("macOS executable mode = %v, want executable bits", file.Mode())
+	targets := []struct {
+		arch string
+		cpus []macho.Cpu
+	}{
+		{arch: "universal", cpus: []macho.Cpu{macho.CpuAmd64, macho.CpuArm64}},
+		{arch: "amd64", cpus: []macho.Cpu{macho.CpuAmd64}},
+		{arch: "arm64", cpus: []macho.Cpu{macho.CpuArm64}},
+	}
+	names := make([]string, 0, len(targets))
+	for _, target := range targets {
+		name := fmt.Sprintf("bygit-%s-macos-%s.zip", version, target.arch)
+		names = append(names, name)
+		archive := openArchive(t, filepath.Join(output, name))
+		assertArchiveEntries(t, archive, entries)
+		executable := readArchiveFile(t, archive, executableName)
+		assertMachOArchitectures(t, executable, target.cpus...)
+		for _, file := range archive.File {
+			if file.Name == executableName && file.Mode()&0o111 == 0 {
+				t.Fatalf("%s executable mode = %v, want executable bits", name, file.Mode())
+			}
 		}
+		plist := readArchiveFile(t, archive, "bygit.app/Contents/Info.plist")
+		if got := bytes.Count(plist, []byte("<string>"+version+"</string>")); got != 2 {
+			t.Fatalf("%s Info.plist version entries = %d, want 2", name, got)
+		}
+		for _, required := range []string{"<key>LSMinimumSystemVersion</key>", "<string>12.0</string>"} {
+			if !bytes.Contains(plist, []byte(required)) {
+				t.Fatalf("%s Info.plist does not contain %q", name, required)
+			}
+		}
+		if license := readArchiveFile(t, archive, "LICENSE"); !bytes.Contains(license, []byte("MIT License")) {
+			t.Fatalf("%s LICENSE does not contain the MIT license", name)
+		}
+		if readme := readArchiveFile(t, archive, "README.md"); !bytes.Contains(readme, []byte("bygit")) {
+			t.Fatalf("%s README does not identify bygit", name)
+		}
+		archive.Close()
 	}
-	readArchiveFile(t, archive, "bygit.app/Contents/Info.plist")
-	readArchiveFile(t, archive, "LICENSE")
-	readArchiveFile(t, archive, "README.md")
+	sort.Strings(names)
+	assertChecksums(t, output, names...)
 }
 
 func TestReleaseArchivesAreReproducibleAndChecksummed(t *testing.T) {
@@ -84,30 +146,25 @@ func TestReleaseArchivesAreReproducibleAndChecksummed(t *testing.T) {
 	repository := committedCopy(t, root)
 	firstOutput := filepath.Join(t.TempDir(), "first")
 	secondOutput := filepath.Join(t.TempDir(), "second")
-	arguments := []string{"-version", "0.1.0", "-platform", "windows/amd64"}
+	arguments := []string{"-version", "0.1.0", "-platform", "windows/amd64,windows/arm64"}
 	run(t, repository, nil, tool, append(arguments, "-output", firstOutput)...)
 	run(t, repository, nil, tool, append(arguments, "-output", secondOutput)...)
 
-	const name = "bygit-0.1.0-windows-amd64.zip"
-	first, err := os.ReadFile(filepath.Join(firstOutput, name))
-	if err != nil {
-		t.Fatal(err)
+	names := []string{"bygit-0.1.0-windows-amd64.zip", "bygit-0.1.0-windows-arm64.zip"}
+	for _, name := range names {
+		first, err := os.ReadFile(filepath.Join(firstOutput, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := os.ReadFile(filepath.Join(secondOutput, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(first, second) {
+			t.Fatalf("%s from the same commit differs: first SHA-256 %x, second %x", name, sha256.Sum256(first), sha256.Sum256(second))
+		}
 	}
-	second, err := os.ReadFile(filepath.Join(secondOutput, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(first, second) {
-		t.Fatalf("two archives from the same commit differ: first SHA-256 %x, second %x", sha256.Sum256(first), sha256.Sum256(second))
-	}
-	checksums, err := os.ReadFile(filepath.Join(firstOutput, "SHA256SUMS"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := fmt.Sprintf("%x  %s\n", sha256.Sum256(first), name)
-	if string(checksums) != want {
-		t.Fatalf("SHA256SUMS = %q, want %q", checksums, want)
-	}
+	assertChecksums(t, firstOutput, names...)
 }
 
 func TestReleaseRejectsUncommittedSource(t *testing.T) {
@@ -157,6 +214,7 @@ func TestMacOSReleaseArchivesAreReproducible(t *testing.T) {
 	if !bytes.Equal(first, second) {
 		t.Fatalf("two macOS archives from the same commit differ: first SHA-256 %x, second %x", sha256.Sum256(first), sha256.Sum256(second))
 	}
+	assertChecksums(t, firstOutput, name)
 }
 
 func TestReleaseRejectsUnsafeVersion(t *testing.T) {
@@ -273,8 +331,90 @@ func archiveNames(archive *zip.ReadCloser) []string {
 	for _, file := range archive.File {
 		names = append(names, file.Name)
 	}
-	sort.Strings(names)
 	return names
+}
+
+func assertArchiveEntries(t *testing.T, archive *zip.ReadCloser, want []string) {
+	t.Helper()
+	got := archiveNames(archive)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("archive entries = %v, want %v", got, want)
+	}
+	if !sort.StringsAreSorted(got) {
+		t.Fatalf("archive entries are not sorted: %v", got)
+	}
+}
+
+func assertChecksums(t *testing.T, output string, names ...string) {
+	t.Helper()
+	var want strings.Builder
+	for _, name := range names {
+		contents, err := os.ReadFile(filepath.Join(output, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&want, "%x  %s\n", sha256.Sum256(contents), name)
+	}
+	checksums, err := os.ReadFile(filepath.Join(output, "SHA256SUMS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(checksums) != want.String() {
+		t.Fatalf("SHA256SUMS = %q, want %q", checksums, want.String())
+	}
+}
+
+func assertPEArchitecture(t *testing.T, executable []byte, want uint16) {
+	t.Helper()
+	file, err := pe.NewFile(bytes.NewReader(executable))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if file.Machine != want {
+		t.Fatalf("PE machine = %#x, want %#x", file.Machine, want)
+	}
+}
+
+func assertMachOArchitectures(t *testing.T, executable []byte, want ...macho.Cpu) {
+	t.Helper()
+	var got []macho.Cpu
+	if bytes.HasPrefix(executable, []byte{0xca, 0xfe, 0xba, 0xbe}) {
+		fat, err := macho.NewFatFile(bytes.NewReader(executable))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer fat.Close()
+		for _, arch := range fat.Arches {
+			got = append(got, arch.Cpu)
+		}
+	} else {
+		file, err := macho.NewFile(bytes.NewReader(executable))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		got = append(got, file.Cpu)
+	}
+	sort.Slice(got, func(i, j int) bool { return got[i] < got[j] })
+	sort.Slice(want, func(i, j int) bool { return want[i] < want[j] })
+	if len(got) != len(want) {
+		t.Fatalf("Mach-O architectures = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("Mach-O architectures = %v, want %v", got, want)
+		}
+	}
+}
+
+func utf16LE(value string) []byte {
+	units := utf16.Encode([]rune(value))
+	data := make([]byte, len(units)*2)
+	for i, unit := range units {
+		binary.LittleEndian.PutUint16(data[i*2:], unit)
+	}
+	return data
 }
 
 func readArchiveFile(t *testing.T, archive *zip.ReadCloser, name string) []byte {

@@ -1,4 +1,5 @@
-// Package release builds reproducible, unsigned bygit archives from committed source.
+// Package release builds reproducible bygit archives from committed source.
+// macOS archives are ad-hoc signed; Windows archives are unsigned.
 package release
 
 import (
