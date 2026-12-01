@@ -74,6 +74,24 @@ type Recovery struct {
 	RecoveredText string
 }
 
+type Language string
+
+const (
+	English           Language = "en"
+	SimplifiedChinese Language = "zh-Hans"
+)
+
+type System interface {
+	Locale() string
+	DarkTheme() bool
+}
+
+type Options struct {
+	ConfigDir string
+	System    System
+	Browser   Browser
+}
+
 type State struct {
 	Project      Project
 	Sidebar      Sidebar
@@ -83,6 +101,10 @@ type State struct {
 	Window       WindowState
 	Recoveries   []Recovery
 	CloseRequest *CloseRequest
+	Language     Language
+	Messages     Messages
+	Appearance   Appearance
+	Preferences  Preferences
 	IsRepository bool
 	Loading      bool
 	Changes      []Change
@@ -108,6 +130,10 @@ type Controller struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
+	system        System
+	configDir     string
+	locale        string
+	dark          bool
 }
 
 type storedRecovery struct {
@@ -142,10 +168,23 @@ func newController(stateDir string, configErr error, browsers ...Browser) *Contr
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Controller{
-		state: State{Sidebar: SidebarExplorer}, savedTexts: make(map[string]string),
+		state: State{Sidebar: SidebarExplorer, Preferences: defaultPreferences()}, savedTexts: make(map[string]string),
 		stateDir: stateDir, configErr: configErr, updates: make(chan struct{}, 1),
 		ctx: ctx, cancel: cancel, browser: browser,
 	}
+}
+
+func NewControllerWithOptions(options Options) (*Controller, error) {
+	preferences, err := loadPreferences(options.ConfigDir)
+	if err != nil {
+		return nil, err
+	}
+	c := NewController(options.Browser)
+	c.state.Preferences = preferences
+	c.system = options.System
+	c.configDir = options.ConfigDir
+	c.RefreshSystem()
+	return c, nil
 }
 
 func (c *Controller) Snapshot() State {
@@ -159,125 +198,10 @@ func (c *Controller) Snapshot() State {
 		request.Paths = append([]string(nil), c.state.CloseRequest.Paths...)
 		snapshot.CloseRequest = &request
 	}
+	snapshot.Language = languageForLocale(c.locale)
+	snapshot.Messages = messagesFor(snapshot.Language)
+	snapshot.Appearance = Appearance{Source: ThemeSystem, Dark: c.dark}
 	return snapshot
-}
-
-func (c *Controller) OpenProject(ctx context.Context, path string) error {
-	root, err := filepath.Abs(path)
-	if err != nil {
-		return fmt.Errorf("resolve project path: %w", err)
-	}
-	info, err := os.Stat(root)
-	if err != nil {
-		return fmt.Errorf("open project: %w", err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("open project: %s is not a directory", root)
-	}
-	canonicalRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return fmt.Errorf("open project: %w", err)
-	}
-	entries, err := scanDirectory(ctx, root, "")
-	if err != nil {
-		return err
-	}
-	if c.configErr != nil {
-		return fmt.Errorf("locate bygit state: %w", c.configErr)
-	}
-	session, err := c.loadSession(root)
-	if err != nil {
-		return err
-	}
-	documents := make([]Document, 0, len(session.Paths))
-	savedTexts := make(map[string]string)
-	for _, relative := range session.Paths {
-		contents, err := readProjectFile(root, canonicalRoot, relative)
-		if err != nil {
-			return fmt.Errorf("restore document %s: %w", relative, err)
-		}
-		documents = append(documents, Document{Path: relative, Name: filepath.Base(relative), Text: string(contents)})
-		savedTexts[relative] = string(contents)
-	}
-	recoveries, err := c.loadRecoveries(root, canonicalRoot)
-	if err != nil {
-		return err
-	}
-	active := Document{}
-	for _, document := range documents {
-		if document.Path == session.Active {
-			active = document
-		}
-	}
-	if active.Path == "" && len(documents) > 0 {
-		active = documents[len(documents)-1]
-	}
-	if session.Sidebar == "" {
-		session.Sidebar = SidebarExplorer
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.state.Project = Project{Root: root, Name: filepath.Base(root)}
-	c.state.Sidebar = session.Sidebar
-	c.state.Entries = entries
-	c.state.Documents = documents
-	c.state.Document = active
-	c.state.Window = session.Window
-	c.state.Recoveries = recoveries
-	c.state.CloseRequest = nil
-	c.savedTexts = savedTexts
-	c.resetSourceControlLocked()
-	c.markdownRoot = canonicalRoot
-	c.setActiveDocumentLocked(active)
-	return c.saveSessionLocked()
-}
-
-func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
-	c.mu.Lock()
-	root := c.state.Project.Root
-	markdownRoot := c.markdownRoot
-	for _, document := range c.state.Documents {
-		if document.Path == filepath.ToSlash(relative) {
-			c.setActiveDocumentLocked(document)
-			err := c.saveSessionLocked()
-			c.mu.Unlock()
-			return err
-		}
-	}
-	c.mu.Unlock()
-	if root == "" {
-		return fmt.Errorf("open document: no project is open")
-	}
-	clean := filepath.Clean(filepath.FromSlash(relative))
-	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("open document: path %q is outside the Project root", relative)
-	}
-	path := filepath.Join(root, clean)
-	if isMarkdownDocument(relative) {
-		resolved, resolveErr := resolveMarkdownPath(markdownRoot, filepath.Join(markdownRoot, "_"), relative)
-		if resolveErr != nil {
-			return fmt.Errorf("open document %s: %w", relative, resolveErr)
-		}
-		path = resolved
-	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("open document %s: %w", relative, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	document := Document{
-		Path: filepath.ToSlash(relative),
-		Name: filepath.Base(relative),
-		Text: string(contents),
-	}
-	c.setActiveDocumentLocked(document)
-	c.state.Documents = append(c.state.Documents, c.state.Document)
-	c.savedTexts[c.state.Document.Path] = string(contents)
-	return c.saveSessionLocked()
 }
 
 func (c *Controller) setActiveDocumentLocked(document Document) {
@@ -453,75 +377,6 @@ func (c *Controller) UpdateWindowState(window WindowState) error {
 	}
 	c.state.Window = window
 	return c.saveSessionLocked()
-}
-
-func (c *Controller) EditDocument(text string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.state.Document.Path == "" {
-		return fmt.Errorf("edit document: no document is open")
-	}
-	if text == c.state.Document.Text {
-		return nil
-	}
-	for _, recovery := range c.state.Recoveries {
-		if recovery.Path == c.state.Document.Path {
-			return fmt.Errorf("edit document: resolve recovery for %s first", recovery.Path)
-		}
-	}
-	dirty := text != c.savedTexts[c.state.Document.Path]
-	var err error
-	if dirty {
-		err = c.saveRecoveryLocked(c.state.Project.Root, c.state.Document.Path, text)
-	} else {
-		err = c.removeRecoveryLocked(c.state.Project.Root, c.state.Document.Path)
-	}
-	if err != nil {
-		return err
-	}
-	c.state.Document.Text = text
-	c.state.Document.Dirty = dirty
-	for i := range c.state.Documents {
-		if c.state.Documents[i].Path == c.state.Document.Path {
-			c.state.Documents[i] = c.state.Document
-		}
-	}
-	if c.markdown.document != nil {
-		c.refreshMarkdownLocked()
-	}
-	return nil
-}
-
-func (c *Controller) SaveDocument(ctx context.Context) error {
-	c.mu.RLock()
-	root := c.state.Project.Root
-	document := c.state.Document
-	c.mu.RUnlock()
-	if document.Path == "" {
-		return fmt.Errorf("save document: no document is open")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	path := filepath.Join(root, filepath.FromSlash(document.Path))
-	if err := os.WriteFile(path, []byte(document.Text), 0o644); err != nil {
-		return fmt.Errorf("save document %s: %w", document.Path, err)
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.state.Document.Path == document.Path {
-		c.savedTexts[document.Path] = document.Text
-		c.state.Document.Dirty = c.state.Document.Text != document.Text
-		for i := range c.state.Documents {
-			if c.state.Documents[i].Path == document.Path {
-				c.state.Documents[i] = c.state.Document
-			}
-		}
-		if err := c.removeRecoveryLocked(c.state.Project.Root, document.Path); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (c *Controller) DiscardRecovery(relative string) error {
@@ -750,39 +605,94 @@ func readProjectFile(root, canonicalRoot, relative string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func scanDirectory(ctx context.Context, root, relative string) ([]Entry, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+// State is retained as a convenience alias for Snapshot.
+func (c *Controller) State() State { return c.Snapshot() }
+
+// UpdatePreferences validates and atomically saves application-global typography.
+func (c *Controller) UpdatePreferences(preferences Preferences) error {
+	if err := preferences.validate(); err != nil {
+		return err
 	}
-	path := filepath.Join(root, filepath.FromSlash(relative))
-	items, err := os.ReadDir(path)
-	if err != nil {
-		return nil, fmt.Errorf("read project directory %s: %w", relative, err)
+	c.mu.RLock()
+	configDir := c.configDir
+	c.mu.RUnlock()
+	if err := savePreferences(configDir, preferences); err != nil {
+		return err
 	}
-	entries := make([]Entry, 0, len(items))
-	for _, item := range items {
-		if !item.IsDir() {
-			continue
-		}
-		entryPath := item.Name()
-		if relative != "" {
-			entryPath = relative + "/" + item.Name()
-		}
-		children, err := scanDirectory(ctx, root, entryPath)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, Entry{Path: entryPath, Name: item.Name(), Directory: true, Children: children})
+	c.mu.Lock()
+	c.state.Preferences = preferences
+	c.mu.Unlock()
+	return nil
+}
+
+// RefreshSystem rereads the system language and appearance after a desktop change.
+func (c *Controller) RefreshSystem() {
+	locale, dark := "", false
+	if c.system != nil {
+		locale, dark = c.system.Locale(), c.system.DarkTheme()
 	}
-	for _, item := range items {
-		if item.IsDir() {
-			continue
+	c.mu.Lock()
+	c.locale, c.dark = locale, dark
+	c.mu.Unlock()
+}
+
+// Messages contains the user-visible strings in the current language.
+type Messages struct {
+	Preferences        string
+	Commands           string
+	SearchCommands     string
+	NoCommands         string
+	EditorTypography   string
+	EditorFontSize     string
+	EditorLineHeight   string
+	Save               string
+	Cancel             string
+	Close              string
+	InvalidPreferences string
+	File               string
+	OpenProject        string
+	Welcome            string
+	Explorer           string
+	NoFileSelected     string
+	SelectFile         string
+	FileOpenHint       string
+}
+
+func messagesFor(language Language) Messages {
+	if language == SimplifiedChinese {
+		return Messages{
+			Preferences: "偏好设置", Commands: "命令", SearchCommands: "搜索命令", NoCommands: "没有匹配的命令",
+			EditorTypography: "编辑器排版", EditorFontSize: "编辑器字体大小", EditorLineHeight: "编辑器行高",
+			Save: "存储", Cancel: "取消", Close: "关闭", InvalidPreferences: "字体大小须为 10–32 点，行高须为 1.2–2.0。",
+			File: "文件", OpenProject: "打开项目…", Welcome: "打开文件夹以浏览和编辑文件。", Explorer: "资源管理器",
+			NoFileSelected: "未选择文件", SelectFile: "在资源管理器中选择文本文件", FileOpenHint: "文件将在这里打开以供编辑。",
 		}
-		entryPath := item.Name()
-		if relative != "" {
-			entryPath = relative + "/" + item.Name()
-		}
-		entries = append(entries, Entry{Path: entryPath, Name: item.Name()})
 	}
-	return entries, nil
+	return Messages{
+		Preferences: "Preferences", Commands: "Commands", SearchCommands: "Search commands", NoCommands: "No matching commands",
+		EditorTypography: "Editor typography", EditorFontSize: "Editor font size", EditorLineHeight: "Editor line height",
+		Save: "Save", Cancel: "Cancel", Close: "Close", InvalidPreferences: "Font size must be 10–32 points; line height must be 1.2–2.0.",
+		File: "File", OpenProject: "Open Project…", Welcome: "Open a folder to browse and edit its files.", Explorer: "Explorer",
+		NoFileSelected: "No file selected", SelectFile: "Select a text file in Explorer", FileOpenHint: "The file will open here for editing.",
+	}
+}
+
+// AppearanceSource identifies where the light/dark choice comes from.
+type AppearanceSource string
+
+const ThemeSystem AppearanceSource = "system"
+
+// Appearance describes the current system-following theme.
+type Appearance struct {
+	Source AppearanceSource
+	Dark   bool
+}
+
+func languageForLocale(locale string) Language {
+	normalized := strings.ToLower(strings.ReplaceAll(locale, "_", "-"))
+	if normalized == "zh" || strings.HasPrefix(normalized, "zh-hans") ||
+		strings.HasPrefix(normalized, "zh-cn") || strings.HasPrefix(normalized, "zh-sg") {
+		return SimplifiedChinese
+	}
+	return English
 }
