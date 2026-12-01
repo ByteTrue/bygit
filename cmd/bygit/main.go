@@ -28,10 +28,15 @@ func main() {
 			mygo.App.Quit()
 			return
 		}
+		version := mygo.App.Version()
+		if version == "" {
+			version = app.BuildVersion
+		}
 		options := app.Options{
 			ConfigDir: filepath.Join(configRoot, "ByGit"),
 			System:    desktop.System{},
 			Browser:   systemBrowser{},
+			Version:   version,
 		}
 		windows := desktop.NewWindows(desktop.WindowsOptions{
 			NewController: func() (*app.Controller, error) {

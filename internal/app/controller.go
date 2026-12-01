@@ -99,6 +99,9 @@ type Options struct {
 	System    System
 	Browser   Browser
 	Platform  Platform
+	Version   string
+	// Updates overrides the explicit update check; nil uses the build defaults.
+	Updates *UpdateConfig
 	// WatcherFactory overrides directory monitoring; nil uses the system watcher.
 	WatcherFactory ProjectWatcherFactory
 }
@@ -134,6 +137,7 @@ type State struct {
 	HistoryPath                string
 	HistoryGraph               *HistoryGraph
 	HistorySelection           string
+	AppVersion                 string
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
 	Blame                      *BlameView
@@ -145,6 +149,7 @@ type State struct {
 	MergeEditor                *MergeEditor
 	MergeEditorLoading         bool
 	Notification               *Notification
+	UpdateCheck                *UpdateCheck
 	RemoteOperation            *RemoteOperation
 	ExternalChangeNotification *Notification
 	Watching                   bool
@@ -214,6 +219,9 @@ type Controller struct {
 	watcher                   ProjectWatcher
 	markdown                  markdownView
 	browser                   Browser
+	version                   string
+	update                    UpdateConfig
+	updateCancel              context.CancelFunc
 	closed                    bool
 	statusVersion             uint64
 	notificationSource        notificationSource
@@ -267,6 +275,8 @@ func newController(stateDir string, configErr error, browsers ...Browser) *Contr
 		drafts: make(map[documentKey]documentDraft), diffContextLines: 3,
 		stateDir: stateDir, configErr: configErr, updates: make(chan struct{}, 1),
 		ctx: ctx, cancel: cancel, browser: browser, platform: systemPlatform{}, watcherFactory: watchProject,
+		version: BuildVersion,
+		update:  UpdateConfig{Feed: DefaultUpdateFeed, Timeout: defaultUpdateTimeout, Fetcher: httpUpdateFetcher{}},
 	}
 }
 
@@ -284,6 +294,18 @@ func NewControllerWithOptions(options Options) (*Controller, error) {
 	}
 	if options.WatcherFactory != nil {
 		c.watcherFactory = options.WatcherFactory
+	}
+	if options.Version != "" {
+		c.version = options.Version
+	}
+	if options.Updates != nil {
+		c.update = *options.Updates
+		if c.update.Timeout <= 0 {
+			c.update.Timeout = defaultUpdateTimeout
+		}
+		if c.update.Fetcher == nil {
+			c.update.Fetcher = httpUpdateFetcher{}
+		}
 	}
 	c.RefreshSystem()
 	return c, nil
@@ -303,6 +325,7 @@ func (c *Controller) Snapshot() State {
 	snapshot.Language = languageForLocale(c.locale)
 	snapshot.Messages = messagesFor(snapshot.Language)
 	snapshot.Appearance = Appearance{Source: ThemeSystem, Dark: c.dark}
+	snapshot.AppVersion = c.version
 	return snapshot
 }
 
@@ -753,26 +776,34 @@ func (c *Controller) RefreshSystem() {
 
 // Messages contains the user-visible strings in the current language.
 type Messages struct {
-	Preferences            string
-	Commands               string
-	SearchCommands         string
-	NoCommands             string
-	EditorTypography       string
-	EditorFontSize         string
-	EditorLineHeight       string
-	Save                   string
-	Cancel                 string
-	Close                  string
-	InvalidPreferences     string
-	File                   string
-	OpenProject            string
-	NewWindow              string
-	OpenProjectInNewWindow string
-	Welcome                string
-	Explorer               string
-	NoFileSelected         string
-	SelectFile             string
-	FileOpenHint           string
+	Preferences             string
+	Commands                string
+	SearchCommands          string
+	NoCommands              string
+	EditorTypography        string
+	EditorFontSize          string
+	EditorLineHeight        string
+	Save                    string
+	Cancel                  string
+	Close                   string
+	InvalidPreferences      string
+	File                    string
+	OpenProject             string
+	NewWindow               string
+	OpenProjectInNewWindow  string
+	Welcome                 string
+	Explorer                string
+	NoFileSelected          string
+	SelectFile              string
+	FileOpenHint            string
+	CheckForUpdates         string
+	CheckingForUpdates      string
+	UpdateAvailable         string
+	UpdateUpToDate          string
+	UpdateCheckFailed       string
+	UpdateFeedNotConfigured string
+	UpdateCheckCancelled    string
+	OpenReleasePage         string
 }
 
 func messagesFor(language Language) Messages {
@@ -784,6 +815,10 @@ func messagesFor(language Language) Messages {
 			File: "文件", OpenProject: "打开项目…", NewWindow: "新建窗口", OpenProjectInNewWindow: "在新窗口中打开项目…",
 			Welcome: "打开文件夹以浏览和编辑文件。", Explorer: "资源管理器",
 			NoFileSelected: "未选择文件", SelectFile: "在资源管理器中选择文本文件", FileOpenHint: "文件将在这里打开以供编辑。",
+			CheckForUpdates: "检查更新…", CheckingForUpdates: "正在检查更新…",
+			UpdateAvailable: "发现新版本 %s（当前 %s）。", UpdateUpToDate: "已是最新版本（ByGit %s）。",
+			UpdateCheckFailed: "检查更新失败：%s", UpdateFeedNotConfigured: "未配置更新源",
+			UpdateCheckCancelled: "已取消检查更新。", OpenReleasePage: "打开发布页",
 		}
 	}
 	return Messages{
@@ -793,6 +828,10 @@ func messagesFor(language Language) Messages {
 		File: "File", OpenProject: "Open Project…", NewWindow: "New Window", OpenProjectInNewWindow: "Open Project in New Window…",
 		Welcome: "Open a folder to browse and edit its files.", Explorer: "Explorer",
 		NoFileSelected: "No file selected", SelectFile: "Select a text file in Explorer", FileOpenHint: "The file will open here for editing.",
+		CheckForUpdates: "Check for Updates…", CheckingForUpdates: "Checking for updates…",
+		UpdateAvailable: "ByGit %s is available (current %s).", UpdateUpToDate: "ByGit %s is up to date.",
+		UpdateCheckFailed: "Update check failed: %s", UpdateFeedNotConfigured: "No update feed is configured.",
+		UpdateCheckCancelled: "Update check cancelled.", OpenReleasePage: "Open Release Page",
 	}
 }
 

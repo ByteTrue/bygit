@@ -98,6 +98,10 @@ func cloneState(state State) State {
 		version := *state.Version
 		state.Version = &version
 	}
+	if state.UpdateCheck != nil {
+		check := *state.UpdateCheck
+		state.UpdateCheck = &check
+	}
 	if state.CommitDiff != nil {
 		diff := *state.CommitDiff
 		diff.Files = slices.Clone(state.CommitDiff.Files)
@@ -891,6 +895,10 @@ func (c *Controller) Close() error {
 	if c.searchCancel != nil {
 		c.searchCancel()
 		c.searchCancel = nil
+	}
+	if c.updateCancel != nil {
+		c.updateCancel()
+		c.updateCancel = nil
 	}
 	c.mu.Unlock()
 	if watcher != nil {

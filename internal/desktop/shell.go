@@ -467,6 +467,68 @@ func (s *shell) ShowSearch() {
 // Messages exposes locale strings for native menus in a multi-window app.
 func (s *shell) Messages() app.Messages { return s.controller.Snapshot().Messages }
 
+func (s *shell) updateBanner(c *ui.Context, state app.State) {
+	check := state.UpdateCheck
+	if check == nil {
+		return
+	}
+	messages := state.Messages
+	t := c.Theme()
+	text := ""
+	color := t.Danger
+	switch check.Status {
+	case app.UpdateChecking:
+		text = messages.CheckingForUpdates
+	case app.UpdateAvailable:
+		text = fmt.Sprintf(messages.UpdateAvailable, check.LatestVersion, check.CurrentVersion)
+		color = t.Success
+	case app.UpdateUpToDate:
+		text = fmt.Sprintf(messages.UpdateUpToDate, check.CurrentVersion)
+		color = t.Success
+	case app.UpdateFailed:
+		text = fmt.Sprintf(messages.UpdateCheckFailed, check.Failure)
+	case app.UpdateNotConfigured:
+		text = messages.UpdateFeedNotConfigured
+	case app.UpdateCancelled:
+		text = messages.UpdateCheckCancelled
+	default:
+		return
+	}
+	ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
+		ui.Column(c).Grow(1).Gap(2).Children(func() {
+			ui.Text(c, text).TextColor(color)
+			if check.Status == app.UpdateAvailable && check.ReleaseURL != "" {
+				ui.Text(c, check.ReleaseURL).FontSize(11).TextColor(t.TextMuted)
+			}
+		})
+		switch check.Status {
+		case app.UpdateChecking:
+			if ui.Button(c.Key("cancel-update"), messages.Cancel).Clicked() {
+				s.controller.CancelUpdateCheck()
+			}
+		case app.UpdateAvailable:
+			if ui.Button(c.Key("open-release"), messages.OpenReleasePage).Clicked() {
+				s.openReleasePage()
+			}
+			if ui.Button(c.Key("dismiss-update"), messages.Close).Clicked() {
+				s.controller.DismissUpdateCheck()
+			}
+		default:
+			if ui.Button(c.Key("dismiss-update"), messages.Close).Clicked() {
+				s.controller.DismissUpdateCheck()
+			}
+		}
+	})
+}
+
+func (s *shell) openReleasePage() {
+	s.run(func() {
+		if err := s.controller.OpenReleasePage(); err != nil {
+			s.setError(err)
+		}
+	})
+}
+
 func (s *shell) notification(c *ui.Context, notification *app.Notification, external bool) {
 	if notification == nil {
 		return
@@ -528,7 +590,7 @@ func (s *shell) view(c *ui.Context) {
 		return
 	}
 	if state.Project.Root == "" {
-		s.welcome(c, state.Messages)
+		s.welcome(c, state)
 		return
 	}
 	s.syncEditor(state.Document, state.Preferences)
@@ -545,6 +607,7 @@ func (s *shell) view(c *ui.Context) {
 		}
 		s.notification(c, state.Notification, false)
 		s.notification(c, state.ExternalChangeNotification, true)
+		s.updateBanner(c, state)
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 				if ui.Button(c, "Files").Label(state.Messages.Explorer).FontSize(11).Clicked() {
@@ -648,7 +711,8 @@ func (s *shell) view(c *ui.Context) {
 	})
 }
 
-func (s *shell) welcome(c *ui.Context, messages app.Messages) {
+func (s *shell) welcome(c *ui.Context, state app.State) {
+	messages := state.Messages
 	t := c.Theme()
 	ui.Column(c).Fill().Center().Gap(12).Children(func() {
 		ui.Text(c, "bygit").FontSize(30).Bold()
@@ -671,6 +735,7 @@ func (s *shell) welcome(c *ui.Context, messages app.Messages) {
 		if s.err != "" {
 			ui.Text(c, s.err).TextColor(t.Danger)
 		}
+		s.updateBanner(c, state)
 	})
 }
 

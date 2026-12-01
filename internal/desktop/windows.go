@@ -195,6 +195,7 @@ func (w *Windows) installMenu(entry *windowEntry) {
 		openProjectInNewWindow: func() { w.openInNewWindow(entry) },
 		save:                   entry.shell.Save,
 		preferences:            func() { entry.shell.ExecuteCommand(app.CommandPreferences) },
+		checkUpdates:           func() { entry.shell.ExecuteCommand(app.CommandCheckUpdates) },
 		search:                 entry.shell.ShowSearch,
 		commands:               func() { entry.shell.ExecuteCommand(app.CommandShowAll) },
 	}
@@ -235,6 +236,7 @@ type menuActions struct {
 	openProjectInNewWindow func()
 	save                   func()
 	preferences            func()
+	checkUpdates           func()
 	search                 func()
 	commands               func()
 }
@@ -264,6 +266,7 @@ func menuItems(messages app.Messages, mac bool, actions menuActions) []*mygo.Men
 	} else {
 		file = append(file,
 			mygo.Separator(),
+			&mygo.MenuItem{Label: messages.CheckForUpdates, Click: menuClick(actions.checkUpdates)},
 			&mygo.MenuItem{Label: messages.Preferences, Accelerator: "CmdOrCtrl+,", Click: menuClick(actions.preferences)},
 			mygo.Separator(),
 			&mygo.MenuItem{Role: mygo.RoleQuit},
@@ -274,6 +277,7 @@ func menuItems(messages app.Messages, mac bool, actions menuActions) []*mygo.Men
 	if mac {
 		items = append(items, &mygo.MenuItem{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
+			{Label: messages.CheckForUpdates, Click: menuClick(actions.checkUpdates)},
 			mygo.Separator(),
 			{Label: messages.Preferences, Accelerator: "CmdOrCtrl+,", Click: menuClick(actions.preferences)},
 			mygo.Separator(),
