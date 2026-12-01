@@ -293,8 +293,15 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		}
 		if state.IsRepository {
 			ui.TextInput(c.Key("commit-message"), &s.commitMessage).Label("Commit message").Placeholder("Message").FillWidth().Disabled(s.commitRunning)
-			ui.Checkbox(c, &s.commitAmend, "Amend").Disabled(s.commitRunning)
-			ui.Checkbox(c, &s.commitNoVerify, "No Verify").Disabled(s.commitRunning)
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Checkbox(c, &s.commitAll, "Commit All").Disabled(s.commitRunning)
+				ui.Checkbox(c, &s.commitAmend, "Amend").Disabled(s.commitRunning)
+				ui.Checkbox(c, &s.commitEmpty, "Empty").Disabled(s.commitRunning)
+			})
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Checkbox(c, &s.commitNoVerify, "No Verify").Disabled(s.commitRunning)
+				ui.Checkbox(c, &s.commitSignOff, "Sign-off").Disabled(s.commitRunning)
+			})
 			ui.Row(c).Gap(6).Children(func() {
 				if ui.Button(c, "Commit").Disabled(s.commitRunning).Clicked() {
 					s.commitChanges()
@@ -536,7 +543,14 @@ func (s *shell) deleteSelectedStash() {
 }
 
 func (s *shell) commitChanges() {
-	options := app.CommitOptions{Message: s.commitMessage, Amend: s.commitAmend, NoVerify: s.commitNoVerify}
+	options := app.CommitOptions{
+		Message:  s.commitMessage,
+		Amend:    s.commitAmend,
+		All:      s.commitAll,
+		Empty:    s.commitEmpty,
+		NoVerify: s.commitNoVerify,
+		SignOff:  s.commitSignOff,
+	}
 	s.commitRunning = true
 	s.run(func() {
 		err := s.controller.Commit(context.Background(), options)
@@ -550,12 +564,38 @@ func (s *shell) commitChanges() {
 }
 
 func (s *shell) undoCommit() {
+	confirmation, err := s.controller.RequestUndoCommit(context.Background())
+	if err != nil {
+		s.setError(err)
+		return
+	}
 	s.commitRunning = true
 	s.run(func() {
-		_ = s.controller.UndoCommit(context.Background())
-		s.update(func() {
-			s.commitRunning = false
-		})
+		if confirmation.Merge {
+			confirmed, err := s.confirmUndoMerge(confirmation)
+			if err != nil {
+				s.controller.CancelUndoCommit()
+				s.update(func() { s.commitRunning = false })
+				s.setError(err)
+				return
+			}
+			if !confirmed {
+				s.controller.CancelUndoCommit()
+				s.update(func() { s.commitRunning = false })
+				return
+			}
+			err = s.controller.ConfirmUndoCommit(context.Background(), confirmation)
+			s.update(func() { s.commitRunning = false })
+			if err != nil {
+				s.setError(err)
+			}
+			return
+		}
+		err := s.controller.UndoCommit(context.Background())
+		s.update(func() { s.commitRunning = false })
+		if err != nil {
+			s.setError(err)
+		}
 	})
 }
 
