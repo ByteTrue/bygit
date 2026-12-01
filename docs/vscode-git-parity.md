@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 126 |
-| Difference | 15 |
+| Match, including Match (superset) | 129 |
+| Difference | 12 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -165,20 +165,20 @@ documentation. The explicit Create only option preserves HEAD when a user wants 
 | G1 | Add a remote | repos-remotes, add remote; commands.ts:2427 repository.addRemote | AddRemote writes real Git configuration and refreshes state | internal/app/remotes_test.go:20 TestAddRemoteUpdatesRealGitConfigurationAndSourceControlState | Match |
 | G2 | Edit a remote URL | Built-in Git documents add and remove; no edit URL command is in package.json | SetRemoteURL changes the real configuration with a confirmation | internal/app/remotes_test.go:72 TestSetRemoteURLChangesRealConfigurationAndState | Match (superset): bygit adds edit |
 | G3 | Rename a remote | Built-in Git has no rename-remote command in package.json | RenameRemote updates real configuration and sorted state with a confirmation | internal/app/remotes_test.go:99 TestRenameRemoteUpdatesRealConfigurationAndSortedState | Match (superset): bygit adds rename |
-| G4 | Remove a remote | repos-remotes, remove remote; commands.ts:735 removeRemote | RemoveRemote deletes real configuration and refreshes deleted upstream state | internal/app/remotes_test.go:45 TestRemoveRemoteDeletesRealConfigurationAndState; internal/app/remote_operations_test.go:491 TestRemoveRemoteRefreshesDeletedUpstream | Match |
-| G5 | Fetch one explicit remote | repos-remotes, fetch; package.json:611 | Fetch updates remote-tracking refs without changing the worktree | internal/app/remote_operations_test.go:57 TestFetchUpdatesRemoteTrackingWithoutChangingWorktree | Match |
-| G6 | Fetch all remotes | repos-remotes, Fetch All; package.json fetch-all command | Fetch takes one remote; no fetch-all command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:57 proves single-remote fetch | Difference: not implemented |
-| G7 | Fetch with prune | repos-remotes:193, Fetch (Prune) | Fetch does not accept a prune option | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:57 | Difference: not implemented |
-| G8 | Pull with merge | repos-remotes, Pull; explicit merge integration | Pull runs git pull --no-edit --no-rebase and reloads clean documents | internal/app/remote_operations_test.go:85 TestPullMergesUpstreamAndReloadsCleanOpenDocuments | Match |
-| G9 | Pull with rebase | repos-remotes, Pull with rebase; package.json:643 | Pull hardcodes --no-rebase; no pull-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:85 proves merge pull | Difference: not implemented |
-| G10 | Push to the configured upstream | repos-remotes, Push | Push uses the configured upstream by default | internal/app/remote_operations_test.go:181 TestPushUsesConfiguredUpstreamByDefault | Match |
-| G11 | Publish a branch and set upstream | repos-remotes, Publish Branch | Push with SetUpstream publishes and records the upstream | internal/app/remote_operations_test.go:229 TestPushCanExplicitlyPublishAndSetUpstream | Match |
-| G12 | Force-with-lease push | commands.ts:4078-4106 force-push modes; bygit exposes the lease mode | Push supports --force-with-lease only when explicitly requested | internal/app/remote_operations_test.go:274 TestExplicitForceWithLeasePushesAfterFetchRefreshesLease; internal/app/remote_operations_test.go:251 TestForceWithLeaseDoesNotOverwriteUnknownRemoteCommit | Match |
-| G13 | Plain force push | commands.ts:4084 can select Force in addition to lease modes | Push has no plain force option; it never overwrites without a lease | No executable test: source audit of PushOptions; internal/app/remote_operations_test.go:251 proves the lease guard | Difference: bygit is deliberately lease-only |
-| G14 | Sync: pull then push | repos-remotes, Sync | Sync performs the merge pull and then pushes, stopping on pull failure | internal/app/remote_operations_test.go:509 TestSyncPullsRemoteChangesAndPushesLocalCommits | Match |
-| G15 | Sync with rebase | repos-remotes, sync rebase command; package.json:747 | Sync always uses the merge pull; no sync-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:509 | Difference: not implemented |
+| G4 | Remove a remote | repos-remotes, remove remote; commands.ts:735 removeRemote | RemoveRemote deletes real configuration and refreshes deleted upstream state | internal/app/remotes_test.go:45 TestRemoveRemoteDeletesRealConfigurationAndState; internal/app/remote_operations_test.go:492 TestRemoveRemoteRefreshesDeletedUpstream | Match |
+| G5 | Fetch one explicit remote | repos-remotes, fetch; package.json:611 | Fetch updates remote-tracking refs without changing the worktree | internal/app/remote_operations_test.go:58 TestFetchUpdatesRemoteTrackingWithoutChangingWorktree | Match |
+| G6 | Fetch all remotes | repos-remotes, Fetch All; package.json fetch-all command | Fetch takes one remote; no fetch-all command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:58 proves single-remote fetch | Difference: not implemented |
+| G7 | Fetch with prune | repos-remotes:193, Fetch (Prune) | Fetch does not accept a prune option | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:58 | Difference: not implemented |
+| G8 | Pull with merge | repos-remotes, Pull; explicit merge integration | Pull runs git pull --no-edit --no-rebase and reloads clean documents | internal/app/remote_operations_test.go:86 TestPullMergesUpstreamAndReloadsCleanOpenDocuments | Match |
+| G9 | Pull with rebase | repos-remotes, Pull with rebase; package.json:643 | Pull hardcodes --no-rebase; no pull-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:86 proves merge pull | Difference: not implemented |
+| G10 | Push to the configured upstream | repos-remotes, Push | Push uses the configured upstream by default | internal/app/remote_operations_test.go:182 TestPushUsesConfiguredUpstreamByDefault | Match |
+| G11 | Publish a branch and set upstream | repos-remotes, Publish Branch | Push with SetUpstream publishes and records the upstream | internal/app/remote_operations_test.go:230 TestPushCanExplicitlyPublishAndSetUpstream | Match |
+| G12 | Force-with-lease push | commands.ts:4078-4106 force-push modes; bygit exposes the lease mode | Push supports --force-with-lease only when explicitly requested | internal/app/remote_operations_test.go:275 TestExplicitForceWithLeasePushesAfterFetchRefreshesLease; internal/app/remote_operations_test.go:252 TestForceWithLeaseDoesNotOverwriteUnknownRemoteCommit | Match |
+| G13 | Plain force push | commands.ts:4084 can select Force in addition to lease modes | Push has no plain force option; it never overwrites without a lease | No executable test: source audit of PushOptions; internal/app/remote_operations_test.go:252 proves the lease guard | Difference: bygit is deliberately lease-only |
+| G14 | Sync: pull then push | repos-remotes, Sync | Sync performs the merge pull and then pushes, stopping on pull failure | internal/app/remote_operations_test.go:510 TestSyncPullsRemoteChangesAndPushesLocalCommits | Match |
+| G15 | Sync with rebase | repos-remotes, sync rebase command; package.json:747 | Sync always uses the merge pull; no sync-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:510 | Difference: not implemented |
 | G16 | Redact credentials from state and diagnostics | Built-in Git must not expose remote credentials in SCM state | Remote URLs and credential-bearing change impacts are redacted | internal/app/remotes_test.go:147 TestRemoteCredentialsAreRedactedFromStateAndDiagnostics; internal/app/remotes_test.go:286 TestRemoteCredentialURLsAreRedactedInChangeImpact | Match |
-| G17 | Stream remote progress and allow cancellation | Built-in Git reports remote progress; bygit also exposes explicit cancellation | Remote operations stream progress and CancelRemoteOperation stops partial work with diagnostics | internal/app/remote_operations_test.go:335 TestPushStreamsRemoteProgressAndKeepsDiagnostics; internal/app/remote_operations_test.go:384 TestCancelRemoteOperationStopsPushAndReportsPartialDiagnostics | Match (superset): cancellation is explicit |
+| G17 | Stream remote progress and allow cancellation | Built-in Git reports remote progress; bygit also exposes explicit cancellation | Remote operations stream progress and CancelRemoteOperation stops partial work with diagnostics | internal/app/remote_operations_test.go:336 TestPushStreamsRemoteProgressAndKeepsDiagnostics; internal/app/remote_operations_test.go:385 TestCancelRemoteOperationStopsPushAndReportsPartialDiagnostics | Match (superset): cancellation is explicit |
 | G18 | Push all tags or follow tags | package.json:686 git.pushTags; commands.ts:4240 pushTags | RequestPushAllTags and ConfirmPushAllTags push every local tag only after a matching nonce; a branch push can follow annotated tags reachable from that branch | internal/app/tags_test.go:208 TestPushAllTagsPushesEveryLocalTagAndKeepsResultThroughRefresh; internal/app/tags_test.go:326 TestPushAllTagsReportsRemoteTagConflictWithoutMovingLocalTag; internal/app/remote_operations_test.go:590 TestPushFollowTagsPublishesOnlyReachableAnnotatedTags; internal/desktop/tags_push_test.go:14 TestTagsPanelPushesAllTagsOnlyAfterConfirmation; internal/desktop/tags_push_test.go:139 TestRemotesFollowTagsCheckboxFollowsReachableAnnotatedTags | Match: push-all-tags and follow-tags are explicit and use real Git refs |
 
 ## H. Stashes
@@ -237,12 +237,12 @@ either, so this is excluded rather than presented as a bygit omission.
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
-| J1 | Create a lightweight tag | package.json:562 git.createTag; commands.ts:3466 | CreateTag with an empty message creates a lightweight tag | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
-| J2 | Create an annotated tag | package.json:562 and 569; commands.ts:3466 | CreateTag with a message creates an annotated tag | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
-| J3 | Delete a local tag after confirmation | package.json:569 git.deleteTag; commands.ts:3471 | RequestDeleteLocalTag and ConfirmDeleteLocalTag require a matching nonce and never touch the remote | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
+| J1 | Create a lightweight tag | package.json:562 git.createTag; commands.ts:3466 | CreateTag with an empty message creates a lightweight tag | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
+| J2 | Create an annotated tag | package.json:562 and 569; commands.ts:3466 | CreateTag with a message creates an annotated tag | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
+| J3 | Delete a local tag after confirmation | package.json:569 git.deleteTag; commands.ts:3471 | RequestDeleteLocalTag and ConfirmDeleteLocalTag require a matching nonce and never touch the remote | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
 | J4 | Push tags to a remote | package.json:686 git.pushTags; commands.ts:4240; git.ts:2617 adds --tags, so the command pushes every tag | RequestPushAllTags and ConfirmPushAllTags push every local tag with git push --tags only after a matching nonce; no tag is forced and conflicting remote tags fail with diagnostics | internal/app/tags_test.go:208 TestPushAllTagsPushesEveryLocalTagAndKeepsResultThroughRefresh; internal/app/tags_test.go:293 TestPushAllTagsReportsNoTagsWithoutContactingRemote; internal/app/tags_test.go:326 TestPushAllTagsReportsRemoteTagConflictWithoutMovingLocalTag; internal/app/tags_test.go:380 TestPushAllTagsTargetsOnlyTheConfirmedRemote; internal/app/tags_test.go:426 TestPushAllTagsRejectsScopeChangedAfterRequest; internal/desktop/tags_push_test.go:14 TestTagsPanelPushesAllTagsOnlyAfterConfirmation | Match: every tag can be pushed explicitly to the confirmed remote |
-| J5 | Delete a remote tag after confirmation | package.json:605 git.deleteRemoteTag; commands.ts:3850 | RequestDeleteRemoteTag and ConfirmDeleteRemoteTag delete exactly one confirmed remote tag and keep the local tag | internal/app/tags_test.go:113 TestRemoteTagOperationsAreExplicitAndConfirmed | Match |
-| J6 | List and open tags | Built-in Git tag commands and SCM tag actions | ListTags reads local metadata and OpenTag resolves the target commit | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
+| J5 | Delete a remote tag after confirmation | package.json:605 git.deleteRemoteTag; commands.ts:3850 | RequestDeleteRemoteTag and ConfirmDeleteRemoteTag delete exactly one confirmed remote tag and keep the local tag | internal/app/tags_test.go:115 TestRemoteTagOperationsAreExplicitAndConfirmed | Match |
+| J6 | List and open tags | Built-in Git tag commands and SCM tag actions | ListTags reads local metadata and OpenTag resolves the target commit | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
 | J7 | Follow tags on a branch push | repository.ts:2563 pushFollowTags; git.ts:2617 --follow-tags | PushOptions.FollowTags adds --follow-tags to a branch push; only annotated tags reachable from the pushed branch travel | internal/app/remote_operations_test.go:590 TestPushFollowTagsPublishesOnlyReachableAnnotatedTags; internal/app/remote_operations_test.go:622 TestPushWithoutFollowTagsLeavesReachableAnnotatedTagsLocal; internal/desktop/tags_push_test.go:139 TestRemotesFollowTagsCheckboxFollowsReachableAnnotatedTags | Match: reachable annotated tags follow, lightweight tags do not |
 
 ## K. Graph, history, blame, and multi-diff
@@ -257,9 +257,9 @@ either, so this is excluded rather than presented as a bygit omission.
 | K6 | Blame committed and working lines | history, blame editor decoration and status bar | ShowBlame attributes committed and working lines, including NotCommitted | internal/app/blame_test.go:11 TestBlameAttributesCommittedAndWorkingLinesAndJumpsToCommitDiff | Match |
 | K7 | Jump from blame to the commit diff | history, blame navigation | OpenBlameLine opens the relevant commit diff, including working-tree base commit | internal/app/blame_test.go:11 TestBlameAttributesCommittedAndWorkingLinesAndJumpsToCommitDiff; internal/app/blame_test.go:90 TestWorkingTreeBlameNavigationOpensTheLineBaseCommit | Match |
 | K8 | No-history file has an actionable diagnostic | history, file with no commits | No-history file yields empty history and an actionable blame diagnostic | internal/app/no_history_test.go:10 TestNoHistoryFileHasEmptyHistoryAndActionableBlameDiagnostic | Match |
-| K9 | Compare a commit with a branch, tag, or arbitrary ref | history, compare commit with branch or tag; commands.ts:3240 git.graph.compareRef | No arbitrary-ref compare command exists; history selection is single-commit or file history | No executable test: source audit of internal/app/history.go; internal/app/history_graph_test.go:14 covers graph references only | Difference: not implemented |
-| K10 | Compare with a remote or merge base | commands.ts:3380-3420 compareWithRemote and compareWithMergeBase | No remote or merge-base comparison command exists | No executable test: source audit of internal/app/history.go | Difference: not implemented |
-| K11 | Inline blame decoration and status bar item | history, blame editor decoration and status bar | Blame is a separate Blame view with line data and navigation, not an inline editor decoration or status bar item | internal/app/blame_test.go:11 TestBlameAttributesCommittedAndWorkingLinesAndJumpsToCommitDiff; internal/desktop/graph_blame_tags_test.go:15 TestSourceControlMultiDiffBlameAndTagsUseSharedController | Difference: semantics are covered, presentation differs |
+| K9 | Compare a commit with a branch, tag, or arbitrary ref | history, compare commit with branch or tag; commands.ts:3240 git.graph.compareRef | A selected commit can be compared with a branch, tag, remote-tracking ref, or any commit-ish revision. The read-only comparison reuses the commit-diff surface with its file list, per-file patches, and split/inline layout. | internal/app/compare_test.go:37 TestCompareCommitWithBranchTagAndRemoteRef; internal/desktop/history_compare_blame_test.go:65 TestHistoryCompareWithBranchAndMergeBaseRendersReadOnlyDiff; internal/desktop/history_compare_blame_test.go:152 TestHistoryCompareLoadIsDispatchedWithoutBlockingTheUI | Match |
+| K10 | Compare with a remote or merge base | commands.ts:3380-3420 compareWithRemote and compareWithMergeBase | CompareHistoryCommitWithMergeBase diffs the selected commit against Git's merge base with a branch, tag, remote-tracking ref, or commit. Remote-tracking refs also work through the explicit comparison command. | internal/app/compare_test.go:37 TestCompareCommitWithBranchTagAndRemoteRef; internal/app/compare_test.go:121 TestCompareCommitWithMergeBase; internal/desktop/history_compare_blame_test.go:65 TestHistoryCompareWithBranchAndMergeBaseRendersReadOnlyDiff | Match |
+| K11 | Inline blame decoration and status bar item | history, blame editor decoration and status bar | The Text Editor shows opt-in trailing author and short-commit attribution for visible lines. A status-bar item shows the caret line's author, summary, and commit and can jump back to the Commit Graph. The dedicated Blame view remains. | internal/app/compare_test.go:183 TestInlineBlameAttributesDocumentLinesAndHides; internal/app/compare_test.go:231 TestShowCommitInHistorySelectsBlamedCommit; internal/desktop/history_compare_blame_test.go:243 TestInlineBlameDecorationStatusBarAndHistoryJump; internal/desktop/history_compare_blame_test.go:323 TestInlineBlameLoadIsDispatchedWithoutBlockingTheUI; internal/desktop/history_compare_blame_test.go:372 TestInlineBlameInlaysFollowLinesAndIgnoreStaleText | Match |
 
 ## L. Worktrees
 
@@ -294,7 +294,7 @@ products that are not part of VS Code's built-in Git.
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
-| N1 | Automatic background fetch | repos-remotes documents the autofetch setting | No automatic fetch; every fetch is explicit | internal/app/remote_operations_test.go:441 TestRefreshSourceControlNeverFetchesAutomatically | Excluded: bygit spec requires explicit network actions |
+| N1 | Automatic background fetch | repos-remotes documents the autofetch setting | No automatic fetch; every fetch is explicit | internal/app/remote_operations_test.go:442 TestRefreshSourceControlNeverFetchesAutomatically | Excluded: bygit spec requires explicit network actions |
 | N2 | Multi-root or multi-repository aggregation | repos-remotes documents the Repositories view for multiple folders | One Project and one repository root per window | internal/app/controller_test.go:131 TestOpeningAnotherProjectReplacesTheSingleWindowRoot | Excluded: single-root specification |
 | N3 | GitHub identity, pull requests, and issues | github documentation; provided by the GitHub Pull Requests extension, not built-in Git | Not implemented | No executable test: product scope excludes non-Git provider features | Excluded: not built-in Git |
 | N4 | GitLens, blame extensions, and arbitrary Git extensions | Extension marketplace features, not built-in Git | Not implemented | No executable test: product scope excludes extension-provided features | Excluded: not built-in Git |
@@ -307,7 +307,8 @@ products that are not part of VS Code's built-in Git.
 Two acceptance gaps were closed in the ticket that produced the main record. They are
 the only production changes and new evidence tests from that pass. The five gaps that
 follow were closed later by follow-up ticket 25 and are held to the same executable
-standard.
+standard. Ticket 31 closed the remaining history-comparison and inline-blame gaps
+recorded as items 8-10.
 
 1. Undoing the repository's first commit. The Controller previously ran reset --soft HEAD~1
    and failed on a root commit. It now inspects rev-list --parents and, for a root commit,
@@ -368,8 +369,38 @@ standard.
    TestUnstageAllRejectsConflictPathsWithoutResettingThem; internal/desktop/shell_test.go
    TestSourceControlStagesHunkThenAllAndUnstagesAll.
 
+8. Compare with a branch, tag, remote ref, or arbitrary commit. CompareHistoryCommitWithRef
+   resolves both sides with git rev-parse, then reuses readDiffBetween for the read-only
+   file list and per-file patches. The comparison cannot edit either side. Evidence:
+   internal/app/compare_test.go:37 TestCompareCommitWithBranchTagAndRemoteRef;
+   internal/desktop/history_compare_blame_test.go:65
+   TestHistoryCompareWithBranchAndMergeBaseRendersReadOnlyDiff. Source:
+   internal/app/compare.go, internal/app/commit_diff.go.
+
+9. Compare with a merge base. CompareHistoryCommitWithMergeBase resolves both revisions,
+   runs git merge-base, and compares the selected commit with that base. An unresolvable
+   ref or unrelated histories publish the Git failure instead of an empty diff. Evidence:
+   internal/app/compare_test.go:121 TestCompareCommitWithMergeBase;
+   internal/app/compare_test.go:141 TestCompareCommitFailuresPublishDiagnostics. Source:
+   internal/app/compare.go.
+
+10. Inline blame decoration and status bar. ShowInlineBlame keeps a separate snapshot
+    from the dedicated Blame view. The desktop editor renders trailing author and
+    short-commit attribution for the visible range, hides attribution when edited text no
+    longer matches the snapshot, and shows the caret line's author, summary, and commit in
+    a status-bar row. The toggle loads blame through the background dispatcher; the jump
+    back to history selects the blamed commit. Evidence:
+    internal/app/compare_test.go:183 TestInlineBlameAttributesDocumentLinesAndHides;
+    internal/app/compare_test.go:231 TestShowCommitInHistorySelectsBlamedCommit;
+    internal/desktop/history_compare_blame_test.go:243
+    TestInlineBlameDecorationStatusBarAndHistoryJump;
+    internal/desktop/history_compare_blame_test.go:323
+    TestInlineBlameLoadIsDispatchedWithoutBlockingTheUI. Source: internal/app/blame.go,
+    internal/desktop/inline_blame.go.
+
 No other production behavior was changed by the ticket 25 acceptance pass. Ticket 26's
-commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. The
+commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. Ticket
+31's comparison and inline-blame work is recorded in K9-K11. The
 remaining gaps below are deliberately recorded rather than hidden or silently dropped.
 
 ## Documented differences and rationale
@@ -403,23 +434,24 @@ file and requires a separate commit or continue action. Merge-skip is excluded b
 Git 2.54.0 has no merge --skip operation, and VS Code's built-in Git has no such command.
 
 Diff layout is explicit split or inline rather than automatic by width, and there is no
-collapse-unchanged-regions control or accessible diff viewer. Blame is a dedicated view
-rather than inline editor decoration and a status bar item. Graph comparison with an
-arbitrary ref, a remote, or a merge base is absent. These are presentation or scope
-differences and are listed individually above rather than folded into a general claim.
+collapse-unchanged-regions control or accessible diff viewer. Inline blame decorates the
+visible range plus a fixed margin and refreshes when toggled or reloaded; it is not
+continuously repainted after external history changes, and edited lines lose attribution
+until blame is loaded again. These are presentation or scope differences and are listed
+individually above rather than folded into a general claim.
 
 ## Follow-up ownership
 
 Every remaining Difference row is owned by one of the follow-up tickets below. None is a
 catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Tickets 25, 26, 27, and 29 converted C5-C9, D8-D11, F2/F3/F6/F8, and
-G18/J4/J7 to Match, so their rows were removed rather than left as stale owners.
+documented bygit-specific decision. Tickets 25, 26, 27, 29, and 31 converted C5-C9,
+D8-D11, F2/F3/F6/F8, G18/J4/J7, and K9-K11 to Match, so their rows were removed rather
+than left as stale owners.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
 | 28: 远程同步补全 | G6, G7, G9, G13, G15 |
 | 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |
-| 31: 历史比较与内联 Blame | K9, K10, K11 |
 | 32: Diff 阅读增强 | E12, E13, E14 |
 | 33: Worktree 强制删除与变更迁移 | L5, L6 |
 
@@ -432,6 +464,9 @@ The acceptance gate was run on 2026-12-01 against the pinned environment above:
 - The root-undo and deleted/renamed evidence was also run directly with -run before the full suite.
 - The D8-D11 commit-option and desktop merge-undo evidence was also run directly with -run.
 - The C5-C9 hunk, selected-line, and batch evidence was also run directly with -run.
+- The K9-K11 branch/tag/remote/arbitrary-commit and merge-base comparisons, inline-blame
+  decoration, status-bar history jump, and the existing 5000-commit history dispatch test
+  were also run directly with -run.
 
 No timeout was raised and no assertion was loosened to obtain these results.
 

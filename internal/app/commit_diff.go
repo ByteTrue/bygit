@@ -42,6 +42,14 @@ func readCommitDiff(ctx context.Context, root, revision, path string) (*CommitDi
 		}
 		compareBase = strings.TrimSpace(empty.stdout)
 	}
+	return readDiffBetween(ctx, root, commit, base, compareBase, path, "")
+}
+
+// readDiffBetween renders the structured read-only diff from compareBase to
+// commit. base is the commit shown as the comparison side; it is empty for a
+// root commit whose comparison side is Git's empty tree. baseLabel names the
+// user-facing comparison side when it is not the commit's parent.
+func readDiffBetween(ctx context.Context, root, commit, base, compareBase, path, baseLabel string) (*CommitDiff, error) {
 	args := []string{"diff", "--name-status", "-z", "--find-renames", compareBase, commit, "--"}
 	listed, err := runGit(ctx, root, args...)
 	if err != nil {
@@ -51,7 +59,7 @@ func readCommitDiff(ctx context.Context, root, revision, path string) (*CommitDi
 	if err != nil {
 		return nil, err
 	}
-	result := &CommitDiff{Commit: commit, Base: base, Path: path, Files: make([]CommitFileDiff, 0, len(files))}
+	result := &CommitDiff{Commit: commit, Base: base, BaseLabel: baseLabel, Path: path, Files: make([]CommitFileDiff, 0, len(files))}
 	for _, file := range files {
 		if path != "" && file.path != path && file.oldPath != path {
 			continue
