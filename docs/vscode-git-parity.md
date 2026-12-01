@@ -1,11 +1,53 @@
 # VS Code Built-in Git parity acceptance
 
 Acceptance date: 2026-12-01 (UTC).
+Code evidence pin: integration/bygit commit cd181c0, the ticket 39 merge
+("Merge ticket 39: split diff default and whitespace toggle").
+Document revision: ticket 40, 2026-12-01. Ticket 40 changes documentation only; the
+counts below were recounted against this commit and no code or test was changed.
 
 This document is an item-by-item acceptance record for bygit against the Git support
 that ships inside Visual Studio Code. It covers the built-in Git extension only. It does
 not treat GitHub Pull Requests and Issues, GitHub Repositories, GitLens, Copilot, or any
 other extension as part of the reference product.
+
+## Evidence scale and what Match means
+
+There are two separate evidence levels. This matrix records only the first, and the
+counts below must not be read as the second.
+
+| Level | What it covers | Evidence in this repository |
+| --- | --- | --- |
+| 1. Code behavior | Executable Go tests in internal/app that drive the shared Controller against real temporary Git repositories and the system Git CLI, plus headless tests in internal/desktop that drive the native shell without a visible window. Git is never mocked. | Every Match row in sections A-N, in the Code/headless evidence column. Excluded rows instead cite the nearest executable check or the source audit that establishes absence. |
+| 2. Real-machine acceptance | A human installs and runs a built artifact on the real operating system: native window and pixel layout, Chinese IME, Unicode input and clipboard, keyboard and menu conventions, VoiceOver or other assistive technology, Gatekeeper and notarization, Windows installation, and frame-time or memory measurements. | None of the rows in sections A-N. These gaps are tracked in [release-status.md](release-status.md) and in Limits of this acceptance below. |
+
+A Match in this matrix therefore means: the cited Level 1 evidence supports the stated
+Git semantics, including cases where presentation differs. It does not mean any of the
+following, and no row should be read as implying them:
+
+- the native bygit window was compared with a running VS Code window;
+- Chinese IME, Unicode clipboard, shortcut, selection, or undo behavior was exercised on
+  a real machine;
+- VoiceOver or any assistive technology was accepted, even where a row mentions
+  accessibility nodes or announcements;
+- any behavior was executed, installed, or observed on Windows;
+- signing, notarization, Gatekeeper, or SmartScreen acceptance;
+- large-repository frame-time or memory behavior.
+
+Those are Level 2 claims. This document makes none of them. The open gaps and the
+evidence required to close them are recorded in [release-status.md](release-status.md).
+
+### Counting rule
+
+A recorded item is exactly one table row whose ID cell is a section letter plus a
+number, for example A1 or N7, with one row per ID and no duplicate or unnumbered
+item rows in sections A-N. The result of a row is the first word of its Result cell.
+"Match" includes "Match (superset)" because both assert that the cited Level 1
+evidence covers the reference semantics; the qualifier only records an extra bygit
+option or safety behavior. "Difference" and "Excluded" are counted separately, and their rationale
+sections are prose, not additional rows. A recount of all 14 section tables at the
+pinned commit on 2026-12-01 gives 151 items: 140 Match, 1 Difference (E12), and
+10 Excluded (I8, L7, L8, N1-N7). 140 + 1 + 10 = 151.
 
 ## Reference and environment
 
@@ -31,19 +73,20 @@ not a manual screenshot or a manual window inspection.
 
 ## Method and result vocabulary
 
-Each row records the reference behavior, the bygit behavior, the executable evidence,
+Each row records the reference behavior, the bygit behavior, the code/headless evidence,
 and the result. A test name is given with its source location. When a capability does not
 exist, the row says so and names the nearest executable evidence plus the source audit
-that establishes the absence. Absence is not presented as tested behavior.
+that establishes the absence. Absence is not presented as tested behavior. No row
+records a real-machine acceptance result; see Evidence scale above.
 
 | Result | Meaning |
 | --- | --- |
-| Match | The evidenced bygit outcome matches the reference semantics, including cases where the native presentation differs. |
+| Match | The cited Level 1 evidence supports the reference semantics, including cases where the native presentation differs. It is not a native-window, IME, accessibility, or Windows acceptance result. |
 | Match (superset) | The reference behavior is covered and bygit adds an explicit option or safety behavior beyond the built-in Git UI. |
 | Difference | A deliberate or missing behavior difference. Every Difference is explained below. |
 | Excluded | Explicitly outside bygit's specification or impossible on the pinned Git platform. Every Excluded row is explained below. |
 
-Summary of the 151 recorded items:
+Summary of the 151 recorded items, counted by the rule above:
 
 | Result | Count |
 | --- | --- |
@@ -54,7 +97,7 @@ Summary of the 151 recorded items:
 
 ## A. Initialize, clone, and open
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | A1 | Initialize a repository in a folder | git.init, package.json:97; Welcome/SCM initialize flow | InitializeProject runs system git init and opens the repository | internal/app/project_test.go:15 TestInitializeProjectMakesSourceControlAvailable | Match: same result and diagnosable failure |
 | A2 | Clone a repository | git.clone, package.json:85 | CloneProject runs system git clone into a chosen destination and opens it | internal/app/project_test.go:39 TestCloneProjectOpensClonedRepository | Match: no automatic remote fetch beyond the clone itself |
@@ -68,7 +111,7 @@ The reference groups are Changes (index versus working tree), Staged Changes (HE
 versus index), and untracked files. Merge changes are shown as a separate conflict group.
 The pinned documentation states these comparisons in the diff section of staging-commits.
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | B1 | Working-tree modifications | staging-commits, Changes group | Area WorkingTree, status Modified | internal/app/controller_test.go:244 TestSourceControlClassifiesRealGitChanges | Match |
 | B2 | Staged modifications | staging-commits, Staged Changes group | Area Staged, status Modified | internal/app/controller_test.go:244 TestSourceControlClassifiesRealGitChanges | Match |
@@ -89,7 +132,7 @@ UnstageDiffSelection, RequestDiscardDiffSelection, StageAll, and UnstageAll. Par
 operations rebuild a patch from the selected units and pass it to system Git, so filters
 and line endings stay Git's responsibility.
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | C1 | Stage a whole file | commands.ts:1700 git.stageChange | StageChange runs git add -A for the saved path | internal/app/controller_test.go:715 TestStageChangeMovesTheSavedFileIntoTheRealGitIndex | Match |
 | C2 | Unstage a whole file | commands.ts:2048 git.unstage; commands.ts:2140 unstageFile | UnstageChange runs git reset for the path without touching working bytes | internal/app/controller_test.go:748 TestUnstageChangeRestoresTheIndexWithoutRevertingWorkingText | Match |
@@ -103,7 +146,7 @@ and line endings stay Git's responsibility.
 
 ## D. Commit, amend, no-verify, and undo
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | D1 | Commit staged changes | package.json:337 git.commit; git.ts commit arguments | Commit runs git commit -m against the real index | internal/app/commit_test.go:14 TestCommitCreatesCommitFromStagedChangesAndRefreshesSourceControl | Match |
 | D2 | Amend the latest commit | package.json:344 git.commitAmend; git.ts --amend | CommitOptions.Amend runs git commit --amend without adding a parent | internal/app/commit_test.go:286 TestCommitAmendReplacesHeadWithoutAddingAParent | Match |
@@ -126,7 +169,7 @@ regions, whitespace ignoring, editable current side, and an accessible diff view
 bygit deliberately deviates on the default layout: its specification requires split at
 every width, so E12 is a Difference rather than a Match.
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | E1 | Single-file working-tree diff | staging-commits, diff editor section | Structured split diff with hunks for the selected working change | internal/app/controller_test.go:339 TestSelectedWorkingTreeChangeLoadsStructuredSplitDiff | Match |
 | E2 | Single-file staged diff | staging-commits, Staged Changes comparison | Staged diff is loaded from the index | internal/app/controller_test.go:630 TestStagedAndUntrackedSelectionsLoadTheirOwnDiffs | Match |
@@ -149,7 +192,7 @@ every width, so E12 is a Difference rather than a Match.
 Create Branch and Create Branch From both switch to the new branch, matching the pinned
 documentation. The explicit Create only option preserves HEAD when a user wants a ref only.
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | F1 | Switch branch and reload clean documents | branches-worktrees, checkout | SwitchBranch rejects unsaved documents, runs git switch, and reloads clean documents | internal/app/branches_test.go:58 TestSwitchBranchReloadsCleanDocumentsAndClosesMissingTabs | Match |
 | F2 | Create a branch and switch to it | branches-worktrees, Create Branch and Create Branch From both switch; commands.ts:3102 _branch always checks out | CreateBranch defaults to git switch --create; the explicit Create only option keeps HEAD checked out | internal/app/branch_operations_test.go:43 TestCreateBranchSwitchesByDefaultAndCreateOnlyLeavesHead; internal/desktop/branches_test.go:128 TestSourceControlBranchStartPointAndCreateOnlyUseController | Match |
@@ -162,7 +205,7 @@ documentation. The explicit Create only option preserves HEAD when a user wants 
 
 ## G. Remotes and network operations
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | G1 | Add a remote | repos-remotes, add remote; commands.ts:2427 repository.addRemote | AddRemote writes real Git configuration and refreshes state | internal/app/remotes_test.go:20 TestAddRemoteUpdatesRealGitConfigurationAndSourceControlState | Match |
 | G2 | Edit a remote URL | Built-in Git documents add and remove; no edit URL command is in package.json | SetRemoteURL changes the real configuration with a confirmation | internal/app/remotes_test.go:72 TestSetRemoteURLChangesRealConfigurationAndState | Match (superset): bygit adds edit |
@@ -185,7 +228,7 @@ documentation. The explicit Create only option preserves HEAD when a user wants 
 
 ## H. Stashes
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | H1 | Stash tracked changes | branches-worktrees, Manage stashes | CreateStash with the tracked scope saves the selected work | internal/app/stash_test.go:14 TestCreateStashSavesSelectedScopeAndRefreshesProject | Match |
 | H2 | Include untracked files in a stash | branches-worktrees, include untracked option | StashOptions.IncludeUntracked includes real untracked files | internal/app/stash_test.go:365 TestCreateAndApplyStashReloadAnOpenUntrackedFile | Match |
@@ -207,7 +250,7 @@ bygit exposes those strategies explicitly. Git 2.54.0 has no git merge --skip; t
 prints "error: unknown option 'skip'" and exits 129. VS Code has no merge-skip command
 either, so this is excluded rather than presented as a bygit omission.
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | I1 | Merge with default fast-forward behavior | package.json:544 git.merge | Merge runs system git merge and fast-forwards when possible | internal/app/merge_test.go:13 TestMergeFastForwardsAndRefreshesOpenDocuments | Match |
 | I2 | Merge with no fast-forward | Built-in UI has no dedicated no-ff command | MergeOptions.NoFastForward passes --no-ff and creates a merge commit | internal/app/merge_test.go:241 TestMergeNoFastForwardCreatesMergeCommit | Match (superset): explicit option |
@@ -237,7 +280,7 @@ either, so this is excluded rather than presented as a bygit omission.
 
 ## J. Tags
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | J1 | Create a lightweight tag | package.json:562 git.createTag; commands.ts:3466 | CreateTag with an empty message creates a lightweight tag | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
 | J2 | Create an annotated tag | package.json:562 and 569; commands.ts:3466 | CreateTag with a message creates an annotated tag | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
@@ -249,7 +292,7 @@ either, so this is excluded rather than presented as a bygit omission.
 
 ## K. Graph, history, blame, and multi-diff
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | K1 | Project history graph with parents, refs, and lanes | history, Source Control Graph | The graph exposes merge parents, branch references, stable lanes, and edges | internal/app/history_graph_test.go:14 TestProjectHistoryExposesMergeParentsAndBranchReferences; internal/app/history_graph_test.go:65 TestHistoryGraphAssignsStableLanesEdgesAndReferencesForRealMerge | Match |
 | K2 | File history, following renames | history, file history and Timeline | ShowFileHistory uses git log --follow and filters the selected file | internal/app/branches_test.go:280 TestHistoryUsesRealGitAndFiltersFileCommits | Match |
@@ -265,7 +308,7 @@ either, so this is excluded rather than presented as a bygit omission.
 
 ## L. Worktrees
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | L1 | List worktrees with branch, path, and status | branches-worktrees, worktree management | ListWorktrees reads real metadata and status | internal/app/worktrees_test.go:29 TestWorktreesListRealMetadataBranchPathAndStatus | Match |
 | L2 | Add a worktree | branches-worktrees, Create Worktree; package.json:581 | AddWorktree creates a real checkout and keeps one project root | internal/app/worktrees_test.go:89 TestAddWorktreeCreatesRealCheckoutAndKeepsOneRoot | Match |
@@ -278,7 +321,7 @@ either, so this is excluded rather than presented as a bygit omission.
 
 ## M. Submodules
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | M1 | Detect clean, modified, uninitialized, missing, and broken submodules | package.json:3708 detectSubmodules; repository.ts:3081 loads submodule state | Submodule state exposes clean, modified, conflicted, uninitialized, missing, and broken states with details | internal/app/submodule_test.go:117 TestSourceControlExplainsMissingAndUninitializedSubmodules; internal/app/submodule_test.go:239 TestSourceControlReportsBrokenSubmoduleAndKeepsProjectUsable | Match |
 | M2 | Recognize a gitlink working-tree modification | repository.ts:588 maps submodule resources to SCM changes | A modified submodule worktree is reported on the parent project | internal/app/submodule_test.go:276 TestSourceControlRecognizesSubmoduleChanges | Match |
@@ -294,7 +337,7 @@ either, so this is excluded rather than presented as a bygit omission.
 These are not parity failures. They are outside bygit's specification or are extension
 products that are not part of VS Code's built-in Git.
 
-| ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
+| ID | Item | VS Code 1.148.0 reference | bygit behavior | Code/headless evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | N1 | Automatic background fetch | repos-remotes documents the autofetch setting | No automatic fetch; every fetch is explicit | internal/app/remote_operations_test.go:442 TestRefreshSourceControlNeverFetchesAutomatically | Excluded: bygit spec requires explicit network actions |
 | N2 | Multi-root or multi-repository aggregation | repos-remotes documents the Repositories view for multiple folders | One Project and one repository root per window | internal/app/controller_test.go:131 TestOpeningAnotherProjectReplacesTheSingleWindowRoot | Excluded: single-root specification |
@@ -494,7 +537,9 @@ Match, so E12 remains a Difference with an explicit owner.
 
 ## Acceptance commands and result
 
-The acceptance gate was run on 2026-12-01 against the pinned environment above:
+The Level 1 gate was run on 2026-12-01 at code evidence pin cd181c0 against the
+pinned environment above. These commands establish code behavior only; they do not
+close any row of [release-status.md](release-status.md).
 
 - go test -race -count=1 ./... passed for bygit/internal/app, bygit/internal/desktop, and bygit/internal/release.
 - go vet ./... completed with no findings.
@@ -513,11 +558,25 @@ No timeout was raised and no assertion was loosened to obtain these results.
 
 ## Limits of this acceptance
 
+This is the authoritative list of what the 151 rows do not establish. Each open gap is
+also a row in [release-status.md](release-status.md), which records the evidence needed
+to close it; the mapping to matrix rows is repeated there so the two documents cannot
+drift apart silently.
+
 - No VS Code installation was available. No manual native-window behavior, pixel layout,
   theme, keyboard, screen-reader, or accessibility claim was tested. The reference is the
-  pinned 1.148.0 source and the pinned documentation commit only.
+  pinned 1.148.0 source and the pinned documentation commit only. No matrix row is a
+  native-window or visual comparison, including the E12 Difference.
 - Only macOS 27.0.1 arm64, Go 1.27.3, and Git 2.54.0 were exercised. No Windows, Linux,
-  other Git versions, or other macOS versions were tested.
+  other Git versions, or other macOS versions were tested. Every row in sections A-N is
+  therefore macOS-executed code evidence; none is a Windows execution or installation
+  result.
+- Chinese IME, Unicode clipboard, shortcut, selection, and undo behavior were not
+  exercised through a real OS input method or a real-machine session. No row claims IME
+  or clipboard acceptance.
+- Accessibility evidence is headless: E14's accessible line nodes and F7 announcements
+  were asserted in tests. No VoiceOver or other assistive-technology session was run, so
+  no row is an accessibility acceptance result.
 - Remote tests use real local bare repositories and file remotes. They do not prove
   behavior against GitHub, GitLab, SSH servers, credential managers, proxies, or hosting
   provider protections. The credential-failure test uses a local HTTP server that returns
@@ -526,9 +585,14 @@ No timeout was raised and no assertion was loosened to obtain these results.
   destructive second button, overwrite wording) and from the headless shell; no manual
   native confirmation click was performed.
 - No large-repository performance, memory, filesystem-watcher, LFS, GPG-signing, or
-  cross-platform hook test was performed. No test timeout or assertion was relaxed.
-- Match means the cited executable evidence supports the stated semantics. It does not
-  mean the native bygit window was visually compared with a running VS Code window.
+  cross-platform hook test was performed. E13's large-diff reload test is a correctness
+  assertion, not a frame-time or memory measurement. No test timeout or assertion was
+  relaxed.
+- No archive installation, Gatekeeper, notarization, code-signing, or Windows signature
+  check is in scope here; those are release-validation gaps, not matrix items.
+- Match means the cited Level 1 evidence supports the stated semantics. It does not
+  mean the native bygit window was visually compared with a running VS Code window, and
+  it does not upgrade any Excluded or Difference row.
 
 ## Pinned sources
 
