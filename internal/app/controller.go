@@ -182,6 +182,8 @@ type Controller struct {
 	remoteChangeNonce         uint64
 	pendingWorktreeRemove     *WorktreeRemoveConfirmation
 	worktreeRemoveNonce       uint64
+	pendingWorktreeMigration  *WorktreeMigrationConfirmation
+	worktreeMigrationNonce    uint64
 	diffLayout                DiffLayout
 	diffIgnoreWhitespace      bool
 	diffContextLines          int

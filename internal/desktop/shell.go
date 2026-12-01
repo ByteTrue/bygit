@@ -13,115 +13,118 @@ import (
 )
 
 type shell struct {
-	controller                *app.Controller
-	window                    *mygo.Window
-	allowWindowClose          bool
-	run                       func(func())
-	update                    func(func())
-	pickProject               func() ([]string, error)
-	confirmDelete             func(string) (bool, error)
-	confirmBranchDelete       func(app.BranchDeleteConfirmation) (bool, error)
-	confirmRemoteBranchDelete func(app.RemoteBranchDeleteConfirmation) (bool, error)
-	confirmRebase             func(app.RebaseConfirmation) (bool, error)
-	confirmStashDelete        func(app.StashDeletionConfirmation) (bool, error)
-	confirmTagDelete          func(app.LocalTagDeleteConfirmation) (bool, error)
-	confirmRemoteTagDelete    func(app.RemoteTagDeleteConfirmation) (bool, error)
-	confirmPushAllTags        func(app.PushAllTagsConfirmation) (bool, error)
-	confirmForcePush          func(string, string) (bool, error)
-	confirmRemoteChange       func(app.RemoteChange) (bool, error)
-	confirmWorktreeRemove     func(app.WorktreeRemoveConfirmation) (bool, error)
-	confirmUndoMerge          func(app.UndoCommitConfirmation) (bool, error)
-	worktrees                 []app.Worktree
-	worktreePath              string
-	worktreeBranch            string
-	selectedWorktree          string
-	showWorktrees             bool
-	branchName                string
-	branchStartPoint          string
-	branchCreateOnly          bool
-	remotesExpanded           bool
-	remoteName                string
-	remoteURL                 string
-	remoteBranch              string
-	remoteForceWithLease      bool
-	remoteSetUpstream         bool
-	remoteFollowTags          bool
-	historyPath               string
-	tagName                   string
-	tagTarget                 string
-	tagMessage                string
-	showTags                  bool
-	rebaseTarget              string
-	cherryPickRevision        string
-	historyEditor             *editor.State
-	historyKey                string
-	historyScroll             ui.ScrollState
-	editor                    *editor.State
-	editorPath                string
-	editorText                string
-	editorArea                app.ChangeArea
-	editorSyncPaused          bool
-	expanded                  map[string]bool
-	projectPath               string
-	cloneSource               string
-	cloneDestination          string
-	cloneSubmodules           bool
-	projectWindowOpener       func(string)
-	restoredProject           string
-	closeDialogOpen           bool
-	pathInput                 string
-	quickOpenQuery            string
-	quickOpenResults          []string
-	selectedPath              string
-	err                       string
-	previewPath               string
-	previewAnchor             string
-	previewAnchorVersion      uint64
-	markdown                  markdown.Options
-	diff                      *editor.DiffState
-	diffKey                   string
-	diffStates                map[string]*editor.DiffState
-	diffTexts                 map[string]string
-	mergeBase                 *editor.State
-	mergeCurrent              *editor.State
-	mergeIncoming             *editor.State
-	mergeResult               *editor.State
-	mergeEditorPath           string
-	mergeEditorText           string
-	mergeEditorRunning        bool
-	commitMessage             string
-	commitAmend               bool
-	commitAll                 bool
-	commitEmpty               bool
-	commitNoVerify            bool
-	commitSignOff             bool
-	commitRunning             bool
-	mergeRevision             string
-	mergeVisible              bool
-	mergeFFOnly               bool
-	mergeNoFF                 bool
-	mergeSquash               bool
-	mergeNoVerify             bool
-	mergeRunning              bool
-	stashMessage              string
-	stashStagedOnly           bool
-	stashIncludeUntracked     bool
-	stashRunning              bool
-	batchRunning              bool
-	diagnostics               bool
-	externalDiagnostics       bool
-	page                      app.CommandEffect
-	query                     string
-	showSearch                bool
-	searchQuery               string
-	searchReplacement         string
-	searchResult              app.ProjectSearchResult
-	searchStatus              string
-	searchCancel              func()
-	searchGeneration          uint64
-	fontSize                  string
-	lineHeight                string
-	problem                   string
+	controller                      *app.Controller
+	window                          *mygo.Window
+	allowWindowClose                bool
+	run                             func(func())
+	update                          func(func())
+	pickProject                     func() ([]string, error)
+	confirmDelete                   func(string) (bool, error)
+	confirmBranchDelete             func(app.BranchDeleteConfirmation) (bool, error)
+	confirmRemoteBranchDelete       func(app.RemoteBranchDeleteConfirmation) (bool, error)
+	confirmRebase                   func(app.RebaseConfirmation) (bool, error)
+	confirmStashDelete              func(app.StashDeletionConfirmation) (bool, error)
+	confirmTagDelete                func(app.LocalTagDeleteConfirmation) (bool, error)
+	confirmRemoteTagDelete          func(app.RemoteTagDeleteConfirmation) (bool, error)
+	confirmPushAllTags              func(app.PushAllTagsConfirmation) (bool, error)
+	confirmForcePush                func(string, string) (bool, error)
+	confirmRemoteChange             func(app.RemoteChange) (bool, error)
+	confirmWorktreeRemove           func(app.WorktreeRemoveConfirmation) (bool, error)
+	confirmWorktreeForceRemove      func(app.WorktreeRemoveConfirmation) (bool, error)
+	confirmWorktreeForceRemoveFinal func(app.WorktreeRemoveConfirmation) (bool, error)
+	confirmWorktreeMigration        func(app.WorktreeMigrationConfirmation) (bool, error)
+	confirmUndoMerge                func(app.UndoCommitConfirmation) (bool, error)
+	worktrees                       []app.Worktree
+	worktreePath                    string
+	worktreeBranch                  string
+	selectedWorktree                string
+	showWorktrees                   bool
+	branchName                      string
+	branchStartPoint                string
+	branchCreateOnly                bool
+	remotesExpanded                 bool
+	remoteName                      string
+	remoteURL                       string
+	remoteBranch                    string
+	remoteForceWithLease            bool
+	remoteSetUpstream               bool
+	remoteFollowTags                bool
+	historyPath                     string
+	tagName                         string
+	tagTarget                       string
+	tagMessage                      string
+	showTags                        bool
+	rebaseTarget                    string
+	cherryPickRevision              string
+	historyEditor                   *editor.State
+	historyKey                      string
+	historyScroll                   ui.ScrollState
+	editor                          *editor.State
+	editorPath                      string
+	editorText                      string
+	editorArea                      app.ChangeArea
+	editorSyncPaused                bool
+	expanded                        map[string]bool
+	projectPath                     string
+	cloneSource                     string
+	cloneDestination                string
+	cloneSubmodules                 bool
+	projectWindowOpener             func(string)
+	restoredProject                 string
+	closeDialogOpen                 bool
+	pathInput                       string
+	quickOpenQuery                  string
+	quickOpenResults                []string
+	selectedPath                    string
+	err                             string
+	previewPath                     string
+	previewAnchor                   string
+	previewAnchorVersion            uint64
+	markdown                        markdown.Options
+	diff                            *editor.DiffState
+	diffKey                         string
+	diffStates                      map[string]*editor.DiffState
+	diffTexts                       map[string]string
+	mergeBase                       *editor.State
+	mergeCurrent                    *editor.State
+	mergeIncoming                   *editor.State
+	mergeResult                     *editor.State
+	mergeEditorPath                 string
+	mergeEditorText                 string
+	mergeEditorRunning              bool
+	commitMessage                   string
+	commitAmend                     bool
+	commitAll                       bool
+	commitEmpty                     bool
+	commitNoVerify                  bool
+	commitSignOff                   bool
+	commitRunning                   bool
+	mergeRevision                   string
+	mergeVisible                    bool
+	mergeFFOnly                     bool
+	mergeNoFF                       bool
+	mergeSquash                     bool
+	mergeNoVerify                   bool
+	mergeRunning                    bool
+	stashMessage                    string
+	stashStagedOnly                 bool
+	stashIncludeUntracked           bool
+	stashRunning                    bool
+	batchRunning                    bool
+	diagnostics                     bool
+	externalDiagnostics             bool
+	page                            app.CommandEffect
+	query                           string
+	showSearch                      bool
+	searchQuery                     string
+	searchReplacement               string
+	searchResult                    app.ProjectSearchResult
+	searchStatus                    string
+	searchCancel                    func()
+	searchGeneration                uint64
+	fontSize                        string
+	lineHeight                      string
+	problem                         string
 }
 
 // branchDeleteDialog keeps the safe default and the destructive label in one
@@ -165,6 +168,31 @@ func newShell(controller *app.Controller) *shell {
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Remove worktree?",
 			Message: "Remove this worktree?", Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Remove"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmWorktreeForceRemove = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Force remove worktree?",
+			Message: "Discard the worktree and its uncommitted changes?", Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Continue"}, DefaultButton: 0, CancelButton: 0,
+		})
+		return result.Button == 1, err
+	}
+	s.confirmWorktreeForceRemoveFinal = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Confirm force removal",
+			Message: fmt.Sprintf("Permanently discard uncommitted changes in %s?", confirmation.Path),
+			Detail:  "This cannot be undone. The branch and its commits are kept.\n\n" + confirmation.Impact,
+			Buttons: []string{"Cancel", "Force Remove"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmWorktreeMigration = func(confirmation app.WorktreeMigrationConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Migrate worktree changes?",
+			Message: fmt.Sprintf("Move uncommitted changes to %s?", confirmation.Target), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Migrate Changes"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}

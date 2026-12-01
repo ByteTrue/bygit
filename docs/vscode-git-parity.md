@@ -17,7 +17,7 @@ other extension as part of the reference product.
 | Built-in Git extension version | 10.0.0 |
 | VS Code documentation commit | d4293d9dff92ac20e9efded4bb85fc2b0ed3d81a |
 | Documentation DateApproved | 11/25/2026 |
-| bygit branch | ticket/25-hunk-staging |
+| bygit branch | ticket/33-worktree-force-and-migrate |
 | Host | macOS 27.0.1 (build 26A434), arm64 |
 | Go | go1.27.3 darwin/arm64 |
 | Git | 2.54.0 (Apple Git-157) |
@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 126 |
-| Difference | 15 |
+| Match, including Match (superset) | 128 |
+| Difference | 13 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -269,8 +269,8 @@ either, so this is excluded rather than presented as a bygit omission.
 | L2 | Add a worktree | branches-worktrees, Create Worktree; package.json:581 | AddWorktree creates a real checkout and keeps one project root | internal/app/worktrees_test.go:89 TestAddWorktreeCreatesRealCheckoutAndKeepsOneRoot | Match |
 | L3 | Open a worktree as an independent project window | branches-worktrees, worktrees appear as separate repositories | The native shell opens the worktree as an independent project | internal/desktop/worktrees_test.go:13 TestWorktreesPanelAddsOpensAndRemovesRealWorktree | Match |
 | L4 | Remove a clean worktree after confirmation | branches-worktrees, delete worktree | RequestRemoveWorktree and ConfirmRemoveWorktree recheck eligibility and require a matching confirmation | internal/app/worktrees_test.go:162 TestRemoveWorktreeRequiresEligibilityAndCancelFirstConfirmation | Match |
-| L5 | Force-delete a dirty worktree with untracked or modified files | branches-worktrees, Force Delete for modified or untracked worktrees | ConfirmRemoveWorktree refuses dirty worktrees and never passes --force | internal/app/worktrees_test.go:383 TestConfirmRemoveWorktreeRechecksDirtyAndKeepsBranchCommit | Difference: safer refusal, no force-delete option |
-| L6 | Compare or migrate changes between worktrees | commands.ts:3492 git.migrateWorktreeChanges | No compare or migrate command exists | No executable test: source audit of internal/app/worktrees.go | Difference: not implemented |
+| L5 | Force-delete a dirty worktree with untracked or modified files | branches-worktrees, Force Delete for modified or untracked worktrees | RequestForceRemoveWorktree prepares a nonce-bound force confirmation for a dirty linked worktree, refuses current, main, locked, missing, and prunable worktrees, and lists the uncommitted paths that will be lost. ConfirmRemoveWorktree rechecks HEAD and raw status, then runs git worktree remove --force; the branch and its commits are kept. The desktop flow requires two explicit confirmations, both defaulting to Cancel. | internal/app/worktree_force_test.go:13 TestForceRemoveWorktreeRequiresFreshConfirmationAndKeepsBranchCommit; internal/app/worktree_force_test.go:121 TestForceRemoveWorktreeKeepsCurrentMainLockedAndMissingRules; internal/desktop/worktree_force_migrate_test.go:32 TestWorktreesPanelForceRemoveRequiresTwoConfirmations | Match (superset): VS Code offers one force-delete prompt; bygit adds a second confirmation, a single-use nonce, and a stale-status recheck |
+| L6 | Compare or migrate changes between worktrees | commands.ts:3492 git.migrateWorktreeChanges | RequestMigrateWorktreeChanges and ConfirmMigrateWorktreeChanges move the current worktree's staged, working, and untracked changes to a selected target. The confirmation lists the moved paths and states what stays behind. They refuse unsaved editors, External Change, merge, rebase, or cherry-pick state, conflicts, target staged changes, and exact source/target path overlap. The stash transaction preserves non-overlapping target changes and restores both worktrees when the real Git apply conflicts. | internal/app/worktree_migration_test.go:22 TestMigrateWorktreeChangesMovesStagedWorkingAndUntracked; internal/app/worktree_migration_test.go:118 TestMigrateWorktreeChangesPreservesNonOverlappingTargetChanges; internal/app/worktree_migration_test.go:164 TestMigrateWorktreeChangesRefusesTargetOverlapWithoutChangingEitherWorktree; internal/app/worktree_migration_test.go:249 TestMigrateWorktreeChangesRestoresBothWorktreesOnRealGitConflict; internal/desktop/worktree_force_migrate_test.go:122 TestWorktreesPanelMigratesRealChangesToSelectedWorktree | Match: the migration capability is equivalent; bygit migrates the current worktree into the selected target, the reverse direction of the VS Code command |
 | L7 | Worktree include and symlink experimental features | branches-worktrees, worktree include and symlink settings | Not implemented | Spec excludes these experimental features; no executable test | Excluded: out of scope |
 | L8 | Aggregate multiple worktrees in one window | branches-worktrees, worktrees are separate repositories in the multi-root UI | bygit is single-root and does not aggregate worktrees | internal/app/worktrees_test.go:427 TestWorktreeWindowsDoNotAggregateChanges | Excluded: single-root specification |
 
@@ -412,8 +412,9 @@ differences and are listed individually above rather than folded into a general 
 
 Every remaining Difference row is owned by one of the follow-up tickets below. None is a
 catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Tickets 25, 26, 27, and 29 converted C5-C9, D8-D11, F2/F3/F6/F8, and
-G18/J4/J7 to Match, so their rows were removed rather than left as stale owners.
+documented bygit-specific decision. Tickets 25, 26, 27, 29, and 33 converted C5-C9, D8-D11, F2/F3/F6/F8,
+G18/J4/J7, and L5/L6 to Match, so their rows were removed rather than left as stale
+owners.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
@@ -421,7 +422,6 @@ G18/J4/J7 to Match, so their rows were removed rather than left as stale owners.
 | 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |
 | 31: 历史比较与内联 Blame | K9, K10, K11 |
 | 32: Diff 阅读增强 | E12, E13, E14 |
-| 33: Worktree 强制删除与变更迁移 | L5, L6 |
 
 ## Acceptance commands and result
 
