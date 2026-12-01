@@ -53,6 +53,15 @@ func cloneState(state State) State {
 		state.History[i].Parents = slices.Clone(state.History[i].Parents)
 		state.History[i].References = slices.Clone(state.History[i].References)
 	}
+	if state.HistoryGraph != nil {
+		graph := *state.HistoryGraph
+		graph.Rows = slices.Clone(state.HistoryGraph.Rows)
+		for i := range graph.Rows {
+			graph.Rows[i].References = slices.Clone(graph.Rows[i].References)
+			graph.Rows[i].Edges = slices.Clone(graph.Rows[i].Edges)
+		}
+		state.HistoryGraph = &graph
+	}
 	if state.Version != nil {
 		version := *state.Version
 		state.Version = &version
@@ -123,6 +132,8 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.CurrentBranch = ""
 	c.state.History = nil
 	c.state.HistoryPath = ""
+	c.state.HistoryGraph = nil
+	c.state.HistorySelection = ""
 	c.state.Version = nil
 	c.state.CommitDiff = nil
 	c.state.Blame = nil

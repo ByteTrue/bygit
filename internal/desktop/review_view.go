@@ -24,12 +24,21 @@ func (s *shell) blameView(c *ui.Context, blame *app.BlameView) {
 				attribution := line.Author + " · " + line.Summary
 				if line.NotCommitted {
 					attribution = "Working tree · not committed"
+					if line.PreviousCommit != "" {
+						attribution = "Working tree · based on " + shortRevision(line.PreviousCommit)
+					}
 				}
 				ui.Row(c).Gap(5).Children(func() {
 					ui.Text(c, strconv.Itoa(line.Line)+"  "+line.Text).FontSize(11).Grow(1)
 					ui.Text(c, attribution).FontSize(10)
-					if !line.NotCommitted && ui.Button(c.Key("blame-line-"+strconv.Itoa(index)), "Blame diff "+shortRevision(line.Commit)).Clicked() {
-						s.openBlameLine(index)
+					if !line.NotCommitted {
+						if ui.Button(c.Key("blame-line-"+strconv.Itoa(index)), "Blame diff "+shortRevision(line.Commit)).Clicked() {
+							s.openBlameLine(index)
+						}
+					} else if line.PreviousCommit != "" {
+						if ui.Button(c.Key("blame-base-"+strconv.Itoa(index)), "Base diff "+shortRevision(line.PreviousCommit)).Clicked() {
+							s.openBlameLine(index)
+						}
 					}
 				})
 			}

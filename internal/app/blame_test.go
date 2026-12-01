@@ -86,3 +86,40 @@ func TestBlameNavigationIgnoresUnrelatedFileHistory(t *testing.T) {
 		t.Fatalf("blame navigation inherited unrelated history filter: %+v", diff)
 	}
 }
+
+func TestWorkingTreeBlameNavigationOpensTheLineBaseCommit(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "first\nsecond\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	base := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	writeFile(t, root, "note.txt", "first\nchanged\n")
+	git(t, root, "commit", "-am", "change second")
+	changed := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	writeFile(t, root, "note.txt", "first\nchanged\nworking\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	if err := controller.ShowBlame(context.Background(), "note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	line := controller.Snapshot().Blame.Lines[2]
+	if !line.NotCommitted || line.PreviousCommit != changed {
+		t.Fatalf("working line = %+v, want base commit %s", line, changed)
+	}
+	if err := controller.OpenBlameLine(context.Background(), 2); err != nil {
+		t.Fatalf("working-tree blame navigation failed: %v", err)
+	}
+	diff := controller.Snapshot().CommitDiff
+	if diff == nil || diff.Commit != changed || diff.Base != base || diff.Path != "note.txt" || len(diff.Files) != 1 {
+		t.Fatalf("working-tree blame diff = %+v", diff)
+	}
+	if !strings.Contains(diff.Patch, "+changed") || strings.Contains(diff.Patch, "+working") {
+		t.Fatalf("working-tree blame diff shows the wrong revision: %q", diff.Patch)
+	}
+}

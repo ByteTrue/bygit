@@ -33,6 +33,7 @@ type shell struct {
 	showTags               bool
 	historyEditor          *editor.State
 	historyKey             string
+	historyScroll          ui.ScrollState
 	editor                 *editor.State
 	editorPath             string
 	editorText             string

@@ -87,6 +87,12 @@ func (s *shell) showFileHistory() {
 	})
 }
 
+func (s *shell) selectHistoryCommit(commit string) {
+	if err := s.controller.SelectHistoryCommit(commit); err != nil {
+		s.setError(err)
+	}
+}
+
 func (s *shell) openCommitDiff(commit string) {
 	s.run(func() {
 		if err := s.controller.OpenCommitDiff(context.Background(), commit); err != nil {

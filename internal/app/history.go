@@ -50,10 +50,43 @@ func (c *Controller) showHistory(ctx context.Context, path string) error {
 	}
 	c.state.History = commits
 	c.state.HistoryPath = path
+	c.state.HistoryGraph = BuildHistoryGraph(commits)
+	if c.state.HistorySelection != "" && !historyContains(commits, c.state.HistorySelection) {
+		c.state.HistorySelection = ""
+	}
 	c.state.Notification = nil
 	c.mu.Unlock()
 	c.signal()
 	return nil
+}
+
+// SelectHistoryCommit marks one loaded commit as the selected graph node.
+func (c *Controller) SelectHistoryCommit(commit string) error {
+	c.mu.Lock()
+	found := false
+	for _, candidate := range c.state.History {
+		if candidate.Hash == commit {
+			found = true
+			break
+		}
+	}
+	if !found {
+		c.mu.Unlock()
+		return fmt.Errorf("select history commit: %q is not in the loaded history", commit)
+	}
+	c.state.HistorySelection = commit
+	c.mu.Unlock()
+	c.signal()
+	return nil
+}
+
+func historyContains(commits []HistoryCommit, commit string) bool {
+	for _, candidate := range commits {
+		if candidate.Hash == commit {
+			return true
+		}
+	}
+	return false
 }
 
 // FileVersion is immutable historical content, separate from editable documents.

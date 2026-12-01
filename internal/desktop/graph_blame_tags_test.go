@@ -65,6 +65,19 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 	if !tt.HasText("Bob · change second") {
 		t.Fatalf("blame attribution is not rendered: %v", tt.Texts())
 	}
+	if !tt.HasText("Working tree · based on " + changed[:7]) {
+		t.Fatalf("working-tree blame base is not rendered: %v", tt.Texts())
+	}
+	if err := tt.Click("Base diff " + changed[:7]); err != nil {
+		t.Fatalf("working-tree blame navigation control missing: %v", tt.Texts())
+	}
+	if state := controller.Snapshot(); state.CommitDiff == nil || state.CommitDiff.Commit != changed {
+		t.Fatalf("UI working-tree blame commit diff = %+v", state.CommitDiff)
+	}
+	if err := tt.Click("Blame"); err != nil {
+		t.Fatalf("Blame control missing after working-tree navigation: %v", tt.Texts())
+	}
+	tt.Frame()
 	if err := tt.Click("Blame diff " + changed[:7]); err != nil {
 		t.Fatalf("blame navigation control missing: %v", tt.Texts())
 	}

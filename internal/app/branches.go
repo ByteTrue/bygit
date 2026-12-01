@@ -99,6 +99,8 @@ func (c *Controller) reloadDocumentsAfterBranchSwitch(root, canonicalRoot string
 	c.documentsAfterBranchSwitchLocked(root, canonicalRoot)
 	c.state.History = nil
 	c.state.HistoryPath = ""
+	c.state.HistoryGraph = nil
+	c.state.HistorySelection = ""
 	c.state.Version = nil
 	c.state.CommitDiff = nil
 	c.state.Blame = nil

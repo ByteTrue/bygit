@@ -124,6 +124,8 @@ type State struct {
 	CurrentBranch              string
 	History                    []HistoryCommit
 	HistoryPath                string
+	HistoryGraph               *HistoryGraph
+	HistorySelection           string
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
 	Blame                      *BlameView

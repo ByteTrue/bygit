@@ -66,7 +66,8 @@ func (c *Controller) ShowBlame(ctx context.Context, path string) error {
 	return nil
 }
 
-// OpenBlameLine jumps from a committed attribution to the same structured commit diff as history.
+// OpenBlameLine jumps from an attribution to the same structured commit diff
+// as history. A working-tree line opens the revision its content is based on.
 func (c *Controller) OpenBlameLine(ctx context.Context, index int) error {
 	c.mu.RLock()
 	blame := c.state.Blame
@@ -76,10 +77,18 @@ func (c *Controller) OpenBlameLine(ctx context.Context, index int) error {
 	}
 	line := blame.Lines[index]
 	c.mu.RUnlock()
+	commit := line.Commit
+	path := blame.Path
 	if line.NotCommitted {
-		return fmt.Errorf("open blame line: working-tree line %d has no commit", line.Line)
+		if line.PreviousCommit == "" {
+			return fmt.Errorf("open blame line: working-tree line %d has no base commit", line.Line)
+		}
+		commit = line.PreviousCommit
+		if line.PreviousPath != "" {
+			path = line.PreviousPath
+		}
 	}
-	return c.openCommitDiff(ctx, line.Commit, blame.Path)
+	return c.openCommitDiff(ctx, commit, path)
 }
 
 func readBlame(ctx context.Context, root, path string) (*BlameView, error) {

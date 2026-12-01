@@ -77,11 +77,30 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				ui.Text(c, "No history for this file").TextColor(t.TextMuted)
 			}
 			if len(state.History) > 0 {
-				ui.Scroll(c).Height(150).FillWidth().Children(func() {
+				ui.Row(c).Children(func() {
+					ui.Text(c, "Commit Graph").FontSize(11).Bold().Grow(1)
+					if state.HistorySelection != "" {
+						ui.Text(c, "Selected "+shortRevision(state.HistorySelection)).FontSize(10).TextColor(t.TextMuted)
+					}
+				})
+				graph := state.HistoryGraph
+				ui.Scroll(c).Height(150).FillWidth().TrackScroll(&s.historyScroll).Children(func() {
 					ui.Column(c).Gap(3).Children(func() {
-						for _, commit := range state.History {
+						for index, commit := range state.History {
 							commit := commit
-							ui.Text(c, commit.Subject).FontSize(11)
+							prefix := "*"
+							laneCount := 1
+							references := commit.References
+							if graph != nil && index < len(graph.Rows) && graph.Rows[index].Commit == commit.Hash {
+								row := graph.Rows[index]
+								if row.Prefix != "" {
+									prefix = row.Prefix
+								}
+								if len(row.References) > 0 {
+									references = row.References
+								}
+								laneCount = graph.LaneCount
+							}
 							parents := make([]string, len(commit.Parents))
 							for i, parent := range commit.Parents {
 								parents[i] = shortRevision(parent)
@@ -90,17 +109,29 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 							if len(parents) > 0 {
 								parentLabel = strings.Join(parents, ", ")
 							}
-							ui.Text(c, fmt.Sprintf("%s · Parents: %s", shortRevision(commit.Hash), parentLabel)).FontSize(10).TextColor(t.TextMuted)
-							if len(commit.References) > 0 {
-								ui.Text(c, "Refs: "+strings.Join(commit.References, ", ")).FontSize(10).TextColor(t.TextMuted)
+							subject := commit.Subject
+							if commit.Hash == state.HistorySelection {
+								subject = "● " + subject
 							}
 							ui.Row(c).Gap(4).Children(func() {
-								if ui.Button(c.Key("commit-diff-"+commit.Hash), "Diff "+shortRevision(commit.Hash)).Clicked() {
-									s.openCommitDiff(commit.Hash)
-								}
-								if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), "Version "+shortRevision(commit.Hash)).Clicked() {
-									s.openHistoryVersion(commit.Hash)
-								}
+								ui.Text(c, prefix).Font("Menlo").FontSize(11).Width(float32(7 * max(1, 2*laneCount-1))).TextColor(t.TextMuted)
+								ui.Column(c).Gap(1).Grow(1).Children(func() {
+									if ui.Button(c.Key("history-select-"+commit.Hash), subject).Clicked() {
+										s.selectHistoryCommit(commit.Hash)
+									}
+									ui.Text(c, fmt.Sprintf("%s · Parents: %s", shortRevision(commit.Hash), parentLabel)).FontSize(10).TextColor(t.TextMuted)
+									if len(references) > 0 {
+										ui.Text(c, "Refs: "+strings.Join(references, ", ")).FontSize(10).TextColor(t.TextMuted)
+									}
+									ui.Row(c).Gap(4).Children(func() {
+										if ui.Button(c.Key("commit-diff-"+commit.Hash), "Diff "+shortRevision(commit.Hash)).Clicked() {
+											s.openCommitDiff(commit.Hash)
+										}
+										if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), "Version "+shortRevision(commit.Hash)).Clicked() {
+											s.openHistoryVersion(commit.Hash)
+										}
+									})
+								})
 							})
 						}
 					})
