@@ -168,3 +168,39 @@ func isBlameObjectID(value string) bool {
 func allZero(value string) bool {
 	return strings.Trim(value, "0") == ""
 }
+
+// ShowInlineBlame attributes the current file for the editor decoration. It is
+// separate from ShowBlame so the dedicated Blame view keeps its own snapshot.
+func (c *Controller) ShowInlineBlame(ctx context.Context, path string) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	c.mu.RLock()
+	root := c.state.Project.Root
+	c.mu.RUnlock()
+	if _, err := projectPath(root, path); err != nil {
+		return err
+	}
+	path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
+	blame, err := readBlame(ctx, root, path)
+	if err != nil {
+		return c.publishHistoryError("Could not load inline blame for "+path, err)
+	}
+	c.mu.Lock()
+	if root != c.state.Project.Root || c.closed {
+		c.mu.Unlock()
+		return fmt.Errorf("load inline blame: Project changed")
+	}
+	c.state.InlineBlame = blame
+	c.clearNotificationLocked()
+	c.mu.Unlock()
+	c.signal()
+	return nil
+}
+
+// HideInlineBlame removes the editor decoration without touching open documents.
+func (c *Controller) HideInlineBlame() {
+	c.mu.Lock()
+	c.state.InlineBlame = nil
+	c.mu.Unlock()
+	c.signal()
+}

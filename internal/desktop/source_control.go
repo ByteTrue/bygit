@@ -195,6 +195,16 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 						ui.Text(c, "Selected "+shortRevision(state.HistorySelection)).FontSize(10).TextColor(t.TextMuted)
 					}
 				})
+				ui.TextInput(c.Key("compare-ref"), &s.compareRef).Label("Compare with").Placeholder("Branch, tag, or ref").FillWidth()
+				ui.Row(c).Gap(4).Children(func() {
+					disabled := state.HistorySelection == "" || strings.TrimSpace(s.compareRef) == ""
+					if ui.Button(c, "Compare").Disabled(disabled).Clicked() {
+						s.compareHistoryCommit(state.HistorySelection, false)
+					}
+					if ui.Button(c, "Merge Base").Disabled(disabled).Clicked() {
+						s.compareHistoryCommit(state.HistorySelection, true)
+					}
+				})
 				graph := state.HistoryGraph
 				ui.Scroll(c).Height(120).FillWidth().TrackScroll(&s.historyScroll).Children(func() {
 					ui.Column(c).Gap(3).Children(func() {

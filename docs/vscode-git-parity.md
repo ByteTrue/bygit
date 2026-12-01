@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 123 |
-| Difference | 18 |
+| Match, including Match (superset) | 126 |
+| Difference | 15 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -257,9 +257,9 @@ either, so this is excluded rather than presented as a bygit omission.
 | K6 | Blame committed and working lines | history, blame editor decoration and status bar | ShowBlame attributes committed and working lines, including NotCommitted | internal/app/blame_test.go:11 TestBlameAttributesCommittedAndWorkingLinesAndJumpsToCommitDiff | Match |
 | K7 | Jump from blame to the commit diff | history, blame navigation | OpenBlameLine opens the relevant commit diff, including working-tree base commit | internal/app/blame_test.go:11 TestBlameAttributesCommittedAndWorkingLinesAndJumpsToCommitDiff; internal/app/blame_test.go:90 TestWorkingTreeBlameNavigationOpensTheLineBaseCommit | Match |
 | K8 | No-history file has an actionable diagnostic | history, file with no commits | No-history file yields empty history and an actionable blame diagnostic | internal/app/no_history_test.go:10 TestNoHistoryFileHasEmptyHistoryAndActionableBlameDiagnostic | Match |
-| K9 | Compare a commit with a branch, tag, or arbitrary ref | history, compare commit with branch or tag; commands.ts:3240 git.graph.compareRef | No arbitrary-ref compare command exists; history selection is single-commit or file history | No executable test: source audit of internal/app/history.go; internal/app/history_graph_test.go:14 covers graph references only | Difference: not implemented |
-| K10 | Compare with a remote or merge base | commands.ts:3380-3420 compareWithRemote and compareWithMergeBase | No remote or merge-base comparison command exists | No executable test: source audit of internal/app/history.go | Difference: not implemented |
-| K11 | Inline blame decoration and status bar item | history, blame editor decoration and status bar | Blame is a separate Blame view with line data and navigation, not an inline editor decoration or status bar item | internal/app/blame_test.go:11 TestBlameAttributesCommittedAndWorkingLinesAndJumpsToCommitDiff; internal/desktop/graph_blame_tags_test.go:15 TestSourceControlMultiDiffBlameAndTagsUseSharedController | Difference: semantics are covered, presentation differs |
+| K9 | Compare a commit with a branch, tag, or arbitrary ref | history, compare commit with branch or tag; commands.ts:3240 git.graph.compareRef | A selected commit can be compared with a branch, tag, remote-tracking ref, or any commit-ish revision. The read-only comparison reuses the commit-diff surface with its file list, per-file patches, and split/inline layout. | internal/app/compare_test.go:37 TestCompareCommitWithBranchTagAndRemoteRef; internal/desktop/history_compare_blame_test.go:65 TestHistoryCompareWithBranchAndMergeBaseRendersReadOnlyDiff; internal/desktop/history_compare_blame_test.go:152 TestHistoryCompareLoadIsDispatchedWithoutBlockingTheUI | Match |
+| K10 | Compare with a remote or merge base | commands.ts:3380-3420 compareWithRemote and compareWithMergeBase | CompareHistoryCommitWithMergeBase diffs the selected commit against Git's merge base with a branch, tag, remote-tracking ref, or commit. Remote-tracking refs also work through the explicit comparison command. | internal/app/compare_test.go:37 TestCompareCommitWithBranchTagAndRemoteRef; internal/app/compare_test.go:121 TestCompareCommitWithMergeBase; internal/desktop/history_compare_blame_test.go:65 TestHistoryCompareWithBranchAndMergeBaseRendersReadOnlyDiff | Match |
+| K11 | Inline blame decoration and status bar item | history, blame editor decoration and status bar | The Text Editor shows opt-in trailing author and short-commit attribution for visible lines. A status-bar item shows the caret line's author, summary, and commit and can jump back to the Commit Graph. The dedicated Blame view remains. | internal/app/compare_test.go:183 TestInlineBlameAttributesDocumentLinesAndHides; internal/app/compare_test.go:231 TestShowCommitInHistorySelectsBlamedCommit; internal/desktop/history_compare_blame_test.go:243 TestInlineBlameDecorationStatusBarAndHistoryJump; internal/desktop/history_compare_blame_test.go:323 TestInlineBlameLoadIsDispatchedWithoutBlockingTheUI; internal/desktop/history_compare_blame_test.go:372 TestInlineBlameInlaysFollowLinesAndIgnoreStaleText | Match |
 
 ## L. Worktrees
 
@@ -307,7 +307,8 @@ products that are not part of VS Code's built-in Git.
 Two acceptance gaps were closed in the ticket that produced the main record. They are
 the only production changes and new evidence tests from that pass. The five gaps that
 follow were closed later by follow-up ticket 25 and are held to the same executable
-standard.
+standard. Ticket 31 closed the remaining history-comparison and inline-blame gaps
+recorded as items 8-10.
 
 1. Undoing the repository's first commit. The Controller previously ran reset --soft HEAD~1
    and failed on a root commit. It now inspects rev-list --parents and, for a root commit,
@@ -368,8 +369,38 @@ standard.
    TestUnstageAllRejectsConflictPathsWithoutResettingThem; internal/desktop/shell_test.go
    TestSourceControlStagesHunkThenAllAndUnstagesAll.
 
+8. Compare with a branch, tag, remote ref, or arbitrary commit. CompareHistoryCommitWithRef
+   resolves both sides with git rev-parse, then reuses readDiffBetween for the read-only
+   file list and per-file patches. The comparison cannot edit either side. Evidence:
+   internal/app/compare_test.go:37 TestCompareCommitWithBranchTagAndRemoteRef;
+   internal/desktop/history_compare_blame_test.go:65
+   TestHistoryCompareWithBranchAndMergeBaseRendersReadOnlyDiff. Source:
+   internal/app/compare.go, internal/app/commit_diff.go.
+
+9. Compare with a merge base. CompareHistoryCommitWithMergeBase resolves both revisions,
+   runs git merge-base, and compares the selected commit with that base. An unresolvable
+   ref or unrelated histories publish the Git failure instead of an empty diff. Evidence:
+   internal/app/compare_test.go:121 TestCompareCommitWithMergeBase;
+   internal/app/compare_test.go:141 TestCompareCommitFailuresPublishDiagnostics. Source:
+   internal/app/compare.go.
+
+10. Inline blame decoration and status bar. ShowInlineBlame keeps a separate snapshot
+    from the dedicated Blame view. The desktop editor renders trailing author and
+    short-commit attribution for the visible range, hides attribution when edited text no
+    longer matches the snapshot, and shows the caret line's author, summary, and commit in
+    a status-bar row. The toggle loads blame through the background dispatcher; the jump
+    back to history selects the blamed commit. Evidence:
+    internal/app/compare_test.go:183 TestInlineBlameAttributesDocumentLinesAndHides;
+    internal/app/compare_test.go:231 TestShowCommitInHistorySelectsBlamedCommit;
+    internal/desktop/history_compare_blame_test.go:243
+    TestInlineBlameDecorationStatusBarAndHistoryJump;
+    internal/desktop/history_compare_blame_test.go:323
+    TestInlineBlameLoadIsDispatchedWithoutBlockingTheUI. Source: internal/app/blame.go,
+    internal/desktop/inline_blame.go.
+
 No other production behavior was changed by the ticket 25 acceptance pass. Ticket 26's
-commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. The
+commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. Ticket
+31's comparison and inline-blame work is recorded in K9-K11. The
 remaining gaps below are deliberately recorded rather than hidden or silently dropped.
 
 ## Documented differences and rationale
@@ -402,26 +433,25 @@ file and requires a separate commit or continue action. Merge-skip is excluded b
 Git 2.54.0 has no merge --skip operation, and VS Code's built-in Git has no such command.
 
 Diff layout is explicit split or inline rather than automatic by width, and there is no
-collapse-unchanged-regions control or accessible diff viewer. Blame is a dedicated view
-rather than inline editor decoration and a status bar item. Graph comparison with an
-arbitrary ref, a remote, or a merge base is absent. These are presentation or scope
-differences and are listed individually above rather than folded into a general claim.
+collapse-unchanged-regions control or accessible diff viewer. Inline blame decorates the
+visible range plus a fixed margin and refreshes when toggled or reloaded; it is not
+continuously repainted after external history changes, and edited lines lose attribution
+until blame is loaded again. These are presentation or scope differences and are listed
+individually above rather than folded into a general claim.
 
 ## Follow-up ownership
 
 Every remaining Difference row is owned by one of the follow-up tickets below. None is a
 catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Tickets 25 and 26 converted C5-C9 and D8-D11 to
-Match, so their rows were removed rather than left as stale owners.
+documented bygit-specific decision. Tickets 25, 26, 27, and 31 converted C5-C9, D8-D11,
+F2/F3/F6/F8, and K9-K11 to Match, so their rows were removed rather than left as stale
+owners.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
-| 26: 提交选项补全 | D8, D9, D10, D11 |
-| 27: 分支操作补全 | F2, F3, F6, F8 |
 | 28: 远程同步补全 | G6, G7, G9, G13, G15 |
 | 29: Tag 推送补全 | G18, J4, J7 |
 | 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |
-| 31: 历史比较与内联 Blame | K9, K10, K11 |
 | 32: Diff 阅读增强 | E12, E13, E14 |
 | 33: Worktree 强制删除与变更迁移 | L5, L6 |
 
@@ -434,6 +464,9 @@ The acceptance gate was run on 2026-12-01 against the pinned environment above:
 - The root-undo and deleted/renamed evidence was also run directly with -run before the full suite.
 - The D8-D11 commit-option and desktop merge-undo evidence was also run directly with -run.
 - The C5-C9 hunk, selected-line, and batch evidence was also run directly with -run.
+- The K9-K11 branch/tag/remote/arbitrary-commit and merge-base comparisons, inline-blame
+  decoration, status-bar history jump, and the existing 5000-commit history dispatch test
+  were also run directly with -run.
 
 No timeout was raised and no assertion was loosened to obtain these results.
 

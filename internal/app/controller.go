@@ -134,6 +134,7 @@ type State struct {
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
 	Blame                      *BlameView
+	InlineBlame                *BlameView
 	MultiDiff                  *MultiDiff
 	Selected                   *Change
 	Diff                       *DiffView
