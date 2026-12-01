@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"bygit/internal/app"
 	"github.com/egoist/mygo"
@@ -12,7 +13,7 @@ import (
 
 func (s *shell) sourceControl(c *ui.Context, state app.State) {
 	t := c.Theme()
-	ui.Column(c).Width(290).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
+	ui.Column(c).Width(290).FillHeight().Padding(8, 6).Gap(4).Background(t.Surface).Children(func() {
 		ui.Row(c).Children(func() {
 			ui.Text(c, "Source Control").FontSize(12).Bold().Grow(1)
 			if ui.Button(c, "Remotes").Clicked() {
@@ -83,7 +84,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					}
 				})
 			}
-			ui.Scroll(c).Height(130).FillWidth().Children(func() {
+			ui.Scroll(c).Height(100).FillWidth().Children(func() {
 				ui.Column(c).Gap(3).Children(func() {
 					for _, branch := range state.Branches {
 						branch := branch
@@ -101,12 +102,26 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					}
 				})
 			})
-			ui.Row(c).Gap(6).Children(func() {
+			ui.Row(c).Gap(4).Children(func() {
 				if ui.Button(c, "History").Clicked() {
 					s.showProjectHistory()
 				}
+				if ui.Button(c, "Tags").Clicked() {
+					s.showTags = !s.showTags
+					if s.showTags {
+						s.listTags()
+					}
+				}
+				if ui.Button(c, "Multi-Diff").Clicked() {
+					s.showMultiDiff()
+				}
+			})
+			ui.Row(c).Gap(4).Children(func() {
 				if ui.Button(c, "File History").Disabled(s.historyPath == "").Clicked() {
 					s.showFileHistory()
+				}
+				if ui.Button(c, "Blame").Disabled(s.historyPath == "").Clicked() {
+					s.showBlame()
 				}
 				if ui.Button(c, "Merge…").Disabled(s.mergeRunning).Clicked() {
 					s.mergeVisible = !s.mergeVisible
@@ -152,23 +167,115 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				})
 			}
 			ui.TextInput(c.Key("history-path"), &s.historyPath).Label("History path").Placeholder("Project-relative file").FillWidth()
+			if state.History != nil && len(state.History) == 0 {
+				ui.Text(c, "No history for this file").TextColor(t.TextMuted)
+			}
 			if len(state.History) > 0 {
-				ui.Scroll(c).Height(150).FillWidth().Children(func() {
+				ui.Row(c).Children(func() {
+					ui.Text(c, "Commit Graph").FontSize(11).Bold().Grow(1)
+					if state.HistorySelection != "" {
+						ui.Text(c, "Selected "+shortRevision(state.HistorySelection)).FontSize(10).TextColor(t.TextMuted)
+					}
+				})
+				graph := state.HistoryGraph
+				ui.Scroll(c).Height(120).FillWidth().TrackScroll(&s.historyScroll).Children(func() {
 					ui.Column(c).Gap(3).Children(func() {
-						for _, commit := range state.History {
+						for index, commit := range state.History {
 							commit := commit
-							ui.Text(c, commit.Subject).FontSize(11)
+							prefix := "*"
+							laneCount := 1
+							references := commit.References
+							if graph != nil && index < len(graph.Rows) && graph.Rows[index].Commit == commit.Hash {
+								row := graph.Rows[index]
+								if row.Prefix != "" {
+									prefix = row.Prefix
+								}
+								if len(row.References) > 0 {
+									references = row.References
+								}
+								laneCount = graph.LaneCount
+							}
+							parents := make([]string, len(commit.Parents))
+							for i, parent := range commit.Parents {
+								parents[i] = shortRevision(parent)
+							}
+							parentLabel := "root"
+							if len(parents) > 0 {
+								parentLabel = strings.Join(parents, ", ")
+							}
+							subject := commit.Subject
+							if commit.Hash == state.HistorySelection {
+								subject = "● " + subject
+							}
 							ui.Row(c).Gap(4).Children(func() {
-								if ui.Button(c.Key("commit-diff-"+commit.Hash), "Diff "+shortRevision(commit.Hash)).Clicked() {
-									s.openCommitDiff(commit.Hash)
-								}
-								if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), "Version "+shortRevision(commit.Hash)).Clicked() {
-									s.openHistoryVersion(commit.Hash)
-								}
+								ui.Text(c, prefix).Font("Menlo").FontSize(11).Width(float32(7 * max(1, 2*laneCount-1))).TextColor(t.TextMuted)
+								ui.Column(c).Gap(1).Grow(1).Children(func() {
+									if ui.Button(c.Key("history-select-"+commit.Hash), subject).Clicked() {
+										s.selectHistoryCommit(commit.Hash)
+									}
+									ui.Text(c, fmt.Sprintf("%s · Parents: %s", shortRevision(commit.Hash), parentLabel)).FontSize(10).TextColor(t.TextMuted)
+									if len(references) > 0 {
+										ui.Text(c, "Refs: "+strings.Join(references, ", ")).FontSize(10).TextColor(t.TextMuted)
+									}
+									ui.Row(c).Gap(4).Children(func() {
+										if ui.Button(c.Key("commit-diff-"+commit.Hash), "Diff "+shortRevision(commit.Hash)).Clicked() {
+											s.openCommitDiff(commit.Hash)
+										}
+										if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), "Version "+shortRevision(commit.Hash)).Clicked() {
+											s.openHistoryVersion(commit.Hash)
+										}
+									})
+								})
 							})
 						}
 					})
 				})
+			}
+			if s.showTags {
+				ui.TextInput(c.Key("tag-name"), &s.tagName).Label("Tag name").Placeholder("v1.0.0").FillWidth()
+				ui.TextInput(c.Key("tag-target"), &s.tagTarget).Label("Tag target").Placeholder("HEAD or commit").FillWidth()
+				ui.TextInput(c.Key("tag-message"), &s.tagMessage).Label("Tag message").Placeholder("Empty = lightweight").FillWidth()
+				ui.TextInput(c.Key("remote-name"), &s.remoteName).Label("Remote").Placeholder("origin").FillWidth()
+				if ui.Button(c, "Create Tag").Disabled(strings.TrimSpace(s.tagName) == "").Clicked() {
+					s.createTag()
+				}
+				if len(state.Tags) > 0 {
+					ui.Scroll(c).Height(96).FillWidth().Children(func() {
+						ui.Column(c).Gap(3).Children(func() {
+							for _, tag := range state.Tags {
+								tag := tag
+								kind := "lightweight"
+								if tag.Annotated {
+									kind = "annotated"
+								}
+								label := tag.Name + " · " + kind
+								if tag.Subject != "" {
+									label += " · " + tag.Subject
+								}
+								if tag.TargetCommit != "" {
+									label += " · " + shortRevision(tag.TargetCommit)
+								}
+								ui.Text(c, label).FontSize(10)
+								ui.Row(c).Gap(3).Children(func() {
+									if ui.Button(c.Key("tag-diff-"+tag.Name), "Tag diff "+tag.Name).Clicked() {
+										s.openTag(tag.Name)
+									}
+									if ui.Button(c.Key("delete-tag-"+tag.Name), "Delete tag "+tag.Name).Clicked() {
+										s.deleteLocalTag(tag.Name)
+									}
+								})
+								ui.Row(c).Gap(3).Children(func() {
+									if ui.Button(c.Key("push-tag-"+tag.Name), "Push tag "+tag.Name).Clicked() {
+										s.pushTag(tag.Name)
+									}
+									if ui.Button(c.Key("delete-remote-tag-"+tag.Name), "Delete remote tag "+tag.Name).Clicked() {
+										s.deleteRemoteTag(tag.Name)
+									}
+								})
+							}
+						})
+					})
+				}
 			}
 		}
 		if !state.Loading && !state.IsRepository {
@@ -244,6 +351,14 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		if state.Version != nil || state.CommitDiff != nil {
 			s.historyView(c, state)
+			return
+		}
+		if state.Blame != nil {
+			s.blameView(c, state.Blame)
+			return
+		}
+		if state.MultiDiff != nil {
+			s.multiDiffView(c, state)
 			return
 		}
 		if state.Selected == nil {
@@ -502,8 +617,12 @@ func areaName(area app.ChangeArea) string {
 	}
 }
 
-func (s *shell) syncDiff(root string, diff *app.DiffView) {
-	key := fmt.Sprintf("%s\x00%s\x00%s\x00%d", root, diff.Path, diff.OldPath, diff.Area)
+func (s *shell) syncDiff(root string, diff *app.DiffView, scopes ...string) {
+	scope := ""
+	if len(scopes) > 0 {
+		scope = scopes[0]
+	}
+	key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", scope, root, diff.Path, diff.OldPath, diff.Area)
 	layout := editor.DiffSplit
 	if diff.Layout == app.Inline {
 		layout = editor.DiffUnified
