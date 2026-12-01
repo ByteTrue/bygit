@@ -1117,6 +1117,23 @@ func TestSystemLanguageChangeRefreshesShellLabels(t *testing.T) {
 	}
 }
 
+func TestMenuMessagesAreLocalized(t *testing.T) {
+	system := &fakeSystem{locale: "en-US"}
+	controller, err := app.NewControllerWithOptions(app.Options{ConfigDir: t.TempDir(), System: system})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := controller.State().Messages; got.NewWindow != "New Window" || got.OpenProjectInNewWindow != "Open Project in New Window…" {
+		t.Fatalf("English menu labels = %q / %q", got.NewWindow, got.OpenProjectInNewWindow)
+	}
+
+	system.locale = "zh-Hans"
+	controller.RefreshSystem()
+	if got := controller.State().Messages; got.NewWindow != "新建窗口" || got.OpenProjectInNewWindow != "在新窗口中打开项目…" {
+		t.Fatalf("Simplified Chinese menu labels = %q / %q", got.NewWindow, got.OpenProjectInNewWindow)
+	}
+}
+
 func TestBuiltInCommandsAreLocalizableSearchableAndExecutable(t *testing.T) {
 	controller, err := app.NewControllerWithOptions(app.Options{ConfigDir: t.TempDir(), System: &fakeSystem{locale: "zh-Hans-CN"}})
 	if err != nil {
