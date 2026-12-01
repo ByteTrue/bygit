@@ -470,3 +470,141 @@ func (c *Controller) ConfirmDeleteStash(ctx context.Context, confirmation StashD
 	c.signal()
 	return nil
 }
+
+// StashDropAllConfirmation describes an irreversible deletion of the exact
+// stash list the user saw. The private copy prevents a changed list from being
+// silently deleted by a stale confirmation.
+type StashDropAllConfirmation struct {
+	Count   int
+	Impact  string
+	stashes []Stash
+	nonce   uint64
+}
+
+// RequestDeleteAllStashes creates a cancelable, default-safe confirmation for
+// dropping every stash in the current Project.
+func (c *Controller) RequestDeleteAllStashes() (StashDropAllConfirmation, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return StashDropAllConfirmation{}, fmt.Errorf("delete all stashes: controller is closed")
+	}
+	if len(c.state.Stashes) == 0 {
+		return StashDropAllConfirmation{}, fmt.Errorf("delete all stashes: there are no stashes to delete")
+	}
+	stashes := slices.Clone(c.state.Stashes)
+	c.stashDropAllNonce++
+	noun := "stashes"
+	if len(stashes) == 1 {
+		noun = "stash"
+	}
+	confirmation := StashDropAllConfirmation{
+		Count:   len(stashes),
+		Impact:  fmt.Sprintf("Permanently delete all %d %s. This cannot be undone.", len(stashes), noun),
+		stashes: stashes,
+		nonce:   c.stashDropAllNonce,
+	}
+	c.pendingStashDropAll = &confirmation
+	return confirmation, nil
+}
+
+// CancelDeleteAllStashes discards the pending drop-all confirmation.
+func (c *Controller) CancelDeleteAllStashes() {
+	c.mu.Lock()
+	c.pendingStashDropAll = nil
+	c.mu.Unlock()
+}
+
+// ConfirmDeleteAllStashes drops the exact, still-current stash list. Each entry
+// is removed highest-index first so the lower references stay valid. If any
+// entry cannot be dropped, the result reports what remains and never claims
+// full success.
+func (c *Controller) ConfirmDeleteAllStashes(ctx context.Context, confirmation StashDropAllConfirmation) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	c.mu.Lock()
+	pending := c.pendingStashDropAll
+	if pending == nil || pending.nonce != confirmation.nonce || pending.Count != confirmation.Count || !slices.Equal(pending.stashes, confirmation.stashes) {
+		c.mu.Unlock()
+		return fmt.Errorf("delete all stashes: confirmation is no longer pending")
+	}
+	root := c.state.Project.Root
+	c.mu.Unlock()
+	current, err := loadStashes(ctx, root)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(current, confirmation.stashes) {
+		c.clearPendingStashDropAll(confirmation.nonce)
+		return fmt.Errorf("delete all stashes: the stash list changed; request a new confirmation")
+	}
+	c.mu.Lock()
+	if c.pendingStashDropAll == nil || c.pendingStashDropAll.nonce != confirmation.nonce {
+		c.mu.Unlock()
+		return fmt.Errorf("delete all stashes: confirmation is no longer pending")
+	}
+	c.pendingStashDropAll = nil
+	c.mu.Unlock()
+	deleted := 0
+	for i := len(confirmation.stashes) - 1; i >= 0; i-- {
+		if err := ctx.Err(); err != nil {
+			return c.reportStashDropAllFailure(ctx, root, confirmation, deleted, err)
+		}
+		current, err := loadStashes(ctx, root)
+		if err != nil {
+			return c.reportStashDropAllFailure(ctx, root, confirmation, deleted, err)
+		}
+		if !slices.Equal(current, confirmation.stashes[:i+1]) {
+			return c.reportStashDropAllFailure(ctx, root, confirmation, deleted, fmt.Errorf("stash list changed before dropping %s", confirmation.stashes[i].Reference))
+		}
+		result, err := runGit(ctx, root, "stash", "drop", confirmation.stashes[i].Reference)
+		if err != nil {
+			return c.reportStashDropAllFailure(ctx, root, confirmation, deleted, gitCommandError(result, err))
+		}
+		deleted++
+	}
+	if err := c.refreshSourceControlNow(ctx, nil); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.publishNotificationLocked(&Notification{Summary: "All stashes deleted", Detail: fmt.Sprintf("Deleted all %d stash entries.", deleted), Success: true}, notificationOperation)
+	c.signalLocked()
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *Controller) clearPendingStashDropAll(nonce uint64) {
+	c.mu.Lock()
+	if c.pendingStashDropAll != nil && c.pendingStashDropAll.nonce == nonce {
+		c.pendingStashDropAll = nil
+	}
+	c.mu.Unlock()
+}
+
+func (c *Controller) reportStashDropAllFailure(ctx context.Context, root string, confirmation StashDropAllConfirmation, deleted int, cause error) error {
+	refreshCtx := context.WithoutCancel(ctx)
+	refreshErr := c.refreshSourceControlNow(refreshCtx, nil)
+	remaining, listErr := loadStashes(refreshCtx, root)
+	detail := fmt.Sprintf("%d of %d stashes deleted.", deleted, len(confirmation.stashes))
+	if listErr != nil {
+		detail += " Could not list the remaining stashes."
+	} else if len(remaining) > 0 {
+		detail += " Remaining: " + stashDropAllLabels(remaining) + "."
+	}
+	if refreshErr != nil {
+		detail += fmt.Sprintf(" Refresh Source Control: %v", refreshErr)
+	}
+	c.mu.Lock()
+	c.publishNotificationLocked(&Notification{Summary: "Could not delete all stashes", Detail: detail, Success: false}, notificationOperation)
+	c.signalLocked()
+	c.mu.Unlock()
+	return fmt.Errorf("delete all stashes: %s: %w", detail, cause)
+}
+
+func stashDropAllLabels(stashes []Stash) string {
+	labels := make([]string, 0, len(stashes))
+	for _, stash := range stashes {
+		labels = append(labels, fmt.Sprintf("%s (%s)", stash.Reference, stash.Message))
+	}
+	return strings.Join(labels, ", ")
+}

@@ -550,33 +550,16 @@ func (c *Controller) finishMergeEditorResolution(ctx context.Context, root strin
 		c.mu.Unlock()
 		return nil
 	}
-	var detail string
-	if mergeState.InProgress {
-		result, err := runGitInputEnv(ctx, root, "", []string{"GIT_EDITOR=true"}, "merge", "--continue")
-		if err != nil {
-			if refreshErr := c.refreshSourceControlNow(ctx, nil); refreshErr != nil {
-				return refreshErr
-			}
-			return c.publishGitError("Could not complete merge", result, err)
-		}
-		detail = strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr)
-		if err := c.reloadDocumentsAfterBranchSwitch(root, c.resolvedRoot); err != nil {
-			return err
-		}
-		if err := c.refreshBranches(ctx, root); err != nil {
-			return err
-		}
-		if err := c.refreshSourceControlNow(ctx, nil); err != nil {
-			return err
-		}
-	} else if err := c.refreshSourceControlNow(ctx, nil); err != nil {
+	if err := c.refreshSourceControlNow(ctx, nil); err != nil {
 		return err
 	}
-	c.mu.Lock()
 	summary := "Conflict resolved"
+	detail := ""
 	if mergeState.InProgress {
-		summary = "Merge completed"
+		summary = "All conflicts resolved"
+		detail = "Commit the merge or choose Continue Merge to finish."
 	}
+	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{Summary: summary, Detail: detail, Success: true}, notificationOperation)
 	c.signalLocked()
 	c.mu.Unlock()

@@ -58,6 +58,8 @@ func TestMergeEditorShowsThreeLabeledVersionsAndCombinesToCompletion(t *testing.
 	shell := newShell(controller)
 	shell.run = func(fn func()) { fn() }
 	shell.update = func(fn func()) { fn() }
+	confirmedFinish := false
+	shell.confirmMergeFinish = func(app.MergeFinishConfirmation) (bool, error) { return confirmedFinish, nil }
 	tt := ui.NewTester(shell.view, 1500, 900)
 	tt.Frame()
 	if err := tt.Click("Source Control"); err != nil {
@@ -104,14 +106,35 @@ func TestMergeEditorShowsThreeLabeledVersionsAndCombinesToCompletion(t *testing.
 	if got := desktopGit(t, root, "ls-files", "-u", "--", "note.txt"); got == "" {
 		t.Fatal("Save Result staged the conflict")
 	}
+	headBefore := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD"))
 	tt.Frame()
-	if err := tt.Click("Complete Merge"); err != nil {
-		t.Fatalf("Complete Merge is missing: %v; texts=%v", err, tt.Texts())
+	if err := tt.Click("Mark Resolved"); err != nil {
+		t.Fatalf("Mark Resolved is missing: %v; texts=%v", err, tt.Texts())
 	}
-	state = waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress })
-	if state.MergeEditor != nil {
-		t.Fatalf("Complete Merge left the editor open: %+v", state.MergeEditor)
+	state = waitDesktopState(t, controller, func(state app.State) bool {
+		return state.Merge.InProgress && state.Merge.AwaitingCommit && state.MergeEditor == nil
+	})
+	tt.Frame()
+	if !tt.HasText("All conflicts resolved. Commit the merge or choose Continue Merge to finish.") {
+		t.Fatalf("explicit merge finish hint is missing: %v", tt.Texts())
 	}
+	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != headBefore {
+		t.Fatal("Mark Resolved committed the merge without an explicit finish")
+	}
+	if got := desktopGit(t, root, "show", "HEAD:note.txt"); got != "ours\n" {
+		t.Fatalf("HEAD changed before the explicit finish: %q", got)
+	}
+	if err := tt.Click("Continue Merge"); err != nil {
+		t.Fatalf("Continue Merge is missing: %v; texts=%v", err, tt.Texts())
+	}
+	if state := controller.State(); !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+		t.Fatalf("canceled finish confirmation changed the merge: %+v", state.Merge)
+	}
+	confirmedFinish = true
+	if err := tt.Click("Continue Merge"); err != nil {
+		t.Fatalf("Continue Merge after confirmation is missing: %v; texts=%v", err, tt.Texts())
+	}
+	state = waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress && state.MergeEditor == nil })
 	if got := desktopGit(t, root, "show", "HEAD:note.txt"); got != "ours\ntheirs\n" {
 		t.Fatalf("completed merge blob = %q", got)
 	}
@@ -191,6 +214,7 @@ func TestMergeEditorLabelsDeletedSidesAndResolvesBothDirections(t *testing.T) {
 			shell := newShell(controller)
 			shell.run = func(fn func()) { fn() }
 			shell.update = func(fn func()) { fn() }
+			shell.confirmMergeFinish = func(app.MergeFinishConfirmation) (bool, error) { return true, nil }
 			tt := ui.NewTester(shell.view, 1500, 900)
 			tt.Frame()
 			if err := tt.Click("Source Control"); err != nil {
@@ -223,14 +247,35 @@ func TestMergeEditorLabelsDeletedSidesAndResolvesBothDirections(t *testing.T) {
 			if state := controller.State(); state.Document.Text != want {
 				t.Fatalf("initial result = %q, want surviving content %q", state.Document.Text, want)
 			}
+			headBefore := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD"))
 			if currentDeleted {
 				if err := tt.Click(deletedButton); err != nil {
 					t.Fatalf("deletion action is missing: %v; texts=%v", err, tt.Texts())
 				}
-				state := waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress })
-				if state.MergeEditor != nil {
-					t.Fatalf("deletion left the editor open: %+v", state.MergeEditor)
+			} else {
+				if err := tt.Click(keepButton); err != nil {
+					t.Fatalf("keep-version action is missing: %v; texts=%v", err, tt.Texts())
 				}
+				tt.Frame()
+				if err := tt.Click("Mark Resolved"); err != nil {
+					t.Fatalf("Mark Resolved is missing: %v; texts=%v", err, tt.Texts())
+				}
+			}
+			waitDesktopState(t, controller, func(state app.State) bool {
+				return state.Merge.InProgress && state.Merge.AwaitingCommit && state.MergeEditor == nil
+			})
+			tt.Frame()
+			if !tt.HasText("All conflicts resolved. Commit the merge or choose Continue Merge to finish.") {
+				t.Fatalf("explicit merge finish hint is missing: %v", tt.Texts())
+			}
+			if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != headBefore {
+				t.Fatal("resolving the final conflict committed the merge without an explicit finish")
+			}
+			if err := tt.Click("Continue Merge"); err != nil {
+				t.Fatalf("Continue Merge is missing: %v; texts=%v", err, tt.Texts())
+			}
+			waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress && state.MergeEditor == nil })
+			if currentDeleted {
 				if _, err := os.Stat(filepath.Join(root, "file.txt")); !os.IsNotExist(err) {
 					t.Fatalf("deleted file still exists: %v", err)
 				}
@@ -241,17 +286,6 @@ func TestMergeEditorLabelsDeletedSidesAndResolvesBothDirections(t *testing.T) {
 					t.Fatalf("merge commit still contains the deleted file: %q", got)
 				}
 			} else {
-				if err := tt.Click(keepButton); err != nil {
-					t.Fatalf("keep-version action is missing: %v; texts=%v", err, tt.Texts())
-				}
-				tt.Frame()
-				if err := tt.Click("Complete Merge"); err != nil {
-					t.Fatalf("Complete Merge is missing: %v; texts=%v", err, tt.Texts())
-				}
-				state := waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress })
-				if state.MergeEditor != nil {
-					t.Fatalf("completion left the editor open: %+v", state.MergeEditor)
-				}
 				if got := string(mustReadDesktopFile(t, filepath.Join(root, "file.txt"))); got != want {
 					t.Fatalf("surviving file = %q, want %q", got, want)
 				}

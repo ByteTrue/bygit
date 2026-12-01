@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 137 |
-| Difference | 4 |
+| Match, including Match (superset) | 139 |
+| Difference | 2 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -185,17 +185,17 @@ documentation. The explicit Create only option preserves HEAD when a user wants 
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
-| H1 | Stash tracked changes | branches-worktrees, Manage stashes | CreateStash with the tracked scope saves the selected work | internal/app/stash_test.go:13 TestCreateStashSavesSelectedScopeAndRefreshesProject | Match |
-| H2 | Include untracked files in a stash | branches-worktrees, include untracked option | StashOptions.IncludeUntracked includes real untracked files | internal/app/stash_test.go:364 TestCreateAndApplyStashReloadAnOpenUntrackedFile | Match |
-| H3 | Stash only staged changes | branches-worktrees, staged stash for Git 2.35 and later | StashScope StashStaged saves only the index | internal/app/stash_test.go:61 TestCreateStashCanIncludeOnlyStagedChanges | Match |
-| H4 | List and select stashes | branches-worktrees, View Stash | LoadStashes exposes entries and SelectStash selects one | internal/app/stash_test.go:430 TestRefreshSourceControlReloadsExternalStashChanges | Match |
-| H5 | Inspect tracked and untracked stash diffs | branches-worktrees, stash diff | Stash selection loads tracked and untracked diffs | internal/app/stash_test.go:100 TestStashSelectionShowsTrackedAndUntrackedDiffs | Match |
-| H6 | Apply a selected stash and keep it | branches-worktrees, Apply Stash | ApplyStash restores worktree and index and keeps the entry | internal/app/stash_test.go:143 TestApplyStashRestoresWorktreeAndIndexAndKeepsEntry | Match |
-| H7 | Pop a selected stash and drop only that entry | branches-worktrees, Pop Stash | PopStash restores changes and drops only the selected entry | internal/app/stash_test.go:186 TestPopStashRestoresChangesAndDropsOnlyThatEntry | Match |
-| H8 | Drop a selected stash after confirmation | branches-worktrees, Drop Stash | RequestDeleteStash and ConfirmDeleteStash require a matching confirmation | internal/app/stash_test.go:264 TestStashDeletionRequiresCurrentConfirmation | Match |
-| H9 | A conflicting pop preserves the stash and reports recovery state | branches-worktrees, conflict handling | A conflicting pop keeps the entry and publishes recovery state | internal/app/stash_test.go:220 TestPopStashConflictPreservesEntryAndPublishesRecoveryState | Match |
-| H10 | Stash commands do not silently lose unsaved editor text | Built-in Git uses dirty-editor protections | Stash commands reject unsaved documents before running Git | internal/app/stash_test.go:311 TestStashCommandsProtectUnsavedDocuments | Match (superset): explicit refusal is the safe default |
-| H11 | Drop all stashes | branches-worktrees:142, Drop All Stashes | Only individual confirmed deletion exists; no drop-all command | No executable test: source audit of internal/app/stash.go; internal/app/stash_test.go:264 proves individual deletion | Difference: not implemented |
+| H1 | Stash tracked changes | branches-worktrees, Manage stashes | CreateStash with the tracked scope saves the selected work | internal/app/stash_test.go:14 TestCreateStashSavesSelectedScopeAndRefreshesProject | Match |
+| H2 | Include untracked files in a stash | branches-worktrees, include untracked option | StashOptions.IncludeUntracked includes real untracked files | internal/app/stash_test.go:365 TestCreateAndApplyStashReloadAnOpenUntrackedFile | Match |
+| H3 | Stash only staged changes | branches-worktrees, staged stash for Git 2.35 and later | StashScope StashStaged saves only the index | internal/app/stash_test.go:62 TestCreateStashCanIncludeOnlyStagedChanges | Match |
+| H4 | List and select stashes | branches-worktrees, View Stash | LoadStashes exposes entries and SelectStash selects one | internal/app/stash_test.go:431 TestRefreshSourceControlReloadsExternalStashChanges | Match |
+| H5 | Inspect tracked and untracked stash diffs | branches-worktrees, stash diff | Stash selection loads tracked and untracked diffs | internal/app/stash_test.go:101 TestStashSelectionShowsTrackedAndUntrackedDiffs | Match |
+| H6 | Apply a selected stash and keep it | branches-worktrees, Apply Stash | ApplyStash restores worktree and index and keeps the entry | internal/app/stash_test.go:144 TestApplyStashRestoresWorktreeAndIndexAndKeepsEntry | Match |
+| H7 | Pop a selected stash and drop only that entry | branches-worktrees, Pop Stash | PopStash restores changes and drops only the selected entry | internal/app/stash_test.go:187 TestPopStashRestoresChangesAndDropsOnlyThatEntry | Match |
+| H8 | Drop a selected stash after confirmation | branches-worktrees, Drop Stash | RequestDeleteStash and ConfirmDeleteStash require a matching confirmation | internal/app/stash_test.go:265 TestStashDeletionRequiresCurrentConfirmation | Match |
+| H9 | A conflicting pop preserves the stash and reports recovery state | branches-worktrees, conflict handling | A conflicting pop keeps the entry and publishes recovery state | internal/app/stash_test.go:221 TestPopStashConflictPreservesEntryAndPublishesRecoveryState | Match |
+| H10 | Stash commands do not silently lose unsaved editor text | Built-in Git uses dirty-editor protections | Stash commands reject unsaved documents before running Git | internal/app/stash_test.go:312 TestStashCommandsProtectUnsavedDocuments | Match (superset): explicit refusal is the safe default |
+| H11 | Drop all stashes | branches-worktrees:142, Drop All Stashes | RequestDeleteAllStashes binds a single-use confirmation to the full list, the native dialog defaults to Cancel, and confirmation drops highest index first, leaves the worktree and index untouched, and reports which entries remain on failure | internal/app/stash_test.go:507 TestDeleteAllStashesRequiresDefaultSafeConfirmation; internal/app/stash_test.go:576 TestDeleteAllStashesReportsPartialDeletion; internal/app/stash_test.go:612 TestDeleteAllStashesLeavesWorktreeAndIndexUntouched; internal/desktop/shell_test.go:1435 TestStashDropAllDialogUsesCancelAsDefault; internal/desktop/stash_test.go:155 TestSourceControlDeleteAllStashesUsesDefaultSafeConfirmation | Match |
 
 ## I. Merge, rebase, cherry-pick, and merge editor
 
@@ -226,12 +226,12 @@ either, so this is excluded rather than presented as a bygit omission.
 | I17 | Merge editor loads real base, current, and incoming stages | merge-conflicts, three-way merge editor | OpenMergeEditor reads real :1, :2, and :3 stages | internal/app/merge_editor_test.go:80 TestMergeEditorLoadsRealBaseCurrentAndIncomingStages | Match |
 | I18 | Accept current, incoming, or a combination | merge-conflicts, accept current or incoming and combine | AcceptMergeFile and EditMergeResult support the three resolution choices | internal/app/merge_editor_test.go:123 TestMergeEditorAcceptsCombinesEditsSavesAndDiscards | Match |
 | I19 | Edit the result and accept individual regions | merge-conflicts, result editor and region actions | EditDiff and AcceptMergeRegion edit the result and accept regions | internal/app/merge_editor_test.go:123 TestMergeEditorAcceptsCombinesEditsSavesAndDiscards | Match |
-| I20 | Save or discard the merge result | merge-conflicts, merge editor completion and abort | SaveMergeEditor, DiscardMergeEditor, and dirty-result protection operate on the real result | internal/app/merge_editor_test.go:123 TestMergeEditorAcceptsCombinesEditsSavesAndDiscards; internal/app/merge_editor_test.go:637 TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly | Match |
+| I20 | Save or discard the merge result | merge-conflicts, merge editor completion and abort | SaveMergeEditor, DiscardMergeEditor, and dirty-result protection operate on the real result | internal/app/merge_editor_test.go:123 TestMergeEditorAcceptsCombinesEditsSavesAndDiscards; internal/app/merge_editor_test.go:867 TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly | Match |
 | I21 | Complete one merge file and stage only that file | merge-conflicts:123, Complete Merge stages that file and does not finish the repository operation | CompleteMergeEditor stages one path and leaves other conflicts pending | internal/app/merge_editor_test.go:194 TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved | Match |
-| I22 | After the last conflicted file, require a separate user commit or continue action | merge-conflicts:123 and 141-156, user must commit or continue after the merge editor | Completing the last unresolved file automatically finishes the merge and publishes Merge completed | internal/app/merge_editor_test.go:194 TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved | Difference: bygit auto-finishes; VS Code requires a separate operation |
-| I23 | Resolve modify/delete conflicts in both directions | merge-conflicts, deleted-side handling | ResolveMergeDeletion handles deletion and surviving-side choices in both directions | internal/app/merge_editor_test.go:494 TestMergeEditorResolvesModifyDeleteAsDeletionInBothDirections; internal/app/merge_editor_test.go:541 TestMergeEditorResolvesModifyDeleteKeepingSurvivingSide | Match |
-| I24 | Edit conflict text directly | merge-conflicts, edit conflict markers in the editor | Conflict diff text is editable and staging refuses unresolved markers | internal/app/merge_test.go:55 TestMergeConflictExposesRealMergeStateAndEditableMarkers; internal/app/merge_editor_test.go:372 TestStageChangeRefusesUnresolvedConflictMarkers | Match |
-| I25 | Protect a dirty merge-editor result on abort | merge-conflicts, confirmation and safe abort | Abort and discard refuse a dirty result and succeed after save | internal/app/merge_editor_test.go:637 TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly | Match |
+| I22 | After the last conflicted file, require a separate user commit or continue action | merge-conflicts:123 and 141-156, user must commit or continue after the merge editor | Completing the last unresolved file stages it, leaves the merge in progress, and publishes All conflicts resolved; RequestContinueMerge/ContinueMerge require a single-use, head-bound confirmation whose dialog defaults to Cancel, a failing commit hook keeps MERGE_HEAD and history unchanged while publishing diagnostics, and Commit or ContinueMerge performs the separate finish | internal/app/merge_editor_test.go:194 TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved; internal/app/merge_editor_test.go:280 TestContinueMergeRequiresSingleUseFinishConfirmation; internal/app/merge_editor_test.go:607 TestMergeEditorExplicitCommitFinishesResolvedMerge; internal/app/merge_editor_test.go:645 TestMergeEditorAbortAfterAllConflictsResolvedHonorsUnsavedDocuments; internal/app/merge_editor_test.go:922 TestContinueMergeSurfacesPreCommitHookFailureAndKeepsHistory; internal/app/merge_test.go:392 TestContinueAndAbortMergeRejectUnsavedEditors; internal/desktop/shell_test.go:1452 TestMergeFinishDialogUsesCancelAsDefault | Match |
+| I23 | Resolve modify/delete conflicts in both directions | merge-conflicts, deleted-side handling | ResolveMergeDeletion handles deletion and surviving-side choices in both directions | internal/app/merge_editor_test.go:696 TestMergeEditorResolvesModifyDeleteAsDeletionInBothDirections; internal/app/merge_editor_test.go:760 TestMergeEditorResolvesModifyDeleteKeepingSurvivingSide | Match |
+| I24 | Edit conflict text directly | merge-conflicts, edit conflict markers in the editor | Conflict diff text is editable and staging refuses unresolved markers | internal/app/merge_test.go:55 TestMergeConflictExposesRealMergeStateAndEditableMarkers; internal/app/merge_editor_test.go:485 TestStageChangeRefusesUnresolvedConflictMarkers | Match |
+| I25 | Protect a dirty merge-editor result on abort | merge-conflicts, confirmation and safe abort | Abort and discard refuse a dirty result and succeed after save | internal/app/merge_editor_test.go:867 TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly | Match |
 
 ## J. Tags
 
@@ -457,9 +457,9 @@ tags reachable from the pushed branch.
 
 Undoing a merge commit asks for a separate destructive confirmation that states the merge
 result will be removed; the confirmed action resets to the first parent and keeps the
-merged contents staged. Ordinary undo does not prompt. The merge editor also
-auto-finishes the merge when the last unresolved file is completed; VS Code stages that
-file and requires a separate commit or continue action. Merge-skip is excluded because
+merged contents staged. Ordinary undo does not prompt. The merge editor stages the last
+resolved file and leaves the merge in progress with an explicit commit-or-continue state;
+this matches VS Code's separate completion action. Merge-skip is excluded because
 Git 2.54.0 has no merge --skip operation, and VS Code's built-in Git has no such command.
 
 Diff layout now follows the available width by default while retaining explicit split and
@@ -475,13 +475,12 @@ above rather than folded into a general claim.
 
 Every remaining Difference row is owned by one of the follow-up tickets below. None is a
 catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Tickets 25, 26, 27, 28, 29, 31, and 32 converted
-C5-C9, D8-D11, F2/F3/F6/F8, G6/G7/G9/G13/G15, G18/J4/J7, K9-K11, and E12-E14 to Match,
-so their rows were removed rather than left as stale owners.
+documented bygit-specific decision. Tickets 25, 26, 27, 28, 29, 30, 31, and 32
+converted C5-C9, D8-D11, F2/F3/F6/F8, G6/G7/G9/G13/G15, G18/J4/J7, H11/I22,
+K9-K11, and E12-E14 to Match, so their rows were removed from this table.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
-| 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |
 | 33: Worktree 强制删除与变更迁移 | L5, L6 |
 
 ## Acceptance commands and result

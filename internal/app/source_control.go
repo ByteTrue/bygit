@@ -180,6 +180,8 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Submodules = nil
 	c.state.Stashes = nil
 	c.pendingStashDeletion = nil
+	c.pendingStashDropAll = nil
+	c.pendingMergeFinish = nil
 	c.state.SelectedStash = nil
 	c.state.StashChanges = nil
 	c.state.Branches = nil

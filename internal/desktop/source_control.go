@@ -77,7 +77,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			})
 			if state.Merge.InProgress {
 				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, "Continue Merge").Disabled(s.mergeRunning).Clicked() {
+					if ui.Button(c, "Continue Merge").Disabled(s.mergeRunning || !state.Merge.AwaitingCommit).Clicked() {
 						s.continueMerge()
 					}
 					if ui.Button(c, "Abort Merge").Disabled(s.mergeRunning).Clicked() {
@@ -86,6 +86,9 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				})
 
 				ui.Text(c, "Merge in progress: "+shortRevision(state.Merge.Head)).FontSize(11).TextColor(t.TextMuted)
+				if state.Merge.AwaitingCommit {
+					ui.Text(c, "All conflicts resolved. Commit the merge or choose Continue Merge to finish.").FontSize(11).TextColor(t.TextMuted)
+				}
 			}
 			if s.mergeVisible {
 				ui.TextInput(c.Key("merge-revision"), &s.mergeRevision).Label("Merge revision").Placeholder("Branch, tag, or commit").FillWidth().Disabled(s.mergeRunning)
@@ -391,7 +394,12 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
 		}
 		if len(state.Stashes) > 0 {
-			ui.Text(c, "Stashes").FontSize(11).Bold().Padding(4, 2)
+			ui.Row(c).Gap(6).Children(func() {
+				ui.Text(c, "Stashes").FontSize(11).Bold().Padding(4, 2)
+				if ui.Button(c, "Delete All Stashes").Disabled(s.stashRunning).Clicked() {
+					s.deleteAllStashes()
+				}
+			})
 			for _, stash := range state.Stashes {
 				stash := stash
 				ui.Row(c).Gap(4).Children(func() {
@@ -623,6 +631,34 @@ func (s *shell) deleteSelectedStash() {
 			return
 		}
 		err = s.controller.ConfirmDeleteStash(context.Background(), confirmation)
+		s.update(func() { s.stashRunning = false })
+		if err != nil {
+			s.setError(err)
+		}
+	})
+}
+
+func (s *shell) deleteAllStashes() {
+	confirmation, err := s.controller.RequestDeleteAllStashes()
+	if err != nil {
+		s.setError(err)
+		return
+	}
+	s.stashRunning = true
+	s.run(func() {
+		confirmed, err := s.confirmStashDropAll(confirmation)
+		if err != nil {
+			s.controller.CancelDeleteAllStashes()
+			s.update(func() { s.stashRunning = false })
+			s.setError(err)
+			return
+		}
+		if !confirmed {
+			s.controller.CancelDeleteAllStashes()
+			s.update(func() { s.stashRunning = false })
+			return
+		}
+		err = s.controller.ConfirmDeleteAllStashes(context.Background(), confirmation)
 		s.update(func() { s.stashRunning = false })
 		if err != nil {
 			s.setError(err)
