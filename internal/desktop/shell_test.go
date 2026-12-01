@@ -1,0 +1,226 @@
+package desktop
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"bygit/internal/app"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestExplorerEditorAndSaveShareControllerCommands(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "note.txt")
+	if err := os.WriteFile(path, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewController()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if !tt.HasText("Explorer") || !tt.HasText("note.txt") {
+		t.Fatalf("Project did not open in Explorer: %v", tt.Texts())
+	}
+
+	tt.Click("note.txt")
+	if got := controller.Snapshot().Document.Path; got != "note.txt" {
+		t.Fatalf("Explorer click selected %q", got)
+	}
+	tt.Frame()
+	tt.ClickAt(500, 150)
+	tt.Type("edited ")
+	tt.Frame()
+	if !controller.Snapshot().Document.Dirty {
+		t.Fatalf("typing in the native editor did not reach the controller: buffer=%q document=%+v", shell.editor.Buffer.String(), controller.Snapshot().Document)
+	}
+	want := shell.editor.Buffer.String()
+	if want == "original" {
+		t.Fatal("editor text did not change")
+	}
+	tt.Click("Save")
+
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != want {
+		t.Fatalf("Save wrote %q, want %q", contents, want)
+	}
+	if controller.Snapshot().Document.Dirty {
+		t.Fatal("Save left the document dirty")
+	}
+}
+
+func TestBackgroundCommandsInvalidateTheNativeView(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewController()
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	updates := 0
+	shell.update = func(fn func()) { updates++; fn() }
+
+	shell.openProject(root)
+	shell.openDocument("note.txt")
+	if updates != 2 {
+		t.Fatalf("successful background commands caused %d view updates, want 2", updates)
+	}
+}
+
+func TestFirstOpenProjectUsesDirectoryPickerAndShowsExplorer(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewController()
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	shell.pickProject = func() ([]string, error) { return []string{root}, nil }
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if !tt.HasText("Open Project…") {
+		t.Fatalf("welcome screen has no Open Project action: %v", tt.Texts())
+	}
+
+	if err := tt.Click("Open Project…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := controller.Snapshot().Project.Root; got != root {
+		t.Fatalf("Open Project selected %q, want %q", got, root)
+	}
+	if !tt.HasText("Explorer") || !tt.HasText("note.txt") {
+		t.Fatalf("first Project did not show Explorer: %v", tt.Texts())
+	}
+}
+
+type desktopTestSystem struct {
+	locale string
+	dark   bool
+}
+
+func (s desktopTestSystem) Locale() string  { return s.locale }
+func (s desktopTestSystem) DarkTheme() bool { return s.dark }
+
+func TestSavedTypographyReachesTheNativeEditor(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(),
+		System:    desktopTestSystem{locale: "en-US"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := app.Preferences{EditorFontSize: 18, EditorLineHeight: 1.8}
+	if err := controller.UpdatePreferences(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.OpenDocument(context.Background(), "note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if shell.editor == nil {
+		t.Fatal("document did not create an editor")
+	}
+	if got := shell.editor.Font.Size; got != 18 {
+		t.Fatalf("editor font size = %v, want 18", got)
+	}
+	if got := shell.editor.LineHeight; got != 1.8 {
+		t.Fatalf("editor line height = %v, want 1.8", got)
+	}
+}
+
+func TestLocalizedPreferencesAndCommandPaletteShareController(t *testing.T) {
+	configDir := t.TempDir()
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: configDir,
+		System:    desktopTestSystem{locale: "zh-Hans-CN"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if !tt.HasText("偏好设置") || !tt.HasText("命令") || !tt.HasText("打开项目…") {
+		t.Fatalf("welcome did not follow Simplified Chinese: %v", tt.Texts())
+	}
+	if err := tt.Click("偏好设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("编辑器排版") {
+		t.Fatalf("Preferences did not open localized typography settings: %v", tt.Texts())
+	}
+	shell.fontSize = "18"
+	shell.lineHeight = "1.8"
+	if err := tt.Click("存储"); err != nil {
+		t.Fatal(err)
+	}
+	if got := controller.Snapshot().Preferences; got.EditorFontSize != 18 || got.EditorLineHeight != 1.8 {
+		t.Fatalf("Preferences Save produced %+v", got)
+	}
+	reopened, err := app.NewControllerWithOptions(app.Options{ConfigDir: configDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Snapshot().Preferences; got.EditorFontSize != 18 || got.EditorLineHeight != 1.8 {
+		t.Fatalf("Preferences were not persisted: %+v", got)
+	}
+
+	if err := tt.Click("命令"); err != nil {
+		t.Fatal(err)
+	}
+	shell.query = "偏好"
+	tt.Frame()
+	if !tt.HasText("偏好设置") || tt.HasText("退出") {
+		t.Fatalf("localized command search returned %v", tt.Texts())
+	}
+	if err := tt.Click("偏好设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if shell.page != app.OpenPreferences {
+		t.Fatalf("executing filtered command opened %q, want Preferences", shell.page)
+	}
+}
+
+func TestChineseProjectChromeUsesControllerMessages(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(), System: desktopTestSystem{locale: "zh-CN"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if !tt.HasText("资源管理器") || !tt.HasText("存储") || tt.HasText("Explorer") {
+		t.Fatalf("Project chrome did not follow Simplified Chinese: %v", tt.Texts())
+	}
+}

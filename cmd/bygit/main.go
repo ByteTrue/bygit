@@ -6,9 +6,10 @@ import (
 	"path/filepath"
 
 	"bygit/internal/app"
-	"bygit/internal/shell"
+	"bygit/internal/desktop"
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	"github.com/egoist/mygo/ui"
 )
 
 func main() {
@@ -21,21 +22,53 @@ func main() {
 			mygo.App.Quit()
 			return
 		}
-		controller, err := app.NewController(app.Options{
+		controller, err := app.NewControllerWithOptions(app.Options{
 			ConfigDir: filepath.Join(configRoot, "ByGit"),
-			System:    shell.System{},
+			System:    desktop.System{},
 		})
 		if err != nil {
 			log.Printf("load application preferences: %v", err)
 			mygo.App.Quit()
 			return
 		}
-		mygo.App.OnLocaleChanged(func(string) { controller.RefreshSystem() })
-		mygo.Theme.OnUpdated(controller.RefreshSystem)
-		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-			{Role: mygo.RoleAppMenu}, {Role: mygo.RoleEditMenu}, {Role: mygo.RoleWindowMenu},
-		}))
-		shell.NewWindow(controller)
+		shell := desktop.NewShell(controller)
+		var window *mygo.Window
+		installMenus := func() {
+			messages := controller.Snapshot().Messages
+			menu := mygo.NewMenu([]*mygo.MenuItem{
+				{Role: mygo.RoleAppMenu},
+				{Label: messages.File, Submenu: []*mygo.MenuItem{
+					{Label: messages.OpenProject, Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ChooseProject() }},
+					{Label: messages.Save, Accelerator: "CmdOrCtrl+S", Click: func(*mygo.MenuItem, *mygo.Window) { shell.Save() }},
+					{Label: messages.Preferences, Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ExecuteCommand(app.CommandPreferences) }},
+					{Role: mygo.RoleQuit},
+				}},
+				{Role: mygo.RoleEditMenu},
+				{Label: messages.Commands, Submenu: []*mygo.MenuItem{
+					{Label: messages.Commands, Accelerator: "CmdOrCtrl+Shift+P", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ExecuteCommand(app.CommandShowAll) }},
+				}},
+				{Role: mygo.RoleWindowMenu},
+			})
+			mygo.App.SetMenu(menu)
+			if window != nil {
+				window.SetMenu(menu)
+			}
+		}
+		mygo.App.OnLocaleChanged(func(string) {
+			shell.RefreshSystem()
+			installMenus()
+		})
+		mygo.Theme.OnUpdated(shell.RefreshSystem)
+		installMenus()
+		window = mygo.NewWindow(mygo.WindowOptions{
+			Title: "bygit", Width: 1200, Height: 800,
+			Content: ui.View(shell.View),
+		})
+		shell.AttachWindow(window)
+		installMenus()
+		if len(os.Args) > 1 {
+			shell.OpenProject(os.Args[1])
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

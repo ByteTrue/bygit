@@ -4,12 +4,16 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] 首次打开 Project 时显示 Explorer，而不是 Source Control
-- [ ] 一个窗口只管理一个根 Project；普通目录无需 Git 即可打开
-- [ ] 文本点击后可直接编辑，手动保存后磁盘内容正确更新
-- [ ] 目录扫描和文件读取不阻塞 UI 事件循环
-- [ ] 正式界面不沿用原型探针布局、内部状态文本或视觉样式
-- [ ] 行为测试通过应用控制器使用真实临时目录和文件
-- [ ] macOS 构建可运行，Windows 至少完成构建验证
+- [x] 首次打开 Project 时显示 Explorer，而不是 Source Control
+- [x] 一个窗口只管理一个根 Project；普通目录无需 Git 即可打开
+- [x] 文本点击后可直接编辑，手动保存后磁盘内容正确更新
+- [x] 目录扫描和文件读取不阻塞 UI 事件循环
+- [x] 正式界面不沿用原型探针布局、内部状态文本或视觉样式
+- [x] 行为测试通过应用控制器使用真实临时目录和文件
+- [x] macOS 构建可运行，Windows 至少完成构建验证
+
+## Comments
+
+- 合并验证：`go test -race -count=1 ./...`、`go vet ./...`、macOS 构建及 Windows amd64 交叉构建均通过。未进行交互式 UI 验证或 Windows 运行时验证。

@@ -1,7 +1,33 @@
 // Package app exposes bygit's application behavior independently of its UI.
 package app
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
+
+type Sidebar string
+
+const SidebarExplorer Sidebar = "Explorer"
+
+type Project struct {
+	Root string
+	Name string
+}
+
+type Entry struct {
+	Path      string
+	Name      string
+	Directory bool
+	Children  []Entry
+}
+
+type Document struct {
+	Path  string
+	Name  string
+	Text  string
+	Dirty bool
+}
 
 // Language is a user interface language supported by bygit.
 type Language string
@@ -26,43 +52,79 @@ type Options struct {
 
 // Controller is the public seam used by both the Native UI and behavior tests.
 type Controller struct {
-	system      System
-	configDir   string
-	locale      string
-	dark        bool
-	preferences Preferences
+	mu        sync.RWMutex
+	state     State
+	savedText string
+	system    System
+	configDir string
+	locale    string
+	dark      bool
 }
 
-// NewController creates an application controller.
-func NewController(options Options) (*Controller, error) {
+// NewController creates a controller with default application preferences.
+// The desktop entry point uses NewControllerWithOptions to load saved preferences.
+func NewController() *Controller {
+	return &Controller{state: State{
+		Sidebar:     SidebarExplorer,
+		Preferences: defaultPreferences(),
+	}}
+}
+
+// NewControllerWithOptions loads application-global preferences and desktop settings.
+func NewControllerWithOptions(options Options) (*Controller, error) {
 	preferences, err := loadPreferences(options.ConfigDir)
 	if err != nil {
 		return nil, err
 	}
-	c := &Controller{system: options.System, configDir: options.ConfigDir, preferences: preferences}
+	c := &Controller{
+		state:     State{Sidebar: SidebarExplorer, Preferences: preferences},
+		system:    options.System,
+		configDir: options.ConfigDir,
+	}
 	c.RefreshSystem()
 	return c, nil
 }
+
+// Snapshot returns the current Project, editor, localization, and preference state.
+func (c *Controller) Snapshot() State {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	state := c.state
+	state.Language = languageForLocale(c.locale)
+	state.Messages = messagesFor(state.Language)
+	state.Appearance = Appearance{Source: ThemeSystem, Dark: c.dark}
+	return state
+}
+
+// State is retained as a convenience alias for Snapshot.
+func (c *Controller) State() State { return c.Snapshot() }
 
 // UpdatePreferences validates and atomically saves application-global typography.
 func (c *Controller) UpdatePreferences(preferences Preferences) error {
 	if err := preferences.validate(); err != nil {
 		return err
 	}
-	if err := savePreferences(c.configDir, preferences); err != nil {
+	c.mu.RLock()
+	configDir := c.configDir
+	c.mu.RUnlock()
+	if err := savePreferences(configDir, preferences); err != nil {
 		return err
 	}
-	c.preferences = preferences
+	c.mu.Lock()
+	c.state.Preferences = preferences
+	c.mu.Unlock()
 	return nil
 }
 
 // RefreshSystem rereads the system language and appearance after a desktop change.
 func (c *Controller) RefreshSystem() {
-	if c.system == nil {
-		c.locale, c.dark = "", false
-		return
+	locale, dark := "", false
+	if c.system != nil {
+		locale, dark = c.system.Locale(), c.system.DarkTheme()
 	}
-	c.locale, c.dark = c.system.Locale(), c.system.DarkTheme()
+	c.mu.Lock()
+	c.locale, c.dark = locale, dark
+	c.mu.Unlock()
 }
 
 // Messages contains the user-visible strings in the current language.
@@ -78,6 +140,13 @@ type Messages struct {
 	Cancel             string
 	Close              string
 	InvalidPreferences string
+	File               string
+	OpenProject        string
+	Welcome            string
+	Explorer           string
+	NoFileSelected     string
+	SelectFile         string
+	FileOpenHint       string
 }
 
 func messagesFor(language Language) Messages {
@@ -86,12 +155,16 @@ func messagesFor(language Language) Messages {
 			Preferences: "偏好设置", Commands: "命令", SearchCommands: "搜索命令", NoCommands: "没有匹配的命令",
 			EditorTypography: "编辑器排版", EditorFontSize: "编辑器字体大小", EditorLineHeight: "编辑器行高",
 			Save: "存储", Cancel: "取消", Close: "关闭", InvalidPreferences: "字体大小须为 10–32 点，行高须为 1.2–2.0。",
+			File: "文件", OpenProject: "打开项目…", Welcome: "打开文件夹以浏览和编辑文件。", Explorer: "资源管理器",
+			NoFileSelected: "未选择文件", SelectFile: "在资源管理器中选择文本文件", FileOpenHint: "文件将在这里打开以供编辑。",
 		}
 	}
 	return Messages{
 		Preferences: "Preferences", Commands: "Commands", SearchCommands: "Search commands", NoCommands: "No matching commands",
 		EditorTypography: "Editor typography", EditorFontSize: "Editor font size", EditorLineHeight: "Editor line height",
 		Save: "Save", Cancel: "Cancel", Close: "Close", InvalidPreferences: "Font size must be 10–32 points; line height must be 1.2–2.0.",
+		File: "File", OpenProject: "Open Project…", Welcome: "Open a folder to browse and edit its files.", Explorer: "Explorer",
+		NoFileSelected: "No file selected", SelectFile: "Select a text file in Explorer", FileOpenHint: "The file will open here for editing.",
 	}
 }
 
@@ -108,19 +181,14 @@ type Appearance struct {
 
 // State is the observable application state.
 type State struct {
+	Project     Project
+	Sidebar     Sidebar
+	Entries     []Entry
+	Document    Document
 	Language    Language
 	Messages    Messages
 	Appearance  Appearance
 	Preferences Preferences
-}
-
-// State returns a snapshot of the current application state.
-func (c *Controller) State() State {
-	appearance := Appearance{Source: ThemeSystem, Dark: c.dark}
-	state := State{Appearance: appearance, Preferences: c.preferences}
-	state.Language = languageForLocale(c.locale)
-	state.Messages = messagesFor(state.Language)
-	return state
 }
 
 func languageForLocale(locale string) Language {
