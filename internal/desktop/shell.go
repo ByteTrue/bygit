@@ -8,18 +8,23 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 type shell struct {
-	controller  *app.Controller
-	window      *mygo.Window
-	run         func(func())
-	update      func(func())
-	pickProject func() ([]string, error)
-	editor      *editor.State
-	editorPath  string
-	expanded    map[string]bool
-	err         string
+	controller           *app.Controller
+	window               *mygo.Window
+	run                  func(func())
+	update               func(func())
+	pickProject          func() ([]string, error)
+	editor               *editor.State
+	editorPath           string
+	expanded             map[string]bool
+	err                  string
+	previewPath          string
+	previewAnchor        string
+	previewAnchorVersion uint64
+	markdown             markdown.Options
 }
 
 func newShell(controller *app.Controller) *shell {
@@ -95,8 +100,7 @@ func (s *shell) view(c *ui.Context) {
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.documentHeader(c, state.Document)
 				if s.editor != nil {
-					editor.View(c, s.editor).Grow(1).FillWidth().AutoFocus()
-					_ = s.controller.EditDocument(s.editor.Buffer.String())
+					s.documentContent(c)
 				} else {
 					ui.Column(c).Grow(1).Center().Children(func() {
 						ui.Text(c, "Select a text file in Explorer").FontSize(16)
@@ -151,6 +155,7 @@ func (s *shell) documentHeader(c *ui.Context, document app.Document) {
 		}
 		ui.Text(c, name).Grow(1)
 		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
+		s.markdownModeControls(c)
 		if ui.Button(c, "Save").Disabled(document.Path == "" || !document.Dirty).Clicked() {
 			s.save()
 		}
