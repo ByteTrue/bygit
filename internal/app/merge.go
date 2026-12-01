@@ -69,11 +69,11 @@ func (c *Controller) Merge(ctx context.Context, revision string, options MergeOp
 		return err
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{
+	c.publishNotificationLocked(&Notification{
 		Summary: "Merge completed",
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
-	}
+	}, notificationOperation)
 	c.signalLocked()
 	c.mu.Unlock()
 	return nil
@@ -127,11 +127,11 @@ func (c *Controller) ContinueMerge(ctx context.Context) error {
 		return err
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{
+	c.publishNotificationLocked(&Notification{
 		Summary: "Merge completed",
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
-	}
+	}, notificationOperation)
 	c.signalLocked()
 	c.mu.Unlock()
 	return nil
@@ -166,11 +166,11 @@ func (c *Controller) AbortMerge(ctx context.Context) error {
 		return err
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{
+	c.publishNotificationLocked(&Notification{
 		Summary: "Merge aborted",
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
-	}
+	}, notificationOperation)
 	c.signalLocked()
 	c.mu.Unlock()
 	return nil

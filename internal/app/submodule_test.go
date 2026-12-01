@@ -87,6 +87,33 @@ func TestRecursiveCloneObtainsSubmodules(t *testing.T) {
 	}
 }
 
+func TestNonRecursiveCloneLeavesSubmoduleUninitialized(t *testing.T) {
+	superproject, _ := newSuperprojectWithSubmodule(t)
+	destination := filepath.Join(t.TempDir(), "clone")
+	controller := app.NewController()
+	defer controller.Close()
+	if err := controller.CloneProject(context.Background(), superproject, destination); err != nil {
+		t.Fatalf("CloneProject() error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(destination, "sub", "content.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("non-recursive clone checked out submodule content: %v", err)
+	}
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(state app.SourceControlState) bool {
+		return !state.Loading && len(state.Submodules) == 1
+	})
+	submodule := state.Submodules[0]
+	if submodule.State != app.SubmoduleUninitialized {
+		t.Fatalf("non-recursive clone submodule state = %v, want uninitialized", submodule.State)
+	}
+	if !strings.Contains(submodule.Resolution, "git submodule update --init") {
+		t.Errorf("non-recursive clone resolution = %q, want an init hint", submodule.Resolution)
+	}
+	if state.Project.Root != destination {
+		t.Errorf("cloned Project root = %q, want %q", state.Project.Root, destination)
+	}
+}
+
 func TestSourceControlExplainsMissingAndUninitializedSubmodules(t *testing.T) {
 	superproject, _ := newSuperprojectWithSubmodule(t)
 	runProjectGit(t, superproject, "submodule", "deinit", "-f", "--", "sub")
@@ -127,10 +154,20 @@ func TestSourceControlExplainsMissingAndUninitializedSubmodules(t *testing.T) {
 
 func TestSubmoduleProjectRootOpensIndependentProject(t *testing.T) {
 	superproject, _ := newSuperprojectWithSubmodule(t)
+	if err := os.WriteFile(filepath.Join(superproject, "sub", "content.txt"), []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	controller := app.NewController()
 	defer controller.Close()
 	if err := controller.OpenProject(context.Background(), superproject); err != nil {
 		t.Fatalf("OpenProject() error = %v", err)
+	}
+	controller.RefreshSourceControl()
+	parentState := waitForSourceControl(t, controller, func(state app.SourceControlState) bool {
+		return !state.Loading && len(state.Submodules) == 1 && state.Submodules[0].State == app.SubmoduleModified
+	})
+	if len(parentState.Changes) != 1 || parentState.Changes[0].Path != "sub" {
+		t.Fatalf("parent changes = %#v, want only the submodule gitlink", parentState.Changes)
 	}
 
 	path, err := controller.SubmoduleProjectRoot(context.Background(), "sub")
@@ -154,9 +191,22 @@ func TestSubmoduleProjectRootOpensIndependentProject(t *testing.T) {
 	if state.Project.Root != path || state.Project.RepositoryRoot != path {
 		t.Fatalf("submodule Project = %#v, want its own root %q", state.Project, path)
 	}
-	parentState := controller.SourceControlState()
-	if parentState.Project.Root != superproject {
-		t.Fatalf("parent Project root = %q, want %q", parentState.Project.Root, superproject)
+	submoduleController.RefreshSourceControl()
+	state = waitForSourceControl(t, submoduleController, func(state app.SourceControlState) bool {
+		return !state.Loading && len(state.Changes) == 1
+	})
+	if state.Changes[0].Path != "content.txt" {
+		t.Fatalf("submodule changes = %#v, want its own dirty file", state.Changes)
+	}
+	parentAfter := controller.SourceControlState()
+	if parentAfter.Project.Root != superproject {
+		t.Fatalf("parent Project root = %q, want %q", parentAfter.Project.Root, superproject)
+	}
+	if len(parentAfter.Changes) != 1 || parentAfter.Changes[0].Path != "sub" {
+		t.Fatalf("parent changes after opening the submodule = %#v, want only the gitlink", parentAfter.Changes)
+	}
+	if parentAfter.Submodules[0].State != app.SubmoduleModified {
+		t.Fatalf("parent submodule state after opening = %v, want modified", parentAfter.Submodules[0].State)
 	}
 }
 

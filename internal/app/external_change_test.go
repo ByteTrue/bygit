@@ -348,6 +348,67 @@ func TestWatcherRuntimeErrorKeepsManualRefreshAvailable(t *testing.T) {
 	})
 }
 
+func TestBackgroundSourceControlRefreshKeepsOperationNotification(t *testing.T) {
+	setup := func(t *testing.T) (*app.Controller, string) {
+		t.Helper()
+		root := t.TempDir()
+		git(t, root, "init")
+		git(t, root, "config", "user.name", "bygit tests")
+		git(t, root, "config", "user.email", "tests@example.invalid")
+		writeFile(t, root, "note.txt", "base\n")
+		git(t, root, "add", "note.txt")
+		git(t, root, "commit", "-m", "base")
+		controller := app.NewControllerWithStateDir(t.TempDir())
+		t.Cleanup(func() { _ = controller.Close() })
+		if err := controller.OpenProject(context.Background(), root); err != nil {
+			t.Fatal(err)
+		}
+		return controller, root
+	}
+	refresh := func(t *testing.T, controller *app.Controller) app.SourceControlState {
+		t.Helper()
+		controller.RefreshSourceControl()
+		return waitForSourceControl(t, controller, func(state app.SourceControlState) bool {
+			return !state.Loading
+		})
+	}
+
+	t.Run("success", func(t *testing.T) {
+		controller, root := setup(t)
+		writeFile(t, root, "note.txt", "amended\n")
+		git(t, root, "add", "note.txt")
+		if err := controller.Commit(context.Background(), app.CommitOptions{Message: "amended subject", Amend: true}); err != nil {
+			t.Fatalf("Commit --amend: %v", err)
+		}
+		if notification := controller.SourceControlState().Notification; notification == nil || !notification.Success {
+			t.Fatalf("amend notification before refresh = %+v", notification)
+		}
+
+		state := refresh(t, controller)
+		if state.Notification == nil || state.Notification.Summary != "Commit amended" || !state.Notification.Success {
+			t.Fatalf("Source Control refresh erased the amend result: %+v", state.Notification)
+		}
+	})
+
+	t.Run("failure", func(t *testing.T) {
+		controller, root := setup(t)
+		writeFile(t, root, "note.txt", "rejected\n")
+		git(t, root, "add", "note.txt")
+		hook := "#!/bin/sh\nprintf 'hook rejected sentinel\\n'\nexit 23\n"
+		if err := os.WriteFile(filepath.Join(root, ".git", "hooks", "pre-commit"), []byte(hook), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := controller.Commit(context.Background(), app.CommitOptions{Message: "must fail"}); err == nil {
+			t.Fatal("Commit succeeded despite a failing pre-commit hook")
+		}
+
+		state := refresh(t, controller)
+		if state.Notification == nil || state.Notification.Success || !strings.Contains(state.Notification.Detail, "hook rejected sentinel") {
+			t.Fatalf("Source Control refresh erased the commit diagnostic: %+v", state.Notification)
+		}
+	})
+}
+
 func waitForExternalChange(t *testing.T, controller *app.Controller, predicate func(app.State) bool) app.State {
 	t.Helper()
 	deadline := time.NewTimer(10 * time.Second)

@@ -21,9 +21,20 @@ type shell struct {
 	pickProject           func() ([]string, error)
 	confirmDelete         func(string) (bool, error)
 	confirmBranchDelete   func(app.BranchDeleteConfirmation) (bool, error)
+	confirmRebase         func(app.RebaseConfirmation) (bool, error)
 	confirmStashDelete    func(app.StashDeletionConfirmation) (bool, error)
+	confirmForcePush      func(string, string) (bool, error)
+	confirmRemoteChange   func(app.RemoteChange) (bool, error)
 	branchName            string
+	remotesExpanded       bool
+	remoteName            string
+	remoteURL             string
+	remoteBranch          string
+	remoteForceWithLease  bool
+	remoteSetUpstream     bool
 	historyPath           string
+	rebaseTarget          string
+	cherryPickRevision    string
 	historyEditor         *editor.State
 	historyKey            string
 	editor                *editor.State
@@ -93,11 +104,40 @@ func newShell(controller *app.Controller) *shell {
 		diffStates:      make(map[string]*editor.DiffState),
 		diffTexts:       make(map[string]string),
 	}
+	s.confirmForcePush = func(remote, branch string) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Force push with lease?",
+			Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
+			Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
+			Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmRemoteChange = func(change app.RemoteChange) (bool, error) {
+		title := "Change remote configuration?"
+		if change.Kind == app.RemoteChangeRemove {
+			title = "Remove remote?"
+		}
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: title,
+			Message: remoteChangeMessage(change), Detail: change.Impact,
+			Buttons: []string{"Cancel", "Apply"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
 	s.confirmBranchDelete = func(confirmation app.BranchDeleteConfirmation) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete branch?",
 			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmRebase = func(confirmation app.RebaseConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Rebase branch?",
+			Message: "Rebase onto " + confirmation.Target + "?", Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Rebase"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
