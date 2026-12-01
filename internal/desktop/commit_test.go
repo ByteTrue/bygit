@@ -22,7 +22,15 @@ func TestSourceControlCommitLifecycleAndDiagnosticsUseSharedController(t *testin
 	}
 	desktopGit(t, root, "add", "note.txt")
 	desktopGit(t, root, "commit", "-m", "base")
-	controller := app.NewControllerWithStateDir(t.TempDir())
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(),
+		WatcherFactory: func(string) (app.ProjectWatcher, error) {
+			return nil, fmt.Errorf("watcher unavailable for test")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer controller.Close()
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
@@ -100,6 +108,9 @@ func TestSourceControlCommitLifecycleAndDiagnosticsUseSharedController(t *testin
 	}
 	if !tt.HasText("Could not create commit") {
 		t.Fatalf("failed hook did not render notification: %v", tt.Texts())
+	}
+	if !tt.HasText("Automatic External Change refresh is unavailable; use Refresh") {
+		t.Fatalf("commit diagnostic hid External Change warning: %v", tt.Texts())
 	}
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), "hook stdout sentinel") {
 		t.Fatal("diagnostics were not initially collapsed")
