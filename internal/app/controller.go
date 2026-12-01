@@ -86,6 +86,9 @@ type Controller struct {
 	state         State
 	savedText     string
 	git           systemGit
+	searchQuery   string
+	searchAfter   int
+	searchCancel  context.CancelFunc
 	markdownRoot  string
 	markdown      markdownView
 	browser       Browser
@@ -175,6 +178,11 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.savedText = ""
 	c.markdownRoot = canonicalRoot
 	c.markdown = markdownView{}
+	c.resetSearchCursor()
+	if c.searchCancel != nil {
+		c.searchCancel()
+		c.searchCancel = nil
+	}
 	return nil
 }
 
