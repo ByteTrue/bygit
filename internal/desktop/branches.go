@@ -9,13 +9,17 @@ import (
 )
 
 func (s *shell) createBranch() {
-	name := s.branchName
+	name, startPoint, createOnly := s.branchName, s.branchStartPoint, s.branchCreateOnly
 	s.run(func() {
-		if err := s.controller.CreateBranch(context.Background(), name); err != nil {
+		options := app.BranchCreateOptions{StartPoint: startPoint, CreateOnly: createOnly}
+		if err := s.controller.CreateBranch(context.Background(), name, options); err != nil {
 			s.setError(err)
 			return
 		}
-		s.update(func() { s.branchName = "" })
+		s.update(func() {
+			s.branchName = ""
+			s.branchStartPoint = ""
+		})
 	})
 }
 
@@ -43,7 +47,7 @@ func (s *shell) renameCurrentBranch() {
 
 func (s *shell) deleteBranch(name string) {
 	s.run(func() {
-		confirmation, err := s.controller.RequestDeleteBranch(name)
+		confirmation, err := s.controller.RequestDeleteBranch(context.Background(), name)
 		if err != nil {
 			s.setError(err)
 			return
@@ -58,7 +62,7 @@ func (s *shell) deleteBranch(name string) {
 			s.controller.CancelDeleteBranch()
 			return
 		}
-		if err := s.controller.ConfirmDeleteBranch(context.Background(), confirmation); err != nil {
+		if err := s.controller.ConfirmDeleteBranch(context.Background(), confirmation, confirmation.Unmerged && confirmed); err != nil {
 			s.setError(err)
 			return
 		}

@@ -49,6 +49,16 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 			}
 		})
 	}
+	ui.Text(c, "Remote branches").Bold()
+	for _, branch := range state.RemoteBranches {
+		branch := branch
+		ui.Row(c).Gap(4).Children(func() {
+			ui.Text(c, branch.Remote+"/"+branch.Name).FontSize(10)
+			if ui.Button(c.Key("delete-remote-branch-"+branch.Remote+"/"+branch.Name), "Delete "+branch.Remote+"/"+branch.Name).Clicked() {
+				s.deleteRemoteBranch(branch.Remote, branch.Name)
+			}
+		})
+	}
 	ui.TextInput(c.Key("remote-branch"), &s.remoteBranch).Label("Remote branch").Placeholder("Current branch").FillWidth()
 	ui.Checkbox(c, &s.remoteSetUpstream, "Set upstream")
 	ui.Checkbox(c, &s.remoteForceWithLease, "Force with lease")
@@ -144,6 +154,31 @@ func (s *shell) renameRemote(name string) {
 
 func (s *shell) removeRemote(name string) {
 	s.applyRemoteChange(app.RemoteChangeRemove, name, "", "")
+}
+
+func (s *shell) deleteRemoteBranch(remote, branch string) {
+	s.run(func() {
+		confirmation, err := s.controller.RequestDeleteRemoteBranch(context.Background(), remote, branch)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		confirmed, err := s.confirmRemoteBranchDelete(confirmation)
+		if err != nil {
+			s.controller.CancelDeleteRemoteBranch()
+			s.setError(err)
+			return
+		}
+		if !confirmed {
+			s.controller.CancelDeleteRemoteBranch()
+			return
+		}
+		if err := s.controller.ConfirmDeleteRemoteBranch(context.Background(), confirmation); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
 }
 
 func (s *shell) fetchRemote(name string) {

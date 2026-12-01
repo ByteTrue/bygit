@@ -15,6 +15,39 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+func TestBranchDeletionDialogsUseCancelAsDefault(t *testing.T) {
+	check := func(name string, defaultButton, cancelButton int, buttons []string, destructive []int, action string) {
+		t.Helper()
+		if defaultButton != 0 || cancelButton != 0 {
+			t.Fatalf("%s defaults = button %d, cancel %d; want Cancel", name, defaultButton, cancelButton)
+		}
+		if len(buttons) != 2 || buttons[0] != "Cancel" || buttons[1] != action {
+			t.Fatalf("%s buttons = %v; want Cancel/%s", name, buttons, action)
+		}
+		if len(destructive) != 1 || destructive[0] != 1 {
+			t.Fatalf("%s destructive buttons = %v; want [1]", name, destructive)
+		}
+	}
+
+	merged := branchDeleteDialog(nil, app.BranchDeleteConfirmation{Name: "merged", Impact: "merged impact"})
+	check("merged branch", merged.DefaultButton, merged.CancelButton, merged.Buttons, merged.DestructiveButtons, "Delete")
+	if merged.Title != "Delete branch?" || !strings.Contains(merged.Detail, "merged impact") {
+		t.Fatalf("merged dialog = %+v", merged)
+	}
+
+	unmerged := branchDeleteDialog(nil, app.BranchDeleteConfirmation{Name: "unmerged", Unmerged: true, Impact: "unmerged impact"})
+	check("unmerged branch", unmerged.DefaultButton, unmerged.CancelButton, unmerged.Buttons, unmerged.DestructiveButtons, "Force Delete")
+	if !strings.Contains(unmerged.Title, "Force delete") || !strings.Contains(unmerged.Message, "Force delete") || !strings.Contains(unmerged.Detail, "unmerged impact") {
+		t.Fatalf("unmerged dialog = %+v", unmerged)
+	}
+
+	remote := remoteBranchDeleteDialog(nil, app.RemoteBranchDeleteConfirmation{Remote: "origin", Name: "feature", Impact: "remote impact"})
+	check("remote branch", remote.DefaultButton, remote.CancelButton, remote.Buttons, remote.DestructiveButtons, "Delete")
+	if !strings.Contains(remote.Message, "origin/feature") || !strings.Contains(remote.Detail, "remote impact") {
+		t.Fatalf("remote dialog = %+v", remote)
+	}
+}
+
 func TestExplorerEditorAndSaveShareControllerCommands(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "note.txt")

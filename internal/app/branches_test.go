@@ -12,7 +12,7 @@ import (
 	"bygit/internal/app"
 )
 
-func TestCreateBranchAddsRealRefWithoutSwitchingCurrentBranch(t *testing.T) {
+func TestCreateBranchAddsRealRefAndSwitchesCurrentBranch(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init")
 	git(t, root, "config", "user.name", "bygit tests")
@@ -20,37 +20,37 @@ func TestCreateBranchAddsRealRefWithoutSwitchingCurrentBranch(t *testing.T) {
 	writeFile(t, root, "note.txt", "base\n")
 	git(t, root, "add", "note.txt")
 	git(t, root, "commit", "-m", "base")
-	current := strings.TrimSpace(git(t, root, "branch", "--show-current"))
+	main := strings.TrimSpace(git(t, root, "branch", "--show-current"))
 	controller, err := app.OpenProject(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer controller.Close()
 
-	if err := controller.CreateBranch(context.Background(), "feature"); err != nil {
+	if err := controller.CreateBranch(context.Background(), "feature", app.BranchCreateOptions{}); err != nil {
 		t.Fatalf("CreateBranch: %v", err)
 	}
-	if got := strings.TrimSpace(git(t, root, "branch", "--show-current")); got != current {
-		t.Fatalf("CreateBranch switched current branch to %q", got)
+	if got := strings.TrimSpace(git(t, root, "branch", "--show-current")); got != "feature" {
+		t.Fatalf("CreateBranch current branch = %q, want feature", got)
 	}
 	if got := strings.TrimSpace(git(t, root, "rev-parse", "feature")); got != strings.TrimSpace(git(t, root, "rev-parse", "HEAD")) {
 		t.Fatalf("feature ref = %q, want HEAD", got)
 	}
 	state := controller.SourceControlState()
-	if state.CurrentBranch != current {
-		t.Fatalf("CurrentBranch = %q, want %q", state.CurrentBranch, current)
+	if state.CurrentBranch != "feature" {
+		t.Fatalf("CurrentBranch = %q, want feature", state.CurrentBranch)
 	}
-	var feature, currentBranch *app.Branch
+	var feature, mainBranch *app.Branch
 	for i := range state.Branches {
 		branch := &state.Branches[i]
 		if branch.Name == "feature" {
 			feature = branch
 		}
-		if branch.Name == current {
-			currentBranch = branch
+		if branch.Name == main {
+			mainBranch = branch
 		}
 	}
-	if feature == nil || feature.Current || currentBranch == nil || !currentBranch.Current {
+	if feature == nil || !feature.Current || mainBranch == nil || mainBranch.Current {
 		t.Fatalf("branch state = %+v", state.Branches)
 	}
 }
@@ -200,7 +200,7 @@ func TestRenameCurrentBranchPreservesUpstreamAndRefreshesState(t *testing.T) {
 	}
 }
 
-func TestDeleteBranchConfirmationIsCancelableAndNeverForcesDeletion(t *testing.T) {
+func TestDeleteBranchConfirmationIsCancelableAndRequiresForceForUnmerged(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init")
 	git(t, root, "config", "user.name", "bygit tests")
@@ -220,49 +220,58 @@ func TestDeleteBranchConfirmationIsCancelableAndNeverForcesDeletion(t *testing.T
 	}
 	defer controller.Close()
 
-	confirmation, err := controller.RequestDeleteBranch("merged")
+	confirmation, err := controller.RequestDeleteBranch(context.Background(), "merged")
 	if err != nil {
 		t.Fatalf("RequestDeleteBranch: %v", err)
 	}
-	if confirmation.Name != "merged" || !strings.Contains(confirmation.Impact, "fully merged") {
+	if confirmation.Name != "merged" || confirmation.Unmerged || !strings.Contains(confirmation.Impact, "fully merged") {
 		t.Fatalf("delete confirmation = %+v", confirmation)
 	}
 	git(t, root, "rev-parse", "--verify", "refs/heads/merged")
 	controller.CancelDeleteBranch()
-	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation); err == nil {
+	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation, false); err == nil {
 		t.Fatal("cancelled confirmation still authorized deletion")
 	}
 	git(t, root, "rev-parse", "--verify", "refs/heads/merged")
 
-	confirmation, err = controller.RequestDeleteBranch("merged")
+	confirmation, err = controller.RequestDeleteBranch(context.Background(), "merged")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation); err != nil {
+	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation, false); err != nil {
 		t.Fatalf("ConfirmDeleteBranch merged: %v", err)
 	}
 	if output, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "refs/heads/merged").CombinedOutput(); err == nil {
 		t.Fatalf("merged ref still exists: %s", output)
 	}
 
-	confirmation, err = controller.RequestDeleteBranch("unmerged")
+	confirmation, err = controller.RequestDeleteBranch(context.Background(), "unmerged")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation); err == nil {
-		t.Fatal("safe deletion removed an unmerged branch")
+	if !confirmation.Unmerged || !strings.Contains(confirmation.Impact, "not fully merged") {
+		t.Fatalf("unmerged confirmation = %+v", confirmation)
+	}
+	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation, false); err == nil || !strings.Contains(strings.ToLower(err.Error()), "force") {
+		t.Fatalf("safe deletion removed an unmerged branch: %v", err)
 	}
 	git(t, root, "rev-parse", "--verify", "refs/heads/unmerged")
-	notification := controller.SourceControlState().Notification
-	if notification == nil || notification.Success || !strings.Contains(notification.Detail, "not fully merged") {
-		t.Fatalf("unmerged deletion diagnostic = %+v", notification)
-	}
-
-	confirmation, err = controller.RequestDeleteBranch(main)
+	confirmation, err = controller.RequestDeleteBranch(context.Background(), "unmerged")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation); err == nil {
+	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation, true); err != nil {
+		t.Fatalf("forced deletion of unmerged branch: %v", err)
+	}
+	if output, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "refs/heads/unmerged").CombinedOutput(); err == nil {
+		t.Fatalf("unmerged ref still exists: %s", output)
+	}
+
+	confirmation, err = controller.RequestDeleteBranch(context.Background(), main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation, true); err == nil {
 		t.Fatal("deleted the current branch")
 	}
 	git(t, root, "rev-parse", "--verify", "refs/heads/"+main)
@@ -450,6 +459,16 @@ func TestSwitchBranchPreservesExternalChangeConflict(t *testing.T) {
 	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "external main\n" {
 		t.Fatalf("rejected switch changed external disk content to %q", got)
 	}
+	if err := controller.CreateBranch(context.Background(), "blocked-create", app.BranchCreateOptions{}); err == nil {
+		t.Fatal("create and switch overwrote an External Change conflict")
+	}
+	if output, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "refs/heads/blocked-create").CombinedOutput(); err == nil {
+		t.Fatalf("rejected create still made a ref: %s", output)
+	}
+	state = controller.SourceControlState()
+	if state.Document.Text != "local draft\n" || !state.Document.Dirty || !state.Document.ExternalChangePending {
+		t.Fatalf("rejected create changed the External Change conflict: %+v", state.Document)
+	}
 }
 
 func TestBranchDeleteConfirmationCannotCrossProjects(t *testing.T) {
@@ -471,14 +490,14 @@ func TestBranchDeleteConfirmationCannotCrossProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer controller.Close()
-	confirmation, err := controller.RequestDeleteBranch("merged")
+	confirmation, err := controller.RequestDeleteBranch(context.Background(), "merged")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := controller.OpenProject(context.Background(), second); err != nil {
 		t.Fatal(err)
 	}
-	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation); err == nil {
+	if err := controller.ConfirmDeleteBranch(context.Background(), confirmation, false); err == nil {
 		t.Fatal("confirmation from the first Project deleted a branch in the second")
 	}
 	git(t, second, "rev-parse", "--verify", "refs/heads/merged")

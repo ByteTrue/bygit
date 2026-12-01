@@ -123,6 +123,7 @@ type State struct {
 	Branches                   []Branch
 	Tags                       []Tag
 	Remotes                    []Remote
+	RemoteBranches             []RemoteBranch
 	CurrentBranch              string
 	Merge                      MergeState
 	History                    []HistoryCommit
@@ -155,58 +156,60 @@ type documentDraft struct {
 }
 
 type Controller struct {
-	opMu                   sync.Mutex
-	mu                     sync.RWMutex
-	state                  State
-	savedText              string
-	savedTexts             map[string]string
-	drafts                 map[documentKey]documentDraft
-	pendingDiscard         *DiscardConfirmation
-	pendingStashDeletion   *StashDeletionConfirmation
-	pendingBranchDelete    *BranchDeleteConfirmation
-	branchDeleteNonce      uint64
-	pendingTagDelete       *LocalTagDeleteConfirmation
-	tagDeleteNonce         uint64
-	pendingRemoteTagDelete *RemoteTagDeleteConfirmation
-	remoteTagDeleteNonce   uint64
-	pendingRebase          *RebaseConfirmation
-	rebaseNonce            uint64
-	pendingRemoteChange    *RemoteChange
-	remoteChangeNonce      uint64
-	pendingWorktreeRemove  *WorktreeRemoveConfirmation
-	worktreeRemoveNonce    uint64
-	diffLayout             DiffLayout
-	diffIgnoreWhitespace   bool
-	diffContextLines       int
-	git                    systemGit
-	stateDir               string
-	configErr              error
-	resolvedRoot           string
-	platform               Platform
-	searchQuery            string
-	searchAfter            int
-	searchCancel           context.CancelFunc
-	remoteCancel           context.CancelFunc
-	markdownRoot           string
-	watcherFactory         ProjectWatcherFactory
-	watcher                ProjectWatcher
-	markdown               markdownView
-	browser                Browser
-	closed                 bool
-	statusVersion          uint64
-	notificationSource     notificationSource
-	diffVersion            uint64
-	mergeEditorVersion     uint64
-	stashVersion           uint64
-	refreshVersion         uint64
-	updates                chan struct{}
-	ctx                    context.Context
-	cancel                 context.CancelFunc
-	wg                     sync.WaitGroup
-	system                 System
-	configDir              string
-	locale                 string
-	dark                   bool
+	opMu                      sync.Mutex
+	mu                        sync.RWMutex
+	state                     State
+	savedText                 string
+	savedTexts                map[string]string
+	drafts                    map[documentKey]documentDraft
+	pendingDiscard            *DiscardConfirmation
+	pendingStashDeletion      *StashDeletionConfirmation
+	pendingBranchDelete       *BranchDeleteConfirmation
+	branchDeleteNonce         uint64
+	pendingRemoteBranchDelete *RemoteBranchDeleteConfirmation
+	remoteBranchDeleteNonce   uint64
+	pendingTagDelete          *LocalTagDeleteConfirmation
+	tagDeleteNonce            uint64
+	pendingRemoteTagDelete    *RemoteTagDeleteConfirmation
+	remoteTagDeleteNonce      uint64
+	pendingRebase             *RebaseConfirmation
+	rebaseNonce               uint64
+	pendingRemoteChange       *RemoteChange
+	remoteChangeNonce         uint64
+	pendingWorktreeRemove     *WorktreeRemoveConfirmation
+	worktreeRemoveNonce       uint64
+	diffLayout                DiffLayout
+	diffIgnoreWhitespace      bool
+	diffContextLines          int
+	git                       systemGit
+	stateDir                  string
+	configErr                 error
+	resolvedRoot              string
+	platform                  Platform
+	searchQuery               string
+	searchAfter               int
+	searchCancel              context.CancelFunc
+	remoteCancel              context.CancelFunc
+	markdownRoot              string
+	watcherFactory            ProjectWatcherFactory
+	watcher                   ProjectWatcher
+	markdown                  markdownView
+	browser                   Browser
+	closed                    bool
+	statusVersion             uint64
+	notificationSource        notificationSource
+	diffVersion               uint64
+	mergeEditorVersion        uint64
+	stashVersion              uint64
+	refreshVersion            uint64
+	updates                   chan struct{}
+	ctx                       context.Context
+	cancel                    context.CancelFunc
+	wg                        sync.WaitGroup
+	system                    System
+	configDir                 string
+	locale                    string
+	dark                      bool
 }
 
 type storedRecovery struct {

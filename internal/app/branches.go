@@ -18,18 +18,69 @@ type Branch struct {
 	UpstreamRemote string
 }
 
-// CreateBranch creates a local branch at HEAD without switching branches.
-func (c *Controller) CreateBranch(ctx context.Context, name string) error {
+// BranchCreateOptions controls whether a new branch also becomes current.
+// The zero value matches the source-control default: create and switch.
+type BranchCreateOptions struct {
+	// StartPoint is a branch, tag, or remote-tracking ref. Empty means HEAD.
+	StartPoint string
+	// CreateOnly creates the ref without changing HEAD or the worktree.
+	CreateOnly bool
+}
+
+// CreateBranch creates a local branch and, by default, switches to it.
+func (c *Controller) CreateBranch(ctx context.Context, name string, options BranchCreateOptions) error {
+	if strings.TrimSpace(name) == "" {
+		return fmt.Errorf("create branch: branch name is required")
+	}
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
 	c.mu.RLock()
 	root := c.state.Project.Root
+	canonicalRoot := c.resolvedRoot
+	unsaved := c.unsavedPathsLocked()
+	external := c.externalChangePathsLocked()
 	c.mu.RUnlock()
-	result, err := runGit(ctx, root, "branch", "--", name)
+	if err := ensureNoBranchOperation(ctx, root); err != nil {
+		return fmt.Errorf("create branch: %w", err)
+	}
+	if !options.CreateOnly {
+		if len(unsaved) > 0 {
+			return fmt.Errorf("create branch: save or discard unsaved changes before switching: %s", strings.Join(unsaved, ", "))
+		}
+		if len(external) > 0 {
+			return fmt.Errorf("create branch: resolve external changes before switching: %s", strings.Join(external, ", "))
+		}
+	}
+
+	startPoint := strings.TrimSpace(options.StartPoint)
+	var args []string
+	if options.CreateOnly {
+		args = []string{"branch", "--", name}
+		if startPoint != "" {
+			args = append(args, startPoint)
+		}
+	} else {
+		args = []string{"switch", "--create", name}
+		if startPoint != "" {
+			args = append(args, "--", startPoint)
+		}
+	}
+	result, err := runGit(ctx, root, args...)
 	if err != nil {
 		return c.publishGitError("Could not create branch "+name, result, err)
 	}
-	return c.refreshBranches(ctx, root)
+	if !options.CreateOnly {
+		if err := c.reloadDocumentsAfterBranchSwitch(root, canonicalRoot); err != nil {
+			return err
+		}
+	}
+	if err := c.refreshBranches(ctx, root); err != nil {
+		return err
+	}
+	if !options.CreateOnly {
+		c.RefreshSourceControl()
+	}
+	return nil
 }
 
 // RenameBranch renames a local branch, including the current branch.
@@ -39,6 +90,9 @@ func (c *Controller) RenameBranch(ctx context.Context, oldName, newName string) 
 	c.mu.RLock()
 	root := c.state.Project.Root
 	c.mu.RUnlock()
+	if err := ensureNoBranchOperation(ctx, root); err != nil {
+		return fmt.Errorf("rename branch: %w", err)
+	}
 	result, err := runGit(ctx, root, "branch", "-m", "--", oldName, newName)
 	if err != nil {
 		return c.publishGitError("Could not rename branch "+oldName, result, err)
@@ -54,9 +108,16 @@ func (c *Controller) SwitchBranch(ctx context.Context, name string) error {
 	root := c.state.Project.Root
 	canonicalRoot := c.resolvedRoot
 	unsaved := c.unsavedPathsLocked()
+	external := c.externalChangePathsLocked()
 	c.mu.RUnlock()
+	if err := ensureNoBranchOperation(ctx, root); err != nil {
+		return fmt.Errorf("switch branch: %w", err)
+	}
 	if len(unsaved) > 0 {
 		return fmt.Errorf("switch branch: save or discard unsaved changes before switching: %s", strings.Join(unsaved, ", "))
+	}
+	if len(external) > 0 {
+		return fmt.Errorf("switch branch: resolve external changes before switching: %s", strings.Join(external, ", "))
 	}
 	result, err := runGit(ctx, root, "switch", "--", name)
 	if err != nil {
@@ -69,6 +130,42 @@ func (c *Controller) SwitchBranch(ctx context.Context, name string) error {
 		return err
 	}
 	c.RefreshSourceControl()
+	return nil
+}
+
+func (c *Controller) externalChangePathsLocked() []string {
+	seen := make(map[string]bool)
+	if c.state.Document.ExternalChangePending {
+		seen[c.state.Document.Path] = true
+	}
+	for _, document := range c.state.Documents {
+		if document.ExternalChangePending {
+			seen[document.Path] = true
+		}
+	}
+	paths := make([]string, 0, len(seen))
+	for path := range seen {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func ensureNoBranchOperation(ctx context.Context, root string) error {
+	merge, err := readMergeState(ctx, root)
+	if err != nil {
+		return err
+	}
+	if merge.InProgress {
+		return fmt.Errorf("merge is in progress; complete or abort the merge before changing branches")
+	}
+	operation, err := readHistoryOperation(ctx, root)
+	if err != nil {
+		return err
+	}
+	if operation != nil {
+		return fmt.Errorf("%s is in progress; complete or abort it before changing branches", operation.Kind)
+	}
 	return nil
 }
 
@@ -178,26 +275,71 @@ func (c *Controller) refreshBranches(ctx context.Context, root string) error {
 
 // BranchDeleteConfirmation describes the safe, cancelable deletion request.
 type BranchDeleteConfirmation struct {
-	Name   string
-	Impact string
-	nonce  uint64
+	Name     string
+	Impact   string
+	Unmerged bool
+	nonce    uint64
 }
 
 // RequestDeleteBranch creates a confirmation without changing any Git ref.
-func (c *Controller) RequestDeleteBranch(name string) (BranchDeleteConfirmation, error) {
+func (c *Controller) RequestDeleteBranch(ctx context.Context, name string) (BranchDeleteConfirmation, error) {
 	if strings.TrimSpace(name) == "" {
 		return BranchDeleteConfirmation{}, fmt.Errorf("delete branch: branch name is required")
+	}
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	c.mu.RLock()
+	root := c.state.Project.Root
+	c.mu.RUnlock()
+	if err := ensureNoBranchOperation(ctx, root); err != nil {
+		return BranchDeleteConfirmation{}, fmt.Errorf("delete branch: %w", err)
+	}
+	branches, _, err := readBranches(ctx, root)
+	if err != nil {
+		return BranchDeleteConfirmation{}, err
+	}
+	exists := false
+	for _, branch := range branches {
+		if branch.Name == name {
+			exists = true
+			break
+		}
+	}
+	if !exists {
+		return BranchDeleteConfirmation{}, fmt.Errorf("delete branch: %s does not exist", name)
+	}
+	merged, err := branchIsMerged(ctx, root, name)
+	if err != nil {
+		return BranchDeleteConfirmation{}, err
+	}
+	var impact string
+	if merged {
+		impact = fmt.Sprintf("Delete local branch %s. It is fully merged into HEAD, so Git's safe delete keeps its commits reachable. Cancel is the safe default.", name)
+	} else {
+		impact = fmt.Sprintf("Branch %s is not fully merged into HEAD. Force Delete removes the local branch ref and may leave its unique commits unreachable. Remote branches and other local branches are not changed. Cancel is the safe default.", name)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.branchDeleteNonce++
 	confirmation := BranchDeleteConfirmation{
-		Name:   name,
-		Impact: fmt.Sprintf("Delete local branch %s only if it is fully merged. Cancel is the safe default; unmerged work will not be deleted.", name),
-		nonce:  c.branchDeleteNonce,
+		Name:     name,
+		Impact:   impact,
+		Unmerged: !merged,
+		nonce:    c.branchDeleteNonce,
 	}
 	c.pendingBranchDelete = &confirmation
 	return confirmation, nil
+}
+
+func branchIsMerged(ctx context.Context, root, name string) (bool, error) {
+	result, err := runGit(ctx, root, "merge-base", "--is-ancestor", "refs/heads/"+name, "HEAD")
+	if err == nil {
+		return true, nil
+	}
+	if result.exitCode == 1 {
+		return false, nil
+	}
+	return false, gitCommandError(result, err)
 }
 
 // CancelDeleteBranch invalidates the pending confirmation.
@@ -207,8 +349,10 @@ func (c *Controller) CancelDeleteBranch() {
 	c.mu.Unlock()
 }
 
-// ConfirmDeleteBranch uses Git's safe -d check, never forced deletion.
-func (c *Controller) ConfirmDeleteBranch(ctx context.Context, confirmation BranchDeleteConfirmation) error {
+// ConfirmDeleteBranch deletes after the caller explicitly chooses either the
+// safe path or, for an unmerged branch, Force Delete. The confirmation is
+// single-use even when the requested force is rejected.
+func (c *Controller) ConfirmDeleteBranch(ctx context.Context, confirmation BranchDeleteConfirmation, force bool) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
 	c.mu.Lock()
@@ -217,12 +361,29 @@ func (c *Controller) ConfirmDeleteBranch(ctx context.Context, confirmation Branc
 		c.mu.Unlock()
 		return fmt.Errorf("delete branch: confirmation is no longer pending")
 	}
-	c.pendingBranchDelete = nil
 	root := c.state.Project.Root
 	c.mu.Unlock()
-	result, err := runGit(ctx, root, "branch", "-d", "--", confirmation.Name)
+	if err := ensureNoBranchOperation(ctx, root); err != nil {
+		return fmt.Errorf("delete branch: %w", err)
+	}
+	c.mu.Lock()
+	pending = c.pendingBranchDelete
+	if pending == nil || pending.nonce != confirmation.nonce || pending.Name != confirmation.Name {
+		c.mu.Unlock()
+		return fmt.Errorf("delete branch: confirmation is no longer pending")
+	}
+	c.pendingBranchDelete = nil
+	c.mu.Unlock()
+	if pending.Unmerged && !force {
+		return fmt.Errorf("delete branch: %s is not fully merged; Force Delete requires explicit confirmation", pending.Name)
+	}
+	deleteFlag := "-d"
+	if force {
+		deleteFlag = "-D"
+	}
+	result, err := runGit(ctx, root, "branch", deleteFlag, "--", pending.Name)
 	if err != nil {
-		return c.publishGitError("Could not delete branch "+confirmation.Name, result, err)
+		return c.publishGitError("Could not delete branch "+pending.Name, result, err)
 	}
 	return c.refreshBranches(ctx, root)
 }

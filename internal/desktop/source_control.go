@@ -58,8 +58,16 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					}
 				})
 			}
-			ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
+			ui.Row(c).Gap(4).Children(func() {
+				ui.Column(c).Grow(1).Children(func() {
+					ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
+				})
+				ui.Column(c).Grow(1).Children(func() {
+					ui.TextInput(c.Key("branch-start-point"), &s.branchStartPoint).Label("Start point").Placeholder("Branch, tag, or remote").FillWidth()
+				})
+			})
 			ui.Row(c).Gap(6).Children(func() {
+				ui.Checkbox(c, &s.branchCreateOnly, "Create only")
 				if ui.Button(c, "New Branch").Clicked() {
 					s.createBranch()
 				}

@@ -75,6 +75,7 @@ func cloneState(state State) State {
 	state.Branches = slices.Clone(state.Branches)
 	state.Tags = slices.Clone(state.Tags)
 	state.Remotes = slices.Clone(state.Remotes)
+	state.RemoteBranches = slices.Clone(state.RemoteBranches)
 	state.History = slices.Clone(state.History)
 	for i := range state.History {
 		state.History[i].Parents = slices.Clone(state.History[i].Parents)
@@ -158,6 +159,7 @@ func cloneEntries(entries []Entry) []Entry {
 func (c *Controller) resetSourceControlLocked() {
 	c.pendingDiscard = nil
 	c.pendingBranchDelete = nil
+	c.pendingRemoteBranchDelete = nil
 	c.pendingRebase = nil
 	c.pendingRemoteChange = nil
 	c.pendingWorktreeRemove = nil
@@ -175,6 +177,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.StashChanges = nil
 	c.state.Branches = nil
 	c.state.Remotes = nil
+	c.state.RemoteBranches = nil
 	c.state.CurrentBranch = ""
 	c.state.Merge = MergeState{}
 	c.state.History = nil
@@ -255,7 +258,8 @@ func (c *Controller) RefreshSourceControl() {
 		var operation *HistoryOperation
 		var operationErr error
 		var remotes []Remote
-		var remoteErr error
+		var remoteBranches []RemoteBranch
+		var remoteErr, remoteBranchErr error
 		if statusErr == nil {
 			mergeState, mergeErr = readMergeState(ctx, root)
 			stashes, stashErr = loadStashes(ctx, root)
@@ -265,6 +269,7 @@ func (c *Controller) RefreshSourceControl() {
 			branches, currentBranch, branchErr = readBranches(ctx, root)
 			operation, operationErr = readHistoryOperation(ctx, root)
 			remotes, remoteErr = readRemotes(ctx, root)
+			remoteBranches, remoteBranchErr = readRemoteBranches(ctx, root)
 			submodules, submoduleErr = loadSubmodules(ctx, submoduleRoot)
 			if submoduleErr == nil {
 				annotateSubmodules(changes, submodules)
@@ -277,7 +282,7 @@ func (c *Controller) RefreshSourceControl() {
 		}
 		c.state.Loading = false
 		c.state.IsRepository = statusErr == nil
-		if statusErr == nil && branchErr == nil && mergeErr == nil && operationErr == nil && remoteErr == nil {
+		if statusErr == nil && branchErr == nil && mergeErr == nil && operationErr == nil && remoteErr == nil && remoteBranchErr == nil {
 			c.state.Changes = changes
 			c.reconcileMergeEditorLocked()
 			c.state.Submodules = submodules
@@ -293,6 +298,7 @@ func (c *Controller) RefreshSourceControl() {
 			}
 			c.state.Branches = branches
 			c.state.Remotes = remotes
+			c.state.RemoteBranches = remoteBranches
 			c.state.CurrentBranch = currentBranch
 			c.state.Merge = mergeState
 			c.state.Operation = operation
@@ -310,6 +316,9 @@ func (c *Controller) RefreshSourceControl() {
 			}
 			if err == nil {
 				err = remoteErr
+			}
+			if err == nil {
+				err = remoteBranchErr
 			}
 			c.publishNotificationLocked(&Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}, notificationStatus)
 		}

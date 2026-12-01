@@ -141,19 +141,19 @@ regions, whitespace ignoring, editable current side, and an accessible diff view
 
 ## F. Branches
 
-The pinned documentation says Create Branch and Create Branch From both switch to the new
-branch. bygit deliberately creates a ref without switching.
+Create Branch and Create Branch From both switch to the new branch, matching the pinned
+documentation. The explicit Create only option preserves HEAD when a user wants a ref only.
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
 | F1 | Switch branch and reload clean documents | branches-worktrees, checkout | SwitchBranch rejects unsaved documents, runs git switch, and reloads clean documents | internal/app/branches_test.go:58 TestSwitchBranchReloadsCleanDocumentsAndClosesMissingTabs | Match |
-| F2 | Create a branch and switch to it | branches-worktrees, Create Branch and Create Branch From both switch; commands.ts:3102 _branch always checks out | CreateBranch runs git branch at HEAD and deliberately does not switch | internal/app/branches_test.go:15 TestCreateBranchAddsRealRefWithoutSwitchingCurrentBranch | Difference: bygit leaves the current branch checked out |
-| F3 | Create a branch from an arbitrary branch, tag, or remote ref | branches-worktrees, Create Branch From prompts for a ref | CreateBranch takes only a name and creates at HEAD | No executable test: source audit of internal/app/branches.go; internal/app/branches_test.go:15 proves HEAD-only creation | Difference: no ref argument |
+| F2 | Create a branch and switch to it | branches-worktrees, Create Branch and Create Branch From both switch; commands.ts:3102 _branch always checks out | CreateBranch defaults to git switch --create; the explicit Create only option keeps HEAD checked out | internal/app/branch_operations_test.go:43 TestCreateBranchSwitchesByDefaultAndCreateOnlyLeavesHead; internal/desktop/branches_test.go:128 TestSourceControlBranchStartPointAndCreateOnlyUseController | Match |
+| F3 | Create a branch from an arbitrary branch, tag, or remote ref | branches-worktrees, Create Branch From prompts for a ref | BranchCreateOptions.StartPoint accepts a branch, tag, or remote-tracking ref; remote starts configure upstream | internal/app/branch_operations_test.go:85 TestCreateBranchUsesBranchTagAndRemoteTrackingStartPoints; internal/desktop/branches_test.go:128 TestSourceControlBranchStartPointAndCreateOnlyUseController | Match |
 | F4 | Rename the current branch and preserve upstream | branches-worktrees, rename branch | RenameBranch runs git branch -m and refreshes upstream state | internal/app/branches_test.go:157 TestRenameCurrentBranchPreservesUpstreamAndRefreshesState | Match |
-| F5 | Delete a merged local branch after confirmation | branches-worktrees, delete branch | RequestDeleteBranch and ConfirmDeleteBranch require a matching confirmation and delete a merged branch | internal/app/branches_test.go:203 TestDeleteBranchConfirmationIsCancelableAndNeverForcesDeletion | Match |
-| F6 | Delete an unmerged branch with an explicit force choice | branches-worktrees, not-fully-merged warning with Force Delete | bygit refuses unmerged deletion and has no force path | internal/app/branches_test.go:203 TestDeleteBranchConfirmationIsCancelableAndNeverForcesDeletion | Difference: safer refusal, no force-delete option |
-| F7 | Refuse to delete the current branch | branches-worktrees, cannot delete active branch | ConfirmDeleteBranch refuses the current branch | internal/app/branches_test.go:203 TestDeleteBranchConfirmationIsCancelableAndNeverForcesDeletion | Match |
-| F8 | Delete a remote branch | branches-worktrees:89, Delete Remote Branch; commands.ts:3313 deleteRemoteBranch | No remote-branch deletion command exists | No executable test: source audit of internal/app/branches.go; internal/app/branches_test.go:203 covers local deletion only | Difference: not implemented |
+| F5 | Delete a merged local branch after confirmation | branches-worktrees, delete branch | RequestDeleteBranch and ConfirmDeleteBranch require a matching confirmation and delete a merged branch | internal/app/branches_test.go:203 TestDeleteBranchConfirmationIsCancelableAndRequiresForceForUnmerged | Match |
+| F6 | Delete an unmerged branch with an explicit force choice | branches-worktrees, not-fully-merged warning with Force Delete | RequestDeleteBranch reports Unmerged and impact; the warning dialog defaults to Cancel and labels Force Delete; ConfirmDeleteBranch refuses without force and uses git branch -D only after explicit force | internal/app/branch_operations_test.go:148 TestDeleteBranchRequiresForceForUnmergedAndKeepsCommitObject; internal/desktop/branches_test.go:203 TestSourceControlUnmergedBranchRequiresForceConfirmation; internal/desktop/shell_test.go:15 TestBranchDeletionDialogsUseCancelAsDefault | Match |
+| F7 | Refuse to delete the current branch | branches-worktrees, cannot delete active branch | ConfirmDeleteBranch refuses the current branch | internal/app/branches_test.go:203 TestDeleteBranchConfirmationIsCancelableAndRequiresForceForUnmerged | Match |
+| F8 | Delete a remote branch | branches-worktrees:89, Delete Remote Branch; commands.ts:3313 deleteRemoteBranch | RemoteBranches lists non-symbolic tracking refs; confirmation explains collaborator impact and defaults to Cancel; ConfirmDeleteRemoteBranch runs explicit git push --delete without fetching | internal/app/branch_operations_test.go:335 TestDeleteRemoteBranchRequiresConfirmationAndPreservesLocalBranch; internal/desktop/branches_test.go:265 TestSourceControlRemoteBranchDeletionNeedsConfirmation; internal/desktop/shell_test.go:15 TestBranchDeletionDialogsUseCancelAsDefault | Match |
 
 ## G. Remotes and network operations
 
@@ -328,13 +328,13 @@ a claimed match. Stage-all, unstage-all, commit-all, commit-empty, and signoff a
 for the same reason: they were outside the implemented command surface and are recorded
 as gaps rather than expanded during an acceptance pass.
 
-Branch creation deliberately does not switch branches. This is a bygit design choice:
-CreateBranch is a pure ref-creating command, and switching is a separate explicit action.
-VS Code combines the two and therefore has a different user-visible outcome. Creating a
-branch from an arbitrary ref is not exposed; bygit creates at HEAD. Unmerged branch
-deletion and dirty worktree removal refuse rather than force. This is a safety decision
-consistent with bygit's confirmation-and-safe-default rule, but it is a real difference
-from VS Code's Force Delete choices. Remote branch deletion is absent.
+Branch creation now defaults to switching and accepts an arbitrary start point, with an
+explicit Create only option for ref-only creation. Unmerged branch deletion follows VS
+Code's warning-and-force flow: Cancel is the default, Force Delete is clearly labeled, and
+the Controller requires the explicit force choice. Dirty worktree removal still refuses
+rather than force, a safety decision consistent with bygit's confirmation-and-safe-default
+rule. Remote branch deletion is explicit, explains the collaborator impact, defaults to
+Cancel, and never fetches implicitly.
 
 The pull path deliberately forces a merge and does not consult pull.rebase. This avoids
 surprising history rewrites, but it means Pull with rebase and Sync with rebase are absent.
@@ -364,7 +364,6 @@ bygit-specific decision.
 | --- | --- |
 | 25: Hunk 级暂存与批量变更操作 | C5, C6, C7, C8, C9 |
 | 26: 提交选项补全 | D8, D9, D10, D11 |
-| 27: 分支操作补全 | F2, F3, F6, F8 |
 | 28: 远程同步补全 | G6, G7, G9, G13, G15 |
 | 29: Tag 推送补全 | G18, J4, J7 |
 | 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |

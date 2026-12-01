@@ -199,12 +199,17 @@ func (c *Controller) refreshRemotes(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
+	remoteBranches, err := readRemoteBranches(ctx, root)
+	if err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Project.Root != root {
 		return fmt.Errorf("refresh remotes: Project changed")
 	}
 	c.state.Remotes = remotes
+	c.state.RemoteBranches = remoteBranches
 	c.signalLocked()
 	return nil
 }
