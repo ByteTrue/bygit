@@ -101,7 +101,7 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.savedTexts = savedTexts
 	c.savedText = ""
 	c.drafts = make(map[documentKey]documentDraft)
-	c.diffLayout = Automatic
+	c.diffLayout = Split
 	c.diffExpandUnchanged = false
 	c.diffIgnoreWhitespace = false
 	c.diffContextLines = 3

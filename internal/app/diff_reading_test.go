@@ -62,62 +62,44 @@ func selectDiffChange(t *testing.T, controller *app.Controller, path string) app
 	})
 }
 
-func TestAutomaticDiffLayoutFollowsViewportWidth(t *testing.T) {
+func TestDiffLayoutDefaultsToSplitAndExplicitInlinePersists(t *testing.T) {
 	controller := openDiffTestProject(t)
 	state := selectDiffChange(t, controller, "note.txt")
-	initial := state.Diff
-	if !initial.LayoutAutomatic {
-		t.Fatal("default diff layout should be automatic so it can follow the available width")
-	}
-	if initial.Layout != app.Split {
-		t.Fatalf("automatic layout before a width is known = %v, want Split", initial.Layout)
-	}
-
-	controller.SetDiffViewportWidth(app.DiffAutoSplitMinWidth - 1)
-	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
-		return s.Diff != nil && s.Diff.Layout == app.Inline
-	})
-	if state.Diff.Snapshot != initial.Snapshot || len(state.Diff.Hunks) != 2 {
-		t.Fatalf("width change reloaded the diff: snapshot %q -> %q, hunks %d", initial.Snapshot, state.Diff.Snapshot, len(state.Diff.Hunks))
-	}
-
-	controller.SetDiffViewportWidth(app.DiffAutoSplitMinWidth)
-	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
-		return s.Diff != nil && s.Diff.Layout == app.Split
-	})
-	if !state.Diff.LayoutAutomatic {
-		t.Fatal("width-driven layout should still be automatic")
+	if state.Diff.Layout != app.Split {
+		t.Fatalf("default diff layout = %v, want Split", state.Diff.Layout)
 	}
 
 	controller.SetDiffLayout(app.Inline)
 	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
-		return s.Diff != nil && s.Diff.Layout == app.Inline && !s.Diff.LayoutAutomatic
+		return s.Diff != nil && s.Diff.Layout == app.Inline
 	})
 	inlineSnapshot := state.Diff.Snapshot
-	controller.SetDiffViewportWidth(app.DiffAutoSplitMinWidth * 2)
-	state = selectDiffChange(t, controller, "other.txt")
-	if state.Diff.Layout != app.Inline || state.Diff.LayoutAutomatic {
-		t.Fatalf("explicit Inline did not survive a file switch: layout %v automatic %v", state.Diff.Layout, state.Diff.LayoutAutomatic)
-	}
-	controller.SetDiffViewportWidth(300)
-	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil })
-	if state.Diff.Layout != app.Inline || state.Diff.LayoutAutomatic {
-		t.Fatalf("explicit Inline did not survive a narrow viewport: layout %v automatic %v", state.Diff.Layout, state.Diff.LayoutAutomatic)
-	}
 	if inlineSnapshot == "" {
 		t.Fatal("diff snapshot is empty")
 	}
 
-	controller.SetDiffLayout(app.Automatic)
+	state = selectDiffChange(t, controller, "other.txt")
+	if state.Diff.Layout != app.Inline {
+		t.Fatalf("explicit Inline did not survive a file switch: layout %v", state.Diff.Layout)
+	}
+
+	controller.RefreshSourceControl()
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading })
+	state = selectDiffChange(t, controller, "note.txt")
+	if state.Diff.Layout != app.Inline {
+		t.Fatalf("explicit Inline did not survive a refresh: layout %v", state.Diff.Layout)
+	}
+	if state.Diff.Snapshot != inlineSnapshot {
+		t.Fatalf("layout preference altered diff content: %q -> %q", inlineSnapshot, state.Diff.Snapshot)
+	}
+
+	controller.SetDiffLayout(app.Split)
 	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
-		return s.Diff != nil && s.Diff.Layout == app.Inline && s.Diff.LayoutAutomatic
+		return s.Diff != nil && s.Diff.Layout == app.Split
 	})
-	controller.SetDiffViewportWidth(app.DiffAutoSplitMinWidth * 2)
-	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
-		return s.Diff != nil && s.Diff.Layout == app.Split && s.Diff.LayoutAutomatic
-	})
-	if len(state.Diff.Hunks) != 1 || state.Diff.Snapshot == "" {
-		t.Fatalf("automatic layout changed diff content: %#v", state.Diff)
+	state = selectDiffChange(t, controller, "other.txt")
+	if state.Diff.Layout != app.Split {
+		t.Fatalf("explicit Split did not survive a file switch: layout %v", state.Diff.Layout)
 	}
 }
 
@@ -244,7 +226,7 @@ func TestDiffChangeSummarySplitsMergedGitHunkIntoChanges(t *testing.T) {
 	}
 }
 
-func TestAutomaticLayoutAndCollapseSurviveLargeDiffReload(t *testing.T) {
+func TestDiffLayoutAndCollapseSurviveLargeDiffReload(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init")
 	git(t, root, "config", "user.name", "bygit tests")
@@ -273,14 +255,14 @@ func TestAutomaticLayoutAndCollapseSurviveLargeDiffReload(t *testing.T) {
 	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
 		return !s.DiffLoading && s.Diff != nil && s.Diff.Path == "large.txt"
 	})
-	if len(state.Diff.Hunks) != 2 || !state.Diff.LayoutAutomatic {
-		t.Fatalf("large diff has %d hunks, automatic %v", len(state.Diff.Hunks), state.Diff.LayoutAutomatic)
+	if len(state.Diff.Hunks) != 2 || state.Diff.Layout != app.Split {
+		t.Fatalf("large diff has %d hunks, layout %v", len(state.Diff.Hunks), state.Diff.Layout)
 	}
 	snapshot := state.Diff.Snapshot
 
-	controller.SetDiffViewportWidth(app.DiffAutoSplitMinWidth - 1)
+	controller.SetDiffLayout(app.Inline)
 	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
-		return s.Diff != nil && s.Diff.Layout == app.Inline && s.Diff.LayoutAutomatic
+		return s.Diff != nil && s.Diff.Layout == app.Inline
 	})
 	controller.SetDiffExpandUnchanged(true)
 	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
@@ -296,7 +278,7 @@ func TestAutomaticLayoutAndCollapseSurviveLargeDiffReload(t *testing.T) {
 	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
 		return !s.DiffLoading && s.Diff != nil && s.Diff.Path == "large.txt"
 	})
-	if len(state.Diff.Hunks) != 2 || state.Diff.Layout != app.Inline || !state.Diff.LayoutAutomatic || !state.Diff.ExpandUnchanged {
+	if len(state.Diff.Hunks) != 2 || state.Diff.Layout != app.Inline || !state.Diff.ExpandUnchanged {
 		t.Fatalf("reload lost diff reading state: %#v", state.Diff)
 	}
 	if state.Diff.Snapshot != snapshot {

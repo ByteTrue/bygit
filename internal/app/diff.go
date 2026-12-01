@@ -18,15 +18,7 @@ type DiffLayout uint8
 const (
 	Split DiffLayout = iota
 	Inline
-	// Automatic follows the available diff width unless the user explicitly
-	// chooses Split or Inline.
-	Automatic
 )
-
-// DiffAutoSplitMinWidth is the diff pane width below which Automatic uses the
-// inline layout. The desktop reports the rendered pane width; app tests set it
-// directly so they do not depend on a particular window chrome.
-const DiffAutoSplitMinWidth = 720
 
 // DiffLineKind identifies a line's role in a unified diff hunk.
 type DiffLineKind uint8
@@ -56,13 +48,10 @@ type DiffHunk struct {
 
 // DiffView is the selected file's review data, independent of any UI toolkit.
 type DiffView struct {
-	Path    string
-	OldPath string
-	Area    ChangeArea
-	Layout  DiffLayout
-	// LayoutAutomatic records that Layout follows the available width instead of
-	// an explicit Split or Inline choice.
-	LayoutAutomatic  bool
+	Path             string
+	OldPath          string
+	Area             ChangeArea
+	Layout           DiffLayout
 	IgnoreWhitespace bool
 	ContextLines     int
 	Binary           bool

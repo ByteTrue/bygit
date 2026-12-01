@@ -479,10 +479,10 @@ func (c *Controller) startDiffLoadLocked(ignoreWhitespace bool, contextLines int
 func (c *Controller) ToggleIgnoreWhitespace() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed || c.state.Selected == nil || c.state.Diff == nil {
+	if c.closed || c.state.Selected == nil || (c.state.Diff == nil && !c.state.DiffLoading) {
 		return
 	}
-	c.diffIgnoreWhitespace = !c.state.Diff.IgnoreWhitespace
+	c.diffIgnoreWhitespace = !c.diffIgnoreWhitespace
 	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.signalLocked()
 }
@@ -499,18 +499,6 @@ func (c *Controller) ExpandDiffContext() {
 	c.signalLocked()
 }
 
-// effectiveDiffLayoutLocked resolves Automatic against the last pane width the
-// desktop reported. c.mu must be held.
-func (c *Controller) effectiveDiffLayoutLocked() DiffLayout {
-	if c.diffLayout != Automatic {
-		return c.diffLayout
-	}
-	if c.diffViewportWidth > 0 && c.diffViewportWidth < DiffAutoSplitMinWidth {
-		return Inline
-	}
-	return Split
-}
-
 // prepareDiffViewLocked applies presentation preferences without changing the
 // Git-derived text, hunks, or Snapshot. c.mu must be held.
 func (c *Controller) prepareDiffViewLocked(diff *DiffView) {
@@ -521,24 +509,18 @@ func (c *Controller) prepareDiffViewLocked(diff *DiffView) {
 	diff.ExpandUnchanged = c.diffExpandUnchanged
 }
 
-// applyDiffLayoutLocked resolves the current preference on one diff and reports
+// applyDiffLayoutLocked applies the current preference to one diff and reports
 // whether its presentation changed.
 func (c *Controller) applyDiffLayoutLocked(diff *DiffView) bool {
-	if diff == nil {
+	if diff == nil || diff.Layout == c.diffLayout {
 		return false
 	}
-	layout := c.effectiveDiffLayoutLocked()
-	automatic := c.diffLayout == Automatic
-	if diff.Layout == layout && diff.LayoutAutomatic == automatic {
-		return false
-	}
-	diff.Layout = layout
-	diff.LayoutAutomatic = automatic
+	diff.Layout = c.diffLayout
 	return true
 }
 
 // applyDiffLayoutToAllLocked refreshes every loaded diff, including read-only
-// commit and multi-diff views, after a preference or width change.
+// commit and multi-diff views, after a preference change.
 func (c *Controller) applyDiffLayoutToAllLocked() bool {
 	changed := c.applyDiffLayoutLocked(c.state.Diff)
 	if c.state.CommitDiff != nil {
@@ -558,33 +540,16 @@ func (c *Controller) applyDiffLayoutToAllLocked() bool {
 	return changed
 }
 
-// SetDiffLayout records an explicit Split or Inline choice, or restores Automatic.
+// SetDiffLayout records an explicit Split or Inline choice. The default is Split.
 func (c *Controller) SetDiffLayout(layout DiffLayout) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed || c.state.Diff == nil || layout > Automatic {
+	if c.closed || c.state.Diff == nil || layout > Inline {
 		return
 	}
 	c.diffLayout = layout
 	c.applyDiffLayoutToAllLocked()
 	c.signalLocked()
-}
-
-// SetDiffViewportWidth records the rendered diff pane width. It only changes the
-// view when the user has left layout on Automatic; width changes never reload Git.
-func (c *Controller) SetDiffViewportWidth(width int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || width <= 0 || c.diffViewportWidth == width {
-		return
-	}
-	c.diffViewportWidth = width
-	if c.diffLayout != Automatic {
-		return
-	}
-	if c.applyDiffLayoutToAllLocked() {
-		c.signalLocked()
-	}
 }
 
 // SetDiffExpandUnchanged presents or collapses unchanged regions. The full file
@@ -605,7 +570,7 @@ func (c *Controller) SetDiffExpandUnchanged(expand bool) {
 func (c *Controller) SetCommitDiffLayout(layout DiffLayout) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed || c.state.CommitDiff == nil {
+	if c.closed || c.state.CommitDiff == nil || layout > Inline {
 		return
 	}
 	c.diffLayout = layout
