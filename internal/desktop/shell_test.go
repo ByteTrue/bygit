@@ -368,6 +368,22 @@ func TestMarkdownPreviewModesUseTheSharedController(t *testing.T) {
 	}
 }
 
+func queueNativeUpdates(shell *shell) <-chan func() {
+	updates := make(chan func(), 8)
+	shell.update = func(fn func()) { updates <- fn }
+	return updates
+}
+
+func dispatchNextNativeUpdate(t *testing.T, updates <-chan func()) {
+	t.Helper()
+	select {
+	case update := <-updates:
+		update()
+	case <-time.After(10 * time.Second):
+		t.Fatal("background command did not dispatch a native view update")
+	}
+}
+
 func TestBackgroundCommandsInvalidateTheNativeView(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {
@@ -375,14 +391,74 @@ func TestBackgroundCommandsInvalidateTheNativeView(t *testing.T) {
 	}
 	controller := app.NewControllerWithStateDir(t.TempDir())
 	shell := newShell(controller)
-	shell.run = func(fn func()) { fn() }
-	updates := 0
-	shell.update = func(fn func()) { updates++; fn() }
+	updates := queueNativeUpdates(shell)
 
 	shell.openProject(root)
+	dispatchNextNativeUpdate(t, updates)
 	shell.openDocument("note.txt")
-	if updates != 2 {
-		t.Fatalf("successful background commands caused %d view updates, want 2", updates)
+	dispatchNextNativeUpdate(t, updates)
+	if got := controller.Snapshot().Document.Path; got != "note.txt" {
+		t.Fatalf("background commands opened document %q, want note.txt", got)
+	}
+}
+
+func TestInitializeProjectFromWelcomeUsesController(t *testing.T) {
+	root := t.TempDir()
+	controller := app.NewController()
+	shell := newShell(controller)
+	updates := queueNativeUpdates(shell)
+	shell.projectPath = root
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if !tt.HasText("Initialize Git") {
+		t.Fatalf("welcome screen has no Initialize Git action: %v", tt.Texts())
+	}
+
+	if err := tt.Click("Initialize Git"); err != nil {
+		t.Fatal(err)
+	}
+	dispatchNextNativeUpdate(t, updates)
+	if got := controller.Snapshot().Project.Root; got != root {
+		t.Fatalf("Initialize Git selected %q, want %q", got, root)
+	}
+	if _, err := controller.SourceControl(context.Background()); err != nil {
+		t.Fatalf("Source Control is unavailable after Initialize Git: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Explorer") {
+		t.Fatalf("initialized Project did not show Explorer: %v", tt.Texts())
+	}
+}
+
+func TestCloneProjectFromWelcomeUsesController(t *testing.T) {
+	source := t.TempDir()
+	runDesktopGit(t, source, "init")
+	destination := filepath.Join(t.TempDir(), "clone")
+	controller := app.NewController()
+	shell := newShell(controller)
+	updates := queueNativeUpdates(shell)
+	shell.cloneSource = source
+	shell.cloneDestination = destination
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if !tt.HasText("Clone and Open") {
+		t.Fatalf("welcome screen has no Clone and Open action: %v", tt.Texts())
+	}
+
+	if err := tt.Click("Clone and Open"); err != nil {
+		t.Fatal(err)
+	}
+	dispatchNextNativeUpdate(t, updates)
+	project := controller.Snapshot().Project
+	if project.Root != destination || project.RepositoryRoot != destination {
+		t.Fatalf("Clone and Open Project = %+v, want %q", project, destination)
+	}
+	if _, err := controller.SourceControl(context.Background()); err != nil {
+		t.Fatalf("Source Control is unavailable after Clone and Open: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Explorer") {
+		t.Fatalf("cloned Project did not show Explorer: %v", tt.Texts())
 	}
 }
 
@@ -411,6 +487,15 @@ func TestFirstOpenProjectUsesDirectoryPickerAndShowsExplorer(t *testing.T) {
 	}
 	if !tt.HasText("Explorer") || !tt.HasText("note.txt") {
 		t.Fatalf("first Project did not show Explorer: %v", tt.Texts())
+	}
+}
+
+func runDesktopGit(t *testing.T, directory string, args ...string) {
+	t.Helper()
+	command := exec.Command("git", args...)
+	command.Dir = directory
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, output)
 	}
 }
 

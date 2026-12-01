@@ -25,6 +25,9 @@ type shell struct {
 	editorArea           app.ChangeArea
 	editorSyncPaused     bool
 	expanded             map[string]bool
+	projectPath          string
+	cloneSource          string
+	cloneDestination     string
 	restoredProject      string
 	closeDialogOpen      bool
 	pathInput            string
@@ -285,6 +288,16 @@ func (s *shell) welcome(c *ui.Context, messages app.Messages) {
 		if ui.PrimaryButton(c, messages.OpenProject).Clicked() {
 			s.chooseProject()
 		}
+		ui.TextInput(c.Key("project-path"), &s.projectPath).Label("Project folder").Placeholder("/path/to/project").Width(420)
+		if ui.Button(c, "Initialize Git").Disabled(s.projectPath == "").Clicked() {
+			s.initializeProject(s.projectPath)
+		}
+		ui.Text(c, "Clone a repository").Bold()
+		ui.TextInput(c.Key("clone-source"), &s.cloneSource).Label("Clone source").Placeholder("Repository URL or local path").Width(420)
+		ui.TextInput(c.Key("clone-destination"), &s.cloneDestination).Label("Clone destination").Placeholder("/path/to/new-project").Width(420)
+		if ui.Button(c, "Clone and Open").Disabled(s.cloneSource == "" || s.cloneDestination == "").Clicked() {
+			s.cloneProject(s.cloneSource, s.cloneDestination)
+		}
 		s.commandButtons(c, messages)
 		if s.err != "" {
 			ui.Text(c, s.err).TextColor(t.Danger)
@@ -461,6 +474,26 @@ func (s *shell) openProject(path string) {
 			s.resetSearchView()
 			s.restoreWindow()
 		})
+	})
+}
+
+func (s *shell) initializeProject(path string) {
+	s.run(func() {
+		if err := s.controller.InitializeProject(context.Background(), path); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) cloneProject(source, destination string) {
+	s.run(func() {
+		if err := s.controller.CloneProject(context.Background(), source, destination); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
 	})
 }
 

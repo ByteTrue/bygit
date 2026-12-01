@@ -2,25 +2,41 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"unicode/utf8"
 )
 
+var (
+	ErrNoProject     = errors.New("no Project is open")
+	ErrNotRepository = errors.New("the current Project is not a Git repository")
+)
+
+// RepositoryState describes the repository backing Source Control.
+type RepositoryState struct {
+	RepositoryRoot string
+}
+
+// InitializeProject initializes an existing directory and opens it as the Project.
+func (c *Controller) InitializeProject(ctx context.Context, path string) error {
+	root, err := existingDirectory(path)
+	if err != nil {
+		return err
+	}
+	if _, err := c.git.run(ctx, root, "init", "init"); err != nil {
+		return err
+	}
+	return c.OpenProject(ctx, root)
+}
+
 func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
-	root, err := filepath.Abs(path)
+	root, err := existingDirectory(path)
 	if err != nil {
-		return fmt.Errorf("resolve project path: %w", err)
-	}
-	info, err := os.Stat(root)
-	if err != nil {
-		return fmt.Errorf("open project: %w", err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("open project: %s is not a directory", root)
+		return err
 	}
 	canonicalRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -28,6 +44,16 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	}
 	entries, err := scanDirectory(ctx, root, "")
 	if err != nil {
+		return err
+	}
+	project := Project{Root: root, Name: filepath.Base(root)}
+	repositoryRoot, err := c.git.repositoryRoot(ctx, root)
+	if err == nil {
+		project.RepositoryRoot = repositoryRoot
+		if sameDirectory(root, repositoryRoot) {
+			project.RepositoryRoot = root
+		}
+	} else if !errors.Is(err, errNotGitRepository) {
 		return err
 	}
 	if c.configErr != nil {
@@ -65,7 +91,7 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.state.Project = Project{Root: root, Name: filepath.Base(root)}
+	c.state.Project = project
 	c.state.Sidebar = session.Sidebar
 	c.state.Entries = entries
 	c.state.Documents = documents
@@ -91,6 +117,65 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	return c.saveSessionLocked()
 }
 
+// CloneProject clones the explicitly requested source and opens the new Project.
+func (c *Controller) CloneProject(ctx context.Context, source, destination string) error {
+	if source == "" {
+		return errors.New("clone source is required")
+	}
+	if destination == "" {
+		return errors.New("clone destination is required")
+	}
+	root, err := filepath.Abs(destination)
+	if err != nil {
+		return fmt.Errorf("resolve clone destination: %w", err)
+	}
+	if _, err := c.git.run(ctx, "", "clone", "clone", "--", source, root); err != nil {
+		return err
+	}
+	return c.OpenProject(ctx, filepath.Clean(root))
+}
+
+// SourceControl verifies that Source Control can operate on the open Project.
+func (c *Controller) SourceControl(ctx context.Context) (RepositoryState, error) {
+	project := c.Snapshot().Project
+	if project.Root == "" {
+		return RepositoryState{}, ErrNoProject
+	}
+	if !project.IsRepository() {
+		return RepositoryState{}, ErrNotRepository
+	}
+	if _, err := c.git.run(ctx, project.RepositoryRoot, "status", "status", "--porcelain=v1", "--untracked-files=all"); err != nil {
+		return RepositoryState{}, err
+	}
+	return RepositoryState{RepositoryRoot: project.RepositoryRoot}, nil
+}
+
+func sameDirectory(a, b string) bool {
+	resolvedA, errA := filepath.EvalSymlinks(a)
+	resolvedB, errB := filepath.EvalSymlinks(b)
+	if errA == nil && errB == nil {
+		return resolvedA == resolvedB
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+func existingDirectory(path string) (string, error) {
+	if path == "" {
+		return "", errors.New("Project path is required")
+	}
+	root, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve Project path: %w", err)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return "", fmt.Errorf("open Project: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("open Project: %s is not a directory", root)
+	}
+	return filepath.Clean(root), nil
+}
 func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
