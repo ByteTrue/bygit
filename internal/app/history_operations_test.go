@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,17 @@ import (
 
 	"bygit/internal/app"
 )
+
+func TestHistoryOperationsRequireAnOpenProject(t *testing.T) {
+	controller := app.NewController()
+	defer controller.Close()
+	if err := controller.CherryPick(context.Background(), "definitely-not-a-commit"); !errors.Is(err, app.ErrNoProject) {
+		t.Fatalf("cherry-pick without Project error = %v, want ErrNoProject", err)
+	}
+	if _, err := controller.RequestRebase("main"); !errors.Is(err, app.ErrNoProject) {
+		t.Fatalf("rebase without Project error = %v, want ErrNoProject", err)
+	}
+}
 
 func TestCherryPickAppliesCommitAndRefreshesOpenDocumentAndSourceControl(t *testing.T) {
 	root := newHistoryRepository(t)

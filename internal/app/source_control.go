@@ -40,6 +40,12 @@ func (c *Controller) SourceControlState() State {
 func cloneState(state State) State {
 	state.Entries = cloneEntries(state.Entries)
 	state.Changes = slices.Clone(state.Changes)
+	state.Stashes = slices.Clone(state.Stashes)
+	state.StashChanges = slices.Clone(state.StashChanges)
+	if state.SelectedStash != nil {
+		selected := *state.SelectedStash
+		state.SelectedStash = &selected
+	}
 	state.Branches = slices.Clone(state.Branches)
 	state.History = slices.Clone(state.History)
 	if state.Operation != nil {
@@ -92,6 +98,10 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.IsRepository = false
 	c.state.Loading = false
 	c.state.Changes = nil
+	c.state.Stashes = nil
+	c.pendingStashDeletion = nil
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	c.state.Branches = nil
 	c.state.CurrentBranch = ""
 	c.state.History = nil
@@ -152,12 +162,17 @@ func (c *Controller) RefreshSourceControl() {
 		defer c.wg.Done()
 		result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 		changes, parseErr := parseGitStatus(result.stdout)
+		var stashes []Stash
 		var branches []Branch
 		var currentBranch string
-		var branchErr error
+		var stashErr, branchErr error
 		var operation *HistoryOperation
 		var operationErr error
 		if commandErr == nil && parseErr == nil {
+			stashes, stashErr = loadStashes(ctx, root)
+			if stashErr != nil {
+				parseErr = stashErr
+			}
 			branches, currentBranch, branchErr = readBranches(ctx, root)
 			operation, operationErr = readHistoryOperation(ctx, root)
 		}
@@ -170,10 +185,22 @@ func (c *Controller) RefreshSourceControl() {
 		c.state.IsRepository = commandErr == nil && parseErr == nil
 		if commandErr == nil && parseErr == nil && branchErr == nil && operationErr == nil {
 			c.state.Changes = changes
+			c.state.Stashes = stashes
+			if c.state.SelectedStash != nil && !slices.Contains(stashes, *c.state.SelectedStash) {
+				c.stashVersion++
+				c.diffVersion++
+				c.state.SelectedStash = nil
+				c.state.StashChanges = nil
+				c.state.Selected = nil
+				c.state.Diff = nil
+				c.state.DiffLoading = false
+			}
 			c.state.Branches = branches
 			c.state.CurrentBranch = currentBranch
 			c.state.Operation = operation
-			c.state.Notification = nil
+			if c.state.Notification != nil && c.state.Notification.Summary == "Source Control could not read Git status" {
+				c.state.Notification = nil
+			}
 		} else {
 			err := parseErr
 			if commandErr != nil {
@@ -208,6 +235,8 @@ func (c *Controller) SelectChange(change Change) {
 		return
 	}
 	selected := change
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	c.state.Selected = &selected
 	c.state.Version = nil
 	c.state.CommitDiff = nil
@@ -349,9 +378,15 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	c.mu.Unlock()
 	result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	changes, parseErr := parseGitStatus(result.stdout)
+	var stashes []Stash
 	var operation *HistoryOperation
 	var operationErr error
 	if commandErr == nil && parseErr == nil {
+		var stashErr error
+		stashes, stashErr = loadStashes(ctx, root)
+		if stashErr != nil {
+			commandErr = stashErr
+		}
 		operation, operationErr = readHistoryOperation(ctx, root)
 	}
 	c.mu.Lock()
@@ -374,8 +409,15 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 		return err
 	}
 	c.state.Changes = changes
+	c.state.Stashes = stashes
 	c.state.Operation = operation
 	c.state.Notification = nil
+	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
+		c.signalLocked()
+		return nil
+	}
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	if preferred != nil {
 		for _, candidate := range changes {
 			matchesArea := candidate.Area == preferred.Area || (preferred.Area == WorkingTree && candidate.Area == Untracked)

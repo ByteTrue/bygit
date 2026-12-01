@@ -41,6 +41,9 @@ func (c *Controller) RequestRebase(target string) (RebaseConfirmation, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.state.Project.Root == "" {
+		return RebaseConfirmation{}, ErrNoProject
+	}
 	c.rebaseNonce++
 	confirmation := RebaseConfirmation{
 		Target: target,
@@ -101,6 +104,9 @@ func (c *Controller) runHistoryOperationLocked(ctx context.Context, summary stri
 	canonicalRoot := c.resolvedRoot
 	unsaved := c.unsavedPathsLocked()
 	c.mu.RUnlock()
+	if root == "" {
+		return ErrNoProject
+	}
 	if len(unsaved) > 0 {
 		return fmt.Errorf("history operation: save or discard unsaved changes before continuing: %s", strings.Join(unsaved, ", "))
 	}

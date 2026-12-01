@@ -57,13 +57,21 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					s.showFileHistory()
 				}
 			})
-			ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label("Rebase onto").Placeholder("Target branch or commit").FillWidth()
-			if ui.Button(c, "Rebase").Disabled(s.rebaseTarget == "").Clicked() {
-				s.rebase()
-			}
-			ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label("Cherry-pick commit").Placeholder("Commit to apply").FillWidth()
-			if ui.Button(c, "Cherry Pick").Disabled(s.cherryPickRevision == "").Clicked() {
-				s.cherryPick()
+			if state.Operation == nil {
+				ui.Row(c).Gap(6).Children(func() {
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label("Rebase onto").Placeholder("Target branch or commit").FillWidth()
+						if ui.Button(c, "Rebase").Disabled(s.rebaseTarget == "").Clicked() {
+							s.rebase()
+						}
+					})
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label("Cherry-pick commit").Placeholder("Commit to apply").FillWidth()
+						if ui.Button(c, "Cherry Pick").Disabled(s.cherryPickRevision == "").Clicked() {
+							s.cherryPick()
+						}
+					})
+				})
 			}
 			if operation := state.Operation; operation != nil {
 				name := "Cherry-pick"
@@ -108,9 +116,6 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				})
 			}
 		}
-		if state.Loading {
-			ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
-		}
 		if !state.Loading && !state.IsRepository {
 			ui.Text(c, "This Project is not a Git repository.").TextColor(t.TextMuted)
 		}
@@ -126,6 +131,15 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					s.undoCommit()
 				}
 			})
+			ui.TextInput(c.Key("stash-message"), &s.stashMessage).Label("Stash message").Placeholder("Optional message").FillWidth().Disabled(s.stashRunning)
+			ui.Checkbox(c, &s.stashStagedOnly, "Staged changes only").Disabled(s.stashRunning)
+			if s.stashStagedOnly {
+				s.stashIncludeUntracked = false
+			}
+			ui.Checkbox(c, &s.stashIncludeUntracked, "Include untracked").Disabled(s.stashRunning || s.stashStagedOnly)
+			if ui.Button(c, "Stash").Disabled(s.stashRunning).Clicked() {
+				s.createStash()
+			}
 		}
 		if state.IsRepository && !state.Loading && len(state.Changes) == 0 {
 			ui.Text(c, "No changes").TextColor(t.TextMuted)
@@ -143,6 +157,29 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				}
 			}
 		})
+		if state.Loading {
+			ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
+		}
+		if len(state.Stashes) > 0 {
+			ui.Text(c, "Stashes").FontSize(11).Bold().Padding(4, 2)
+			for _, stash := range state.Stashes {
+				stash := stash
+				ui.Row(c).Gap(4).Children(func() {
+					if ui.Button(c, stash.Reference).Clicked() {
+						s.controller.SelectStash(stash)
+					}
+					ui.Text(c, stash.Message).FontSize(11).Grow(1)
+				})
+				if state.SelectedStash != nil && *state.SelectedStash == stash {
+					for _, change := range state.StashChanges {
+						change := change
+						if ui.Button(c, "  "+change.Path).FillWidth().Clicked() {
+							s.controller.SelectStashChange(change)
+						}
+					}
+				}
+			}
+		}
 	})
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		if state.Version != nil || state.CommitDiff != nil {
@@ -151,12 +188,27 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		}
 		if state.Selected == nil {
 			ui.Column(c).Grow(1).Center().Children(func() {
-				ui.Text(c, "Select a change to review").FontSize(16)
+				if state.SelectedStash != nil && state.DiffLoading {
+					ui.Text(c, "Loading stash diff…").FontSize(16)
+				} else {
+					ui.Text(c, "Select a change to review").FontSize(16)
+				}
 			})
 			return
 		}
 		ui.Row(c).Height(46).Padding(6, 12).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, state.Selected.Path).Grow(1)
+			if state.SelectedStash != nil {
+				if ui.Button(c, "Apply Stash").Disabled(s.stashRunning).Clicked() {
+					s.restoreSelectedStash(false)
+				}
+				if ui.Button(c, "Pop Stash").Disabled(s.stashRunning).Clicked() {
+					s.restoreSelectedStash(true)
+				}
+				if ui.Button(c, "Delete Stash").Disabled(s.stashRunning).Clicked() {
+					s.deleteSelectedStash()
+				}
+			}
 			if state.Diff == nil {
 				return
 			}
@@ -209,6 +261,77 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				_ = s.controller.EditDiff(s.diff.New.String())
 				s.diffTexts[s.diffKey] = s.diff.New.String()
 			}
+		}
+	})
+}
+
+func (s *shell) createStash() {
+	scope := app.StashAll
+	if s.stashStagedOnly {
+		scope = app.StashStaged
+	}
+	options := app.StashOptions{Message: s.stashMessage, Scope: scope, IncludeUntracked: s.stashIncludeUntracked && !s.stashStagedOnly}
+	s.stashRunning = true
+	s.run(func() {
+		err := s.controller.CreateStash(context.Background(), options)
+		s.update(func() {
+			s.stashRunning = false
+			if err == nil {
+				s.stashMessage = ""
+			}
+		})
+	})
+}
+
+func (s *shell) restoreSelectedStash(pop bool) {
+	state := s.controller.Snapshot()
+	if state.SelectedStash == nil {
+		return
+	}
+	stash := *state.SelectedStash
+	s.stashRunning = true
+	s.run(func() {
+		var err error
+		if pop {
+			err = s.controller.PopStash(context.Background(), stash)
+		} else {
+			err = s.controller.ApplyStash(context.Background(), stash)
+		}
+		s.update(func() { s.stashRunning = false })
+		if err != nil {
+			s.setError(err)
+		}
+	})
+}
+
+func (s *shell) deleteSelectedStash() {
+	state := s.controller.Snapshot()
+	if state.SelectedStash == nil {
+		return
+	}
+	confirmation, err := s.controller.RequestDeleteStash(*state.SelectedStash)
+	if err != nil {
+		s.setError(err)
+		return
+	}
+	s.stashRunning = true
+	s.run(func() {
+		confirmed, err := s.confirmStashDelete(confirmation)
+		if err != nil {
+			s.controller.CancelDeleteStash()
+			s.update(func() { s.stashRunning = false })
+			s.setError(err)
+			return
+		}
+		if !confirmed {
+			s.controller.CancelDeleteStash()
+			s.update(func() { s.stashRunning = false })
+			return
+		}
+		err = s.controller.ConfirmDeleteStash(context.Background(), confirmation)
+		s.update(func() { s.stashRunning = false })
+		if err != nil {
+			s.setError(err)
 		}
 	})
 }
@@ -312,6 +435,8 @@ func areaName(area app.ChangeArea) string {
 		return "Untracked"
 	case app.Conflicts:
 		return "Conflicts"
+	case app.Stashed:
+		return "Stashed"
 	default:
 		return "Changes"
 	}
