@@ -661,6 +661,8 @@ func waitDesktopState(t *testing.T, controller *app.Controller, predicate func(a
 	t.Helper()
 	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
 	for {
 		state := controller.Snapshot()
 		if predicate(state) {
@@ -668,8 +670,13 @@ func waitDesktopState(t *testing.T, controller *app.Controller, predicate func(a
 		}
 		select {
 		case <-controller.Updates():
+		case <-ticker.C:
 		case <-deadline.C:
-			t.Fatalf("timed out waiting for desktop state: %#v", state)
+			state = controller.Snapshot()
+			if predicate(state) {
+				return state
+			}
+			t.Fatalf("timed out waiting for desktop state: %#v; notification=%+v", state, state.Notification)
 		}
 	}
 }

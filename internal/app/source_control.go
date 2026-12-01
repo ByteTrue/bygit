@@ -41,6 +41,7 @@ func cloneState(state State) State {
 	state.Entries = cloneEntries(state.Entries)
 	state.Changes = slices.Clone(state.Changes)
 	state.Branches = slices.Clone(state.Branches)
+	state.Remotes = slices.Clone(state.Remotes)
 	state.History = slices.Clone(state.History)
 	if state.Version != nil {
 		version := *state.Version
@@ -58,6 +59,10 @@ func cloneState(state State) State {
 	if state.Notification != nil {
 		notification := *state.Notification
 		state.Notification = &notification
+	}
+	if state.RemoteOperation != nil {
+		operation := *state.RemoteOperation
+		state.RemoteOperation = &operation
 	}
 	if state.ExternalChangeNotification != nil {
 		notification := *state.ExternalChangeNotification
@@ -88,6 +93,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Loading = false
 	c.state.Changes = nil
 	c.state.Branches = nil
+	c.state.Remotes = nil
 	c.state.CurrentBranch = ""
 	c.state.History = nil
 	c.state.HistoryPath = ""
@@ -97,6 +103,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Diff = nil
 	c.state.DiffLoading = false
 	c.state.Notification = nil
+	c.state.RemoteOperation = nil
 	c.state.ExternalChangeNotification = nil
 	c.state.Watching = false
 }
@@ -149,8 +156,11 @@ func (c *Controller) RefreshSourceControl() {
 		var branches []Branch
 		var currentBranch string
 		var branchErr error
+		var remotes []Remote
+		var remoteErr error
 		if commandErr == nil && parseErr == nil {
 			branches, currentBranch, branchErr = readBranches(ctx, root)
+			remotes, remoteErr = readRemotes(ctx, root)
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -159,17 +169,22 @@ func (c *Controller) RefreshSourceControl() {
 		}
 		c.state.Loading = false
 		c.state.IsRepository = commandErr == nil && parseErr == nil
-		if commandErr == nil && parseErr == nil && branchErr == nil {
+		if commandErr == nil && parseErr == nil && branchErr == nil && remoteErr == nil {
 			c.state.Changes = changes
 			c.state.Branches = branches
+			c.state.Remotes = remotes
 			c.state.CurrentBranch = currentBranch
-			c.state.Notification = nil
+			if c.state.Notification != nil && c.state.Notification.Summary == "Source Control could not read Git status" {
+				c.state.Notification = nil
+			}
 		} else {
 			err := parseErr
 			if commandErr != nil {
 				err = gitCommandError(result, commandErr)
 			} else if branchErr != nil {
 				err = branchErr
+			} else if remoteErr != nil {
+				err = remoteErr
 			}
 			c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
 		}

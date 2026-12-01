@@ -117,6 +117,7 @@ type State struct {
 	Loading                    bool
 	Changes                    []Change
 	Branches                   []Branch
+	Remotes                    []Remote
 	CurrentBranch              string
 	History                    []HistoryCommit
 	HistoryPath                string
@@ -126,6 +127,7 @@ type State struct {
 	Diff                       *DiffView
 	DiffLoading                bool
 	Notification               *Notification
+	RemoteOperation            *RemoteOperation
 	ExternalChangeNotification *Notification
 	Watching                   bool
 }
@@ -160,6 +162,7 @@ type Controller struct {
 	searchQuery          string
 	searchAfter          int
 	searchCancel         context.CancelFunc
+	remoteCancel         context.CancelFunc
 	markdownRoot         string
 	watcherFactory       ProjectWatcherFactory
 	watcher              ProjectWatcher

@@ -22,6 +22,13 @@ type shell struct {
 	confirmDelete        func(string) (bool, error)
 	confirmBranchDelete  func(app.BranchDeleteConfirmation) (bool, error)
 	branchName           string
+	remotesExpanded      bool
+	remoteName           string
+	remoteURL            string
+	remoteBranch         string
+	remoteForceWithLease bool
+	remoteSetUpstream    bool
+	confirmForcePush     func(string, string) (bool, error)
 	historyPath          string
 	historyEditor        *editor.State
 	historyKey           string
@@ -77,6 +84,15 @@ func newShell(controller *app.Controller) *shell {
 		expanded:   make(map[string]bool),
 		diffStates: make(map[string]*editor.DiffState),
 		diffTexts:  make(map[string]string),
+	}
+	s.confirmForcePush = func(remote, branch string) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Force push with lease?",
+			Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
+			Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
+			Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
 	}
 	s.confirmBranchDelete = func(confirmation app.BranchDeleteConfirmation) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
