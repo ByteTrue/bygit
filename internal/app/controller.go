@@ -137,6 +137,8 @@ type State struct {
 	Selected                   *Change
 	Diff                       *DiffView
 	DiffLoading                bool
+	MergeEditor                *MergeEditor
+	MergeEditorLoading         bool
 	Notification               *Notification
 	RemoteOperation            *RemoteOperation
 	ExternalChangeNotification *Notification
@@ -194,6 +196,7 @@ type Controller struct {
 	statusVersion          uint64
 	notificationSource     notificationSource
 	diffVersion            uint64
+	mergeEditorVersion     uint64
 	stashVersion           uint64
 	refreshVersion         uint64
 	updates                chan struct{}

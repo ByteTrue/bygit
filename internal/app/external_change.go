@@ -193,6 +193,9 @@ func (c *Controller) RefreshProject() {
 				}
 			}
 		}
+		if c.state.MergeEditor != nil {
+			c.refreshMergeEditorLocked(c.state.MergeEditor.Path)
+		}
 		if len(conflicts) > 0 {
 			c.state.ExternalChangeNotification = &Notification{
 				Summary: "External Change detected; unsaved changes were preserved",
