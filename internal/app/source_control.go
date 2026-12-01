@@ -64,6 +64,7 @@ func cloneEntries(entries []Entry) []Entry {
 }
 
 func (c *Controller) resetSourceControlLocked() {
+	c.pendingDiscard = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.state.IsRepository = false
@@ -412,6 +413,14 @@ func (c *Controller) EditDiff(text string) error {
 	c.state.Diff.Dirty = text != c.savedText
 	c.state.Document.Text = text
 	c.state.Document.Dirty = c.state.Diff.Dirty
+	if c.state.Document.Area != Staged {
+		for i := range c.state.Documents {
+			if c.state.Documents[i].Path == c.state.Document.Path {
+				c.state.Documents[i].Text = text
+				c.state.Documents[i].Dirty = text != c.savedTexts[c.state.Document.Path]
+			}
+		}
+	}
 	return nil
 }
 
@@ -462,6 +471,10 @@ func (c *Controller) Close() error {
 	}
 	c.closed = true
 	c.cancel()
+	if c.searchCancel != nil {
+		c.searchCancel()
+		c.searchCancel = nil
+	}
 	c.mu.Unlock()
 	c.wg.Wait()
 	return nil
