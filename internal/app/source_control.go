@@ -101,6 +101,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.StashChanges = nil
 	c.state.Branches = nil
 	c.state.CurrentBranch = ""
+	c.state.Merge = MergeState{}
 	c.state.History = nil
 	c.state.HistoryPath = ""
 	c.state.Version = nil
@@ -161,12 +162,15 @@ func (c *Controller) RefreshSourceControl() {
 	go func() {
 		defer c.wg.Done()
 		changes, _, statusErr := readSourceControlStatus(ctx, root)
+		var mergeState MergeState
+		var mergeErr error
 		var stashes []Stash
 		var branches []Branch
 		var currentBranch string
 		var submodules []Submodule
 		var stashErr, branchErr, submoduleErr error
 		if statusErr == nil {
+			mergeState, mergeErr = readMergeState(ctx, root)
 			stashes, stashErr = loadStashes(ctx, root)
 			if stashErr != nil {
 				statusErr = stashErr
@@ -184,7 +188,7 @@ func (c *Controller) RefreshSourceControl() {
 		}
 		c.state.Loading = false
 		c.state.IsRepository = statusErr == nil
-		if statusErr == nil && branchErr == nil {
+		if statusErr == nil && branchErr == nil && mergeErr == nil {
 			c.state.Changes = changes
 			c.state.Submodules = submodules
 			c.state.Stashes = stashes
@@ -199,16 +203,15 @@ func (c *Controller) RefreshSourceControl() {
 			}
 			c.state.Branches = branches
 			c.state.CurrentBranch = currentBranch
-			c.state.Notification = nil
-			if submoduleErr != nil {
-				c.state.Notification = &Notification{Summary: "Source Control could not read submodules", Detail: submoduleErr.Error()}
-			} else {
-				c.state.Notification = submoduleAttentionNotification(submodules)
-			}
+			c.state.Merge = mergeState
+			c.applySubmoduleNotificationLocked(submodules, submoduleErr)
 		} else {
 			err := statusErr
 			if err == nil {
 				err = branchErr
+			}
+			if err == nil {
+				err = mergeErr
 			}
 			c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
 		}
@@ -248,6 +251,24 @@ func submoduleAttentionNotification(submodules []Submodule) *Notification {
 		return &Notification{Summary: "Some submodules need attention", Detail: detail}
 	}
 	return nil
+}
+
+// applySubmoduleNotificationLocked updates only Source Control-owned
+// notifications. Operation diagnostics, such as a failed merge, remain visible
+// until the next operation replaces them.
+func (c *Controller) applySubmoduleNotificationLocked(submodules []Submodule, submoduleErr error) {
+	owned := c.state.Notification == nil ||
+		c.state.Notification.Summary == "Source Control could not read Git status" ||
+		c.state.Notification.Summary == "Source Control could not read submodules" ||
+		c.state.Notification.Summary == "Some submodules need attention"
+	if !owned {
+		return
+	}
+	if submoduleErr != nil {
+		c.state.Notification = &Notification{Summary: "Source Control could not read submodules", Detail: submoduleErr.Error()}
+		return
+	}
+	c.state.Notification = submoduleAttentionNotification(submodules)
 }
 
 // SelectChange asynchronously loads a selected file's real Git diff.
@@ -415,10 +436,13 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	}
 	c.mu.Unlock()
 	changes, _, statusErr := readSourceControlStatus(ctx, root)
+	var mergeState MergeState
+	var mergeErr error
 	var stashes []Stash
 	var submodules []Submodule
 	var submoduleErr error
 	if statusErr == nil {
+		mergeState, mergeErr = readMergeState(ctx, root)
 		var stashErr error
 		stashes, stashErr = loadStashes(ctx, root)
 		if stashErr != nil {
@@ -437,20 +461,20 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	}
 	c.state.Loading = false
 	c.state.IsRepository = statusErr == nil
-	if statusErr != nil {
-		c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: statusErr.Error()}
+	if statusErr != nil || mergeErr != nil {
+		err := statusErr
+		if err == nil {
+			err = mergeErr
+		}
+		c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
 		c.signalLocked()
-		return statusErr
+		return err
 	}
 	c.state.Changes = changes
 	c.state.Submodules = submodules
+	c.state.Merge = mergeState
 	c.state.Stashes = stashes
-	c.state.Notification = nil
-	if submoduleErr != nil {
-		c.state.Notification = &Notification{Summary: "Source Control could not read submodules", Detail: submoduleErr.Error()}
-	} else {
-		c.state.Notification = submoduleAttentionNotification(submodules)
-	}
+	c.applySubmoduleNotificationLocked(submodules, submoduleErr)
 	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
 		c.signalLocked()
 		return nil
