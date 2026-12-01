@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestMessageCatalogueHasMatchingNonEmptyKeys(t *testing.T) {
@@ -53,6 +54,44 @@ func TestMessageCatalogueHasNoUnusedKeys(t *testing.T) {
 			t.Errorf("message key %s is not referenced by production code", key)
 		}
 	}
+}
+
+func TestRepresentativeSimplifiedChineseUISurfacesAreCJK(t *testing.T) {
+	zh := MessagesFor(SimplifiedChinese)
+	en := MessagesFor(English)
+	for _, surface := range []struct {
+		name string
+		key  MessageKey
+	}{
+		{"notification", KeyFetchedAllRemotes},
+		{"confirmation impact", KeyDeleteLocalTagImpact},
+		{"menu label", KeyFile},
+		{"command palette name", KeyCheckForUpdates},
+	} {
+		got := zh.Text(surface.key)
+		if got == "" {
+			t.Errorf("%s %s is empty", surface.name, surface.key)
+			continue
+		}
+		if got == string(surface.key) {
+			t.Errorf("%s %s fell back to its key", surface.name, surface.key)
+		}
+		if got == en.Text(surface.key) {
+			t.Errorf("%s %s is not translated: %q", surface.name, surface.key, got)
+		}
+		if !containsHan(got) {
+			t.Errorf("%s %s = %q, want Chinese text", surface.name, surface.key, got)
+		}
+	}
+}
+
+func containsHan(text string) bool {
+	for _, r := range text {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestTextFallsBackToVisibleKeyAndZeroMessagesUseEnglish(t *testing.T) {

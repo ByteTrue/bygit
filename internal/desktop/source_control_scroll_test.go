@@ -22,9 +22,15 @@ const (
 // upward; one below it, downward.
 func wheelSourceControl(t *testing.T, tt *ui.Tester, label string) int {
 	t.Helper()
-	header, ok := tt.Find("Worktrees")
+	return wheelSourceControlUnder(t, tt, "Worktrees", label)
+}
+
+// wheelSourceControlUnder is wheelSourceControl for a localized header.
+func wheelSourceControlUnder(t *testing.T, tt *ui.Tester, headerLabel, label string) int {
+	t.Helper()
+	header, ok := tt.Find(headerLabel)
 	if !ok {
-		t.Fatalf("Source Control header missing: %v", tt.Texts())
+		t.Fatalf("Source Control header %q missing: %v", headerLabel, tt.Texts())
 	}
 	contentTop := header.Y + header.H + 4
 	for notch := 0; notch < 40; notch++ {
