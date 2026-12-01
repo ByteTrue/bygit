@@ -11,26 +11,26 @@ import (
 func (s *shell) searchPanel(c *ui.Context) {
 	t := c.Theme()
 	ui.Text(c, "Project Search").FontSize(12).Bold()
-	queryInput := ui.TextInput(c.Key("project-search-query"), &s.query).Label("Search query").Placeholder("Search in Project")
+	queryInput := ui.TextInput(c.Key("project-search-query"), &s.searchQuery).Label("Search query").Placeholder("Search in Project")
 	if queryInput.Submitted() {
 		s.find()
 	}
-	ui.TextInput(c.Key("project-replacement"), &s.replacement).Label("Replacement").Placeholder("Replacement text")
+	ui.TextInput(c.Key("project-replacement"), &s.searchReplacement).Label("Replacement").Placeholder("Replacement text")
 	ui.Row(c).Gap(6).Children(func() {
-		if ui.Button(c, "Find").Disabled(s.query == "").Clicked() {
+		if ui.Button(c, "Find").Disabled(s.searchQuery == "").Clicked() {
 			s.find()
 		}
-		if ui.Button(c, "Find in File").Disabled(s.query == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
+		if ui.Button(c, "Find in File").Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
 			s.findInFile()
 		}
-		if ui.Button(c, "Replace Next").Disabled(s.query == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
+		if ui.Button(c, "Replace Next").Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
 			s.replaceNext()
 		}
 	})
-	if ui.Button(c, "Replace All in File").Disabled(s.query == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
+	if ui.Button(c, "Replace All in File").Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
 		s.replaceAllInFile()
 	}
-	if ui.Button(c, "Replace All in Project").Disabled(s.query == "").Clicked() {
+	if ui.Button(c, "Replace All in Project").Disabled(s.searchQuery == "").Clicked() {
 		s.replaceAllInProject()
 	}
 	if s.searchStatus != "" {
@@ -56,11 +56,11 @@ func (s *shell) searchPanel(c *ui.Context) {
 }
 
 func (s *shell) find() {
-	if s.query == "" {
+	if s.searchQuery == "" {
 		s.searchStatus = "Enter a search query."
 		return
 	}
-	results, cancel, err := s.controller.SearchProject(s.query)
+	results, cancel, err := s.controller.SearchProject(s.searchQuery)
 	if err != nil {
 		s.setError(err)
 		return
@@ -101,7 +101,7 @@ func (s *shell) findInFile() {
 		s.searchCancel = nil
 	}
 	s.searchGeneration++
-	query := s.query
+	query := s.searchQuery
 	s.run(func() {
 		matches, err := s.controller.FindText(query)
 		if err != nil {
@@ -122,7 +122,7 @@ func (s *shell) findInFile() {
 func (s *shell) replaceNext() {
 	s.flushEditor()
 	s.editorSyncPaused = true
-	query, replacement := s.query, s.replacement
+	query, replacement := s.searchQuery, s.searchReplacement
 	s.run(func() {
 		replaced, err := s.controller.ReplaceNext(query, replacement)
 		if err != nil {
@@ -143,7 +143,7 @@ func (s *shell) replaceNext() {
 func (s *shell) replaceAllInFile() {
 	s.flushEditor()
 	s.editorSyncPaused = true
-	query, replacement := s.query, s.replacement
+	query, replacement := s.searchQuery, s.searchReplacement
 	s.run(func() {
 		count, err := s.controller.ReplaceAll(query, replacement)
 		if err != nil {
@@ -160,7 +160,7 @@ func (s *shell) replaceAllInFile() {
 func (s *shell) replaceAllInProject() {
 	s.flushEditor()
 	s.editorSyncPaused = true
-	query, replacement := s.query, s.replacement
+	query, replacement := s.searchQuery, s.searchReplacement
 	s.run(func() {
 		result, err := s.controller.ReplaceProject(query, replacement)
 		if err != nil {
@@ -191,7 +191,8 @@ func (s *shell) openMatch(path string, match app.Match) {
 			return
 		}
 		s.update(func() {
-			s.syncEditor(s.controller.Snapshot().Document)
+			state := s.controller.Snapshot()
+			s.syncEditor(state.Document, state.Preferences)
 			if s.editor != nil {
 				s.editor.Select(match.Offset, match.Offset+match.Length)
 			}
@@ -201,11 +202,26 @@ func (s *shell) openMatch(path string, match app.Match) {
 
 func (s *shell) refreshEditorFromController() {
 	s.editorSyncPaused = false
-	document := s.controller.Snapshot().Document
+	state := s.controller.Snapshot()
+	document := state.Document
 	if s.editor != nil && s.editorPath == document.Path && s.editor.Buffer.String() != document.Text {
 		s.editor = nil
 	}
-	s.syncEditor(document)
+	s.syncEditor(document, state.Preferences)
+}
+
+func (s *shell) resetSearchView() {
+	if s.searchCancel != nil {
+		s.searchCancel()
+		s.searchCancel = nil
+	}
+	s.searchGeneration++
+	s.searchResult = app.ProjectSearchResult{}
+	s.searchStatus = ""
+	s.searchQuery = ""
+	s.searchReplacement = ""
+	s.showSearch = false
+	s.editorSyncPaused = false
 }
 
 func (s *shell) flushEditor() {

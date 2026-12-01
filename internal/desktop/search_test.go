@@ -92,7 +92,7 @@ func TestProjectReplaceKeepsDirtyOpenMatchUnsavedUntilManualSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	shell.query, shell.replacement = "cat", "dog"
+	shell.searchQuery, shell.searchReplacement = "cat", "dog"
 	if err := tt.Click("Replace All in Project"); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestFindInFileUsesUnsavedTextAndSelectsMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	shell.query = "cat"
+	shell.searchQuery = "cat"
 	if err := tt.Click("Find in File"); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestDeferredReplacementRefreshCannotBeOverwrittenByOldEditor(t *testing.T) 
 		t.Fatal(err)
 	}
 	tt.Frame()
-	shell.query, shell.replacement = "cat", "dog"
+	shell.searchQuery, shell.searchReplacement = "cat", "dog"
 	if err := tt.Click("Replace All in File"); err != nil {
 		t.Fatal(err)
 	}
