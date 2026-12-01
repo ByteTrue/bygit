@@ -9,10 +9,12 @@ import (
 
 // HistoryCommit identifies an immutable commit and its human-readable metadata.
 type HistoryCommit struct {
-	Hash    string
-	Subject string
-	Author  string
-	Date    string
+	Hash       string
+	Subject    string
+	Author     string
+	Date       string
+	Parents    []string
+	References []string
 }
 
 // ShowProjectHistory loads commits reachable from the current HEAD, newest first.
@@ -64,8 +66,10 @@ type FileVersion struct {
 // CommitDiff is the read-only patch for a project or file history commit.
 type CommitDiff struct {
 	Commit string
+	Base   string
 	Path   string
 	Patch  string
+	Files  []CommitFileDiff
 }
 
 // OpenHistoryVersion reads a blob without modifying the working tree or editor drafts.
@@ -90,6 +94,8 @@ func (c *Controller) OpenHistoryVersion(ctx context.Context, commit, path string
 	}
 	c.state.Version = &FileVersion{Commit: commit, Path: path, Text: result.stdout}
 	c.state.CommitDiff = nil
+	c.state.Blame = nil
+	c.state.MultiDiff = nil
 	c.state.Notification = nil
 	c.mu.Unlock()
 	c.signal()
@@ -98,26 +104,30 @@ func (c *Controller) OpenHistoryVersion(ctx context.Context, commit, path string
 
 // OpenCommitDiff opens a real Git patch, filtered to the current file history if any.
 func (c *Controller) OpenCommitDiff(ctx context.Context, commit string) error {
+	c.mu.RLock()
+	path := c.state.HistoryPath
+	c.mu.RUnlock()
+	return c.openCommitDiff(ctx, commit, path)
+}
+
+func (c *Controller) openCommitDiff(ctx context.Context, commit, path string) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
 	c.mu.RLock()
 	root := c.state.Project.Root
-	path := c.state.HistoryPath
 	c.mu.RUnlock()
-	args := []string{"show", "--format=", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", commit, "--"}
-	if path != "" {
-		args = append(args, path)
-	}
-	result, err := runGit(ctx, root, args...)
+	result, err := readCommitDiff(ctx, root, commit, path)
 	if err != nil {
-		return c.publishHistoryError("Could not open commit diff", gitCommandError(result, err))
+		return c.publishHistoryError("Could not open commit diff", err)
 	}
 	c.mu.Lock()
 	if root != c.state.Project.Root || c.closed {
 		c.mu.Unlock()
 		return fmt.Errorf("open commit diff: Project changed")
 	}
-	c.state.CommitDiff = &CommitDiff{Commit: commit, Path: path, Patch: result.stdout}
+	c.state.CommitDiff = result
+	c.state.Blame = nil
+	c.state.MultiDiff = nil
 	c.state.Version = nil
 	c.state.Notification = nil
 	c.mu.Unlock()
@@ -134,25 +144,39 @@ func (c *Controller) publishHistoryError(summary string, err error) error {
 }
 
 func readHistory(ctx context.Context, root, path string) ([]HistoryCommit, error) {
-	args := []string{"log", "--format=%H%x00%an%x00%aI%x00%s%x1e"}
+	args := []string{"log", "--format=%H%x00%an%x00%aI%x00%s%x00%P%x00%D%x1e"}
 	if path != "" {
-		args = append(args, "--", path)
+		args = append(args, "--follow", "--", path)
 	}
 	result, err := runGit(ctx, root, args...)
+	commits := make([]HistoryCommit, 0)
 	if err != nil {
+		if strings.Contains(result.stderr, "does not have any commits yet") {
+			return commits, nil
+		}
 		return nil, gitCommandError(result, err)
 	}
-	var commits []HistoryCommit
 	for _, record := range strings.Split(result.stdout, "\x1e") {
 		record = strings.Trim(record, "\r\n")
 		if record == "" {
 			continue
 		}
 		fields := strings.Split(record, "\x00")
-		if len(fields) != 4 {
+		if len(fields) != 6 {
 			return nil, fmt.Errorf("parse Git history: malformed commit record")
 		}
-		commits = append(commits, HistoryCommit{Hash: fields[0], Author: fields[1], Date: fields[2], Subject: fields[3]})
+		commit := HistoryCommit{Hash: fields[0], Author: fields[1], Date: fields[2], Subject: fields[3]}
+		if fields[4] != "" {
+			commit.Parents = strings.Fields(fields[4])
+		}
+		if fields[5] != "" {
+			for _, reference := range strings.Split(fields[5], ", ") {
+				reference = strings.TrimPrefix(reference, "HEAD -> ")
+				reference = strings.TrimPrefix(reference, "tag: ")
+				commit.References = append(commit.References, reference)
+			}
+		}
+		commits = append(commits, commit)
 	}
 	return commits, nil
 }

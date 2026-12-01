@@ -116,18 +116,16 @@ func shortRevision(revision string) string {
 }
 
 func (s *shell) historyView(c *ui.Context, state app.State) {
-	var title, text, key string
-	if state.Version != nil {
-		title = "Read-only version " + state.Version.Path + " at " + shortRevision(state.Version.Commit)
-		text = state.Version.Text
-		key = "version:" + state.Version.Commit + ":" + state.Version.Path
-	} else if state.CommitDiff != nil {
-		title = "Commit diff " + shortRevision(state.CommitDiff.Commit)
-		text = state.CommitDiff.Patch
-		key = "diff:" + state.CommitDiff.Commit + ":" + state.CommitDiff.Path
-	} else {
+	if state.CommitDiff != nil {
+		s.commitDiffView(c, state)
 		return
 	}
+	if state.Version == nil {
+		return
+	}
+	title := "Read-only version " + state.Version.Path + " at " + shortRevision(state.Version.Commit)
+	text := state.Version.Text
+	key := "version:" + state.Version.Commit + ":" + state.Version.Path
 	ui.Row(c).Height(46).Padding(6, 12).Children(func() { ui.Text(c, title).Grow(1) })
 	if s.historyEditor == nil || s.historyKey != key {
 		buffer := editor.NewBuffer(text)

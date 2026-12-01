@@ -117,11 +117,14 @@ type State struct {
 	Loading                    bool
 	Changes                    []Change
 	Branches                   []Branch
+	Tags                       []Tag
 	CurrentBranch              string
 	History                    []HistoryCommit
 	HistoryPath                string
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
+	Blame                      *BlameView
+	MultiDiff                  *MultiDiff
 	Selected                   *Change
 	Diff                       *DiffView
 	DiffLoading                bool
@@ -140,43 +143,47 @@ type documentDraft struct {
 }
 
 type Controller struct {
-	opMu                 sync.Mutex
-	mu                   sync.RWMutex
-	state                State
-	savedText            string
-	savedTexts           map[string]string
-	drafts               map[documentKey]documentDraft
-	pendingDiscard       *DiscardConfirmation
-	pendingBranchDelete  *BranchDeleteConfirmation
-	branchDeleteNonce    uint64
-	diffLayout           DiffLayout
-	diffIgnoreWhitespace bool
-	diffContextLines     int
-	git                  systemGit
-	stateDir             string
-	configErr            error
-	resolvedRoot         string
-	platform             Platform
-	searchQuery          string
-	searchAfter          int
-	searchCancel         context.CancelFunc
-	markdownRoot         string
-	watcherFactory       ProjectWatcherFactory
-	watcher              ProjectWatcher
-	markdown             markdownView
-	browser              Browser
-	closed               bool
-	statusVersion        uint64
-	diffVersion          uint64
-	refreshVersion       uint64
-	updates              chan struct{}
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	wg                   sync.WaitGroup
-	system               System
-	configDir            string
-	locale               string
-	dark                 bool
+	opMu                   sync.Mutex
+	mu                     sync.RWMutex
+	state                  State
+	savedText              string
+	savedTexts             map[string]string
+	drafts                 map[documentKey]documentDraft
+	pendingDiscard         *DiscardConfirmation
+	pendingBranchDelete    *BranchDeleteConfirmation
+	branchDeleteNonce      uint64
+	pendingTagDelete       *LocalTagDeleteConfirmation
+	tagDeleteNonce         uint64
+	pendingRemoteTagDelete *RemoteTagDeleteConfirmation
+	remoteTagDeleteNonce   uint64
+	diffLayout             DiffLayout
+	diffIgnoreWhitespace   bool
+	diffContextLines       int
+	git                    systemGit
+	stateDir               string
+	configErr              error
+	resolvedRoot           string
+	platform               Platform
+	searchQuery            string
+	searchAfter            int
+	searchCancel           context.CancelFunc
+	markdownRoot           string
+	watcherFactory         ProjectWatcherFactory
+	watcher                ProjectWatcher
+	markdown               markdownView
+	browser                Browser
+	closed                 bool
+	statusVersion          uint64
+	diffVersion            uint64
+	refreshVersion         uint64
+	updates                chan struct{}
+	ctx                    context.Context
+	cancel                 context.CancelFunc
+	wg                     sync.WaitGroup
+	system                 System
+	configDir              string
+	locale                 string
+	dark                   bool
 }
 
 type storedRecovery struct {

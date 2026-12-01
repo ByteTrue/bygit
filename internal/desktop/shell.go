@@ -13,65 +13,72 @@ import (
 )
 
 type shell struct {
-	controller           *app.Controller
-	window               *mygo.Window
-	allowWindowClose     bool
-	run                  func(func())
-	update               func(func())
-	pickProject          func() ([]string, error)
-	confirmDelete        func(string) (bool, error)
-	confirmBranchDelete  func(app.BranchDeleteConfirmation) (bool, error)
-	branchName           string
-	historyPath          string
-	historyEditor        *editor.State
-	historyKey           string
-	editor               *editor.State
-	editorPath           string
-	editorText           string
-	editorArea           app.ChangeArea
-	editorSyncPaused     bool
-	expanded             map[string]bool
-	projectPath          string
-	cloneSource          string
-	cloneDestination     string
-	restoredProject      string
-	closeDialogOpen      bool
-	pathInput            string
-	quickOpenQuery       string
-	quickOpenResults     []string
-	selectedPath         string
-	err                  string
-	previewPath          string
-	previewAnchor        string
-	previewAnchorVersion uint64
-	markdown             markdown.Options
-	diff                 *editor.DiffState
-	diffKey              string
-	diffStates           map[string]*editor.DiffState
-	diffTexts            map[string]string
-	commitMessage        string
-	commitAmend          bool
-	commitNoVerify       bool
-	commitRunning        bool
-	diagnostics          bool
-	externalDiagnostics  bool
-	page                 app.CommandEffect
-	query                string
-	showSearch           bool
-	searchQuery          string
-	searchReplacement    string
-	searchResult         app.ProjectSearchResult
-	searchStatus         string
-	searchCancel         func()
-	searchGeneration     uint64
-	fontSize             string
-	lineHeight           string
-	problem              string
+	controller             *app.Controller
+	window                 *mygo.Window
+	allowWindowClose       bool
+	run                    func(func())
+	update                 func(func())
+	pickProject            func() ([]string, error)
+	confirmDelete          func(string) (bool, error)
+	confirmBranchDelete    func(app.BranchDeleteConfirmation) (bool, error)
+	confirmTagDelete       func(app.LocalTagDeleteConfirmation) (bool, error)
+	confirmRemoteTagDelete func(app.RemoteTagDeleteConfirmation) (bool, error)
+	branchName             string
+	historyPath            string
+	tagName                string
+	tagTarget              string
+	tagMessage             string
+	remoteName             string
+	historyEditor          *editor.State
+	historyKey             string
+	editor                 *editor.State
+	editorPath             string
+	editorText             string
+	editorArea             app.ChangeArea
+	editorSyncPaused       bool
+	expanded               map[string]bool
+	projectPath            string
+	cloneSource            string
+	cloneDestination       string
+	restoredProject        string
+	closeDialogOpen        bool
+	pathInput              string
+	quickOpenQuery         string
+	quickOpenResults       []string
+	selectedPath           string
+	err                    string
+	previewPath            string
+	previewAnchor          string
+	previewAnchorVersion   uint64
+	markdown               markdown.Options
+	diff                   *editor.DiffState
+	diffKey                string
+	diffStates             map[string]*editor.DiffState
+	diffTexts              map[string]string
+	commitMessage          string
+	commitAmend            bool
+	commitNoVerify         bool
+	commitRunning          bool
+	diagnostics            bool
+	externalDiagnostics    bool
+	page                   app.CommandEffect
+	query                  string
+	showSearch             bool
+	searchQuery            string
+	searchReplacement      string
+	searchResult           app.ProjectSearchResult
+	searchStatus           string
+	searchCancel           func()
+	searchGeneration       uint64
+	fontSize               string
+	lineHeight             string
+	problem                string
 }
 
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
 		controller: controller,
+		remoteName: "origin",
 		run:        func(fn func()) { go fn() },
 		update:     func(fn func()) { fn() },
 		expanded:   make(map[string]bool),
@@ -82,6 +89,22 @@ func newShell(controller *app.Controller) *shell {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete branch?",
 			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmTagDelete = func(confirmation app.LocalTagDeleteConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete local tag?",
+			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmRemoteTagDelete = func(confirmation app.RemoteTagDeleteConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete remote tag?",
+			Message: fmt.Sprintf("Delete %s from %s?", confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err

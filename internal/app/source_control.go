@@ -41,18 +41,40 @@ func cloneState(state State) State {
 	state.Entries = cloneEntries(state.Entries)
 	state.Changes = slices.Clone(state.Changes)
 	state.Branches = slices.Clone(state.Branches)
+	state.Tags = slices.Clone(state.Tags)
 	state.History = slices.Clone(state.History)
+	for i := range state.History {
+		state.History[i].Parents = slices.Clone(state.History[i].Parents)
+		state.History[i].References = slices.Clone(state.History[i].References)
+	}
 	if state.Version != nil {
 		version := *state.Version
 		state.Version = &version
 	}
 	if state.CommitDiff != nil {
 		diff := *state.CommitDiff
+		diff.Files = slices.Clone(state.CommitDiff.Files)
+		for i := range diff.Files {
+			diff.Files[i].Diff = cloneDiff(diff.Files[i].Diff)
+		}
 		state.CommitDiff = &diff
 	}
 	if state.Selected != nil {
 		selected := *state.Selected
 		state.Selected = &selected
+	}
+	if state.MultiDiff != nil {
+		multi := *state.MultiDiff
+		multi.Files = slices.Clone(state.MultiDiff.Files)
+		for i := range multi.Files {
+			multi.Files[i].Diff = cloneDiff(multi.Files[i].Diff)
+		}
+		state.MultiDiff = &multi
+	}
+	if state.Blame != nil {
+		blame := *state.Blame
+		blame.Lines = slices.Clone(state.Blame.Lines)
+		state.Blame = &blame
 	}
 	state.Diff = cloneDiff(state.Diff)
 	if state.Notification != nil {
@@ -93,6 +115,8 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.HistoryPath = ""
 	c.state.Version = nil
 	c.state.CommitDiff = nil
+	c.state.Blame = nil
+	c.state.MultiDiff = nil
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = false
@@ -199,6 +223,8 @@ func (c *Controller) SelectChange(change Change) {
 	c.state.Selected = &selected
 	c.state.Version = nil
 	c.state.CommitDiff = nil
+	c.state.Blame = nil
+	c.state.MultiDiff = nil
 	c.state.Notification = nil
 	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.mu.Unlock()

@@ -101,6 +101,8 @@ func (c *Controller) reloadDocumentsAfterBranchSwitch(root, canonicalRoot string
 	c.state.HistoryPath = ""
 	c.state.Version = nil
 	c.state.CommitDiff = nil
+	c.state.Blame = nil
+	c.state.MultiDiff = nil
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = false
