@@ -45,12 +45,8 @@ func TestSourceControlMergeUsesSharedController(t *testing.T) {
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.CurrentBranch == main })
 	tt.Frame()
 
-	if err := tt.Click("Merge…"); err != nil {
-		t.Fatalf("Merge disclosure is missing: %v; texts=%v", err, tt.Texts())
-	}
-	if err := tt.Click("Merge revision"); err != nil {
-		t.Fatalf("merge revision input is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Merge…")
+	wheelSourceControl(t, tt, "Merge revision")
 	tt.Type("feature")
 	if err := controller.OpenDocument(context.Background(), "note.txt"); err != nil {
 		t.Fatal(err)
@@ -58,9 +54,7 @@ func TestSourceControlMergeUsesSharedController(t *testing.T) {
 	if err := controller.EditDocument("unsaved draft"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Merge"); err != nil {
-		t.Fatalf("Merge action is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Merge")
 	tt.Frame()
 	if !tt.HasText("unsaved") {
 		t.Fatalf("unsaved merge guard has no UI feedback: %v", tt.Texts())
@@ -68,9 +62,7 @@ func TestSourceControlMergeUsesSharedController(t *testing.T) {
 	if err := controller.EditDocument("base\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Merge"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Merge")
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != featureHead {
 		t.Fatalf("UI merge HEAD = %q, want %q", got, featureHead)
 	}
@@ -119,16 +111,10 @@ func TestSourceControlMergeConflictControlsContinueAndAbort(t *testing.T) {
 			}
 			waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.CurrentBranch == main })
 			tt.Frame()
-			if err := tt.Click("Merge…"); err != nil {
-				t.Fatal(err)
-			}
-			if err := tt.Click("Merge revision"); err != nil {
-				t.Fatal(err)
-			}
+			wheelSourceControl(t, tt, "Merge…")
+			wheelSourceControl(t, tt, "Merge revision")
 			tt.Type("feature")
-			if err := tt.Click("Merge"); err != nil {
-				t.Fatal(err)
-			}
+			wheelSourceControl(t, tt, "Merge")
 			tt.Frame()
 			if !tt.HasText("Merge in progress:") || !tt.HasText("Could not merge feature") {
 				t.Fatalf("conflict controls/diagnostic are missing: %v", tt.Texts())
@@ -144,9 +130,7 @@ func TestSourceControlMergeConflictControlsContinueAndAbort(t *testing.T) {
 					return state.Merge.InProgress && state.Merge.AwaitingCommit
 				})
 				tt.Frame()
-				if err := tt.Click("Continue Merge"); err != nil {
-					t.Fatalf("Continue Merge is missing: %v; texts=%v", err, tt.Texts())
-				}
+				wheelSourceControl(t, tt, "Continue Merge")
 				if got := desktopGit(t, root, "show", "HEAD:note.txt"); got != "resolved from UI\n" {
 					t.Fatalf("UI continued merge blob = %q", got)
 				}
@@ -154,9 +138,7 @@ func TestSourceControlMergeConflictControlsContinueAndAbort(t *testing.T) {
 					t.Fatalf("UI continued merge parents = %v", parents)
 				}
 			} else {
-				if err := tt.Click("Abort Merge"); err != nil {
-					t.Fatalf("Abort Merge is missing: %v; texts=%v", err, tt.Texts())
-				}
+				wheelSourceControl(t, tt, "Abort Merge")
 				if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != mainHead {
 					t.Fatalf("UI aborted HEAD = %q, want %q", got, mainHead)
 				}

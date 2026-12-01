@@ -52,17 +52,11 @@ func TestWorktreesPanelAddsOpensAndRemovesRealWorktree(t *testing.T) {
 	tt.Frame()
 
 	target := filepath.Join(parent, "feature-wt")
-	if err := tt.Click("Worktree path"); err != nil {
-		t.Fatalf("Worktree path input is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Worktree path")
 	tt.Type(target)
-	if err := tt.Click("Worktree branch"); err != nil {
-		t.Fatalf("Worktree branch input is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Worktree branch")
 	tt.Type("feature")
-	if err := tt.Click("Add Worktree"); err != nil {
-		t.Fatalf("Add Worktree is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Add Worktree")
 
 	if _, err := os.Stat(filepath.Join(target, "note.txt")); err != nil {
 		t.Fatalf("added worktree is not a real checkout: %v", err)
@@ -82,22 +76,16 @@ func TestWorktreesPanelAddsOpensAndRemovesRealWorktree(t *testing.T) {
 	}
 
 	tt.Frame()
-	if err := tt.Click("Worktree feature"); err != nil {
-		t.Fatalf("worktree row is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Worktree feature")
 	tt.Frame()
-	if err := tt.Click("Remove Worktree"); err != nil {
-		t.Fatalf("Remove Worktree is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Remove Worktree")
 	if _, err := os.Stat(target); err != nil {
 		t.Fatalf("cancel confirmation removed the worktree: %v", err)
 	}
 
 	removeConfirmed = true
 	tt.Frame()
-	if err := tt.Click("Remove Worktree"); err != nil {
-		t.Fatalf("Remove Worktree after cancel is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Remove Worktree")
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("confirmed removal left the worktree behind: %v", err)
 	}

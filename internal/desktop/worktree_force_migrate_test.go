@@ -74,14 +74,10 @@ func TestWorktreesPanelForceRemoveRequiresTwoConfirmations(t *testing.T) {
 		t.Fatalf("Worktrees toggle is missing: %v; texts=%v", err, tt.Texts())
 	}
 	tt.Frame()
-	if err := tt.Click("Worktree feature"); err != nil {
-		t.Fatalf("worktree row is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Worktree feature")
 	tt.Frame()
 
-	if err := tt.Click("Force Remove Worktree"); err != nil {
-		t.Fatalf("Force Remove Worktree is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Force Remove Worktree")
 	if firstCalls != 1 || finalCalls != 0 {
 		t.Fatalf("calls after first cancel = first %d, final %d; want 1, 0", firstCalls, finalCalls)
 	}
@@ -93,9 +89,7 @@ func TestWorktreesPanelForceRemoveRequiresTwoConfirmations(t *testing.T) {
 	}
 
 	firstConfirmed = true
-	if err := tt.Click("Force Remove Worktree"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Force Remove Worktree")
 	if firstCalls != 2 || finalCalls != 1 {
 		t.Fatalf("calls after final cancel = first %d, final %d; want 2, 1", firstCalls, finalCalls)
 	}
@@ -104,9 +98,7 @@ func TestWorktreesPanelForceRemoveRequiresTwoConfirmations(t *testing.T) {
 	}
 
 	finalConfirmed = true
-	if err := tt.Click("Force Remove Worktree"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Force Remove Worktree")
 	if firstCalls != 3 || finalCalls != 2 {
 		t.Fatalf("calls after confirmation = first %d, final %d; want 3, 2", firstCalls, finalCalls)
 	}
@@ -159,14 +151,10 @@ func TestWorktreesPanelMigratesRealChangesToSelectedWorktree(t *testing.T) {
 		t.Fatalf("Worktrees toggle is missing: %v; texts=%v", err, tt.Texts())
 	}
 	tt.Frame()
-	if err := tt.Click("Worktree feature"); err != nil {
-		t.Fatalf("worktree row is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Worktree feature")
 	tt.Frame()
 
-	if err := tt.Click("Migrate Changes to Target"); err != nil {
-		t.Fatalf("Migrate Changes to Target is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Migrate Changes to Target")
 	if migrateCalls != 1 {
 		t.Fatalf("migration confirmation calls = %d, want 1", migrateCalls)
 	}
@@ -178,9 +166,7 @@ func TestWorktreesPanelMigratesRealChangesToSelectedWorktree(t *testing.T) {
 	}
 
 	migrateConfirmed = true
-	if err := tt.Click("Migrate Changes to Target"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Migrate Changes to Target")
 	if migrateCalls != 2 {
 		t.Fatalf("migration confirmation calls = %d, want 2", migrateCalls)
 	}

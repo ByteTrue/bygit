@@ -79,26 +79,18 @@ func TestHistoryCompareWithBranchAndMergeBaseRendersReadOnlyDiff(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.IsRepository })
 	tt.Frame()
-	if err := tt.Click("History"); err != nil {
-		t.Fatalf("History control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "History")
 	waitDesktopState(t, controller, func(state app.State) bool { return len(state.History) == 2 })
 	tt.Frame()
-	if err := tt.Click("feature change"); err != nil {
-		t.Fatalf("history selection control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "feature change")
 	if state := controller.Snapshot(); state.HistorySelection != feature {
 		t.Fatalf("history selection = %q, want %q", state.HistorySelection, feature)
 	}
 	tt.Frame()
-	if err := tt.Click("Compare with"); err != nil {
-		t.Fatalf("compare ref input missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Compare with")
 	tt.Type("main")
 	tt.Frame()
-	if err := tt.Click("Compare"); err != nil {
-		t.Fatalf("compare control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Compare")
 	state := waitDesktopState(t, controller, func(state app.State) bool {
 		return state.CommitDiff != nil && state.CommitDiff.BaseLabel == "main"
 	})
@@ -133,9 +125,7 @@ func TestHistoryCompareWithBranchAndMergeBaseRendersReadOnlyDiff(t *testing.T) {
 		return state.CommitDiff != nil && state.CommitDiff.Files[0].Diff.Layout == app.Split
 	})
 
-	if err := tt.Click("Merge Base"); err != nil {
-		t.Fatalf("merge base control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Merge Base")
 	state = waitDesktopState(t, controller, func(state app.State) bool {
 		return state.CommitDiff != nil && state.CommitDiff.MergeBase
 	})
@@ -167,17 +157,11 @@ func TestHistoryCompareLoadIsDispatchedWithoutBlockingTheUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("History"); err != nil {
-		t.Fatalf("History control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "History")
 	waitDesktopState(t, controller, func(state app.State) bool { return len(state.History) == 2 })
 	tt.Frame()
-	if err := tt.Click("feature change"); err != nil {
-		t.Fatalf("history selection control missing: %v", tt.Texts())
-	}
-	if err := tt.Click("Compare with"); err != nil {
-		t.Fatalf("compare ref input missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "feature change")
+	wheelSourceControl(t, tt, "Compare with")
 	tt.Type("main")
 	tt.Frame()
 
@@ -190,9 +174,7 @@ func TestHistoryCompareLoadIsDispatchedWithoutBlockingTheUI(t *testing.T) {
 			fn()
 		}()
 	}
-	if err := tt.Click("Compare"); err != nil {
-		t.Fatalf("compare control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Compare")
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
@@ -215,14 +197,10 @@ func TestHistoryCompareLoadIsDispatchedWithoutBlockingTheUI(t *testing.T) {
 		t.Fatalf("dispatched comparison did not render: %v", tt.Texts())
 	}
 
-	if err := tt.Click("Compare with"); err != nil {
-		t.Fatalf("compare ref input missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Compare with")
 	tt.Type("missing-ref")
 	tt.Frame()
-	if err := tt.Click("Compare"); err != nil {
-		t.Fatalf("compare control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Compare")
 	state = waitDesktopState(t, controller, func(state app.State) bool {
 		return state.Notification != nil && state.Notification.Summary == "Could not compare commits"
 	})

@@ -63,9 +63,7 @@ func newDiffReadingRigWithNote(t *testing.T, change func(string) string) (string
 	}
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 2 })
 	tt.Frame()
-	if err := tt.Click("note.txt"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "note.txt")
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.DiffLoading && s.Diff != nil })
 	return root, controller, shell, tt
 }
@@ -109,15 +107,11 @@ func TestDiffLayoutAutomaticFollowsRenderedWidthAndExplicitChoiceWins(t *testing
 	frameUntil(t, tt, controller, func(s app.State) bool {
 		return s.Diff != nil && s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
 	})
-	if err := tt.Click("Inline"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Inline")
 	state = frameUntil(t, tt, controller, func(s app.State) bool {
 		return s.Diff != nil && !s.Diff.LayoutAutomatic && s.Diff.Layout == app.Inline
 	})
-	if err := tt.Click("Auto"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Auto")
 	state = frameUntil(t, tt, controller, func(s app.State) bool {
 		return s.Diff != nil && s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
 	})
@@ -136,9 +130,7 @@ func TestDiffLayoutAutomaticFollowsRenderedWidthAndExplicitChoiceWins(t *testing
 		t.Fatalf("automatic narrow rendered diff = %v, want inline", shell.diff)
 	}
 
-	if err := tt.Click("Split"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Split")
 	state = frameUntil(t, tt, controller, func(s app.State) bool {
 		return s.Diff != nil && !s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
 	})
@@ -150,9 +142,7 @@ func TestDiffLayoutAutomaticFollowsRenderedWidthAndExplicitChoiceWins(t *testing
 		t.Fatalf("explicit split rendered diff = %v, want split", shell.diff)
 	}
 
-	if err := tt.Click("other.txt"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "other.txt")
 	state = frameUntil(t, tt, controller, func(s app.State) bool {
 		return !s.DiffLoading && s.Diff != nil && s.Diff.Path == "other.txt" && !s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
 	})
@@ -176,9 +166,7 @@ func TestDiffUnchangedRegionsCollapseExpandAndStageFromCollapsedView(t *testing.
 		t.Fatalf("hidden lines have different tops while collapsed: line 20 = %v, line 40 = %v", collapsedTop, got)
 	}
 
-	if err := tt.Click("Expand unchanged"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Expand unchanged")
 	frameUntil(t, tt, controller, func(s app.State) bool {
 		return s.Diff != nil && s.Diff.ExpandUnchanged
 	})
@@ -187,9 +175,7 @@ func TestDiffUnchangedRegionsCollapseExpandAndStageFromCollapsedView(t *testing.
 		t.Fatalf("expanded lines did not separate: line 20 = %v, line 40 = %v", expandedTop, got)
 	}
 
-	if err := tt.Click("Collapse unchanged"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Collapse unchanged")
 	frameUntil(t, tt, controller, func(s app.State) bool {
 		return s.Diff != nil && !s.Diff.ExpandUnchanged
 	})
@@ -202,9 +188,7 @@ func TestDiffUnchangedRegionsCollapseExpandAndStageFromCollapsedView(t *testing.
 	if hunk, inside := shell.diff.CurrentHunk(); hunk != 0 || !inside {
 		t.Fatalf("caret is in hunk %d (inside %v), want hunk 0", hunk, inside)
 	}
-	if err := tt.Click("Stage Hunk"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Stage Hunk")
 	waitDesktopState(t, controller, func(s app.State) bool {
 		return !s.DiffLoading && s.Diff != nil && len(s.Diff.Hunks) == 1
 	})

@@ -69,9 +69,7 @@ func TestHistoryGraphRendersLanesReferencesSelectionAndScroll(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.IsRepository })
 	tt.Frame()
-	if err := tt.Click("History"); err != nil {
-		t.Fatalf("History control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "History")
 	state := controller.Snapshot()
 	graph := state.HistoryGraph
 	if graph == nil || graph.LaneCount != 2 || len(graph.Rows) != 4 {
@@ -89,9 +87,7 @@ func TestHistoryGraphRendersLanesReferencesSelectionAndScroll(t *testing.T) {
 	if !tt.HasText("Refs: "+repo.main) || !tt.HasText("Refs: feature") {
 		t.Fatalf("graph reference labels are not rendered: %v", tt.Texts())
 	}
-	if err := tt.Click("merge feature"); err != nil {
-		t.Fatalf("selectable graph commit missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "merge feature")
 	if got := controller.Snapshot().HistorySelection; got != repo.merge {
 		t.Fatalf("selected graph commit = %q, want %s", got, repo.merge)
 	}
@@ -106,9 +102,7 @@ func TestHistoryGraphRendersLanesReferencesSelectionAndScroll(t *testing.T) {
 	if scrolled == 0 {
 		t.Fatal("history scroll did not move; long history would be hard to browse")
 	}
-	if err := tt.Click("History"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "History")
 	tt.Frame()
 	if got := controller.Snapshot().HistorySelection; got != repo.merge {
 		t.Fatalf("selection after refresh = %q, want %s", got, repo.merge)
@@ -149,9 +143,7 @@ func TestLongHistoryLoadIsDispatchedWithoutBlockingTheUI(t *testing.T) {
 			fn()
 		}()
 	}
-	if err := tt.Click("History"); err != nil {
-		t.Fatalf("History control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "History")
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
@@ -238,9 +230,7 @@ func TestLargeMultiDiffLoadIsDispatchedWithoutBlockingTheUI(t *testing.T) {
 			fn()
 		}()
 	}
-	if err := tt.Click("Multi-Diff"); err != nil {
-		t.Fatalf("Multi-Diff control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Multi-Diff")
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):

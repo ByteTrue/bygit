@@ -51,13 +51,9 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && len(state.Changes) == 1 })
 	tt.Frame()
-	if err := tt.Click("History path"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "History path")
 	tt.Type("note.txt")
-	if err := tt.Click("Blame"); err != nil {
-		t.Fatalf("Blame control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Blame")
 	if state := controller.Snapshot(); state.Blame == nil || len(state.Blame.Lines) != 3 {
 		t.Fatalf("UI blame = %+v", state.Blame)
 	}
@@ -74,9 +70,7 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 	if state := controller.Snapshot(); state.CommitDiff == nil || state.CommitDiff.Commit != changed {
 		t.Fatalf("UI working-tree blame commit diff = %+v", state.CommitDiff)
 	}
-	if err := tt.Click("Blame"); err != nil {
-		t.Fatalf("Blame control missing after working-tree navigation: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Blame")
 	tt.Frame()
 	if err := tt.Click("Blame diff " + changed[:7]); err != nil {
 		t.Fatalf("blame navigation control missing: %v", tt.Texts())
@@ -86,9 +80,7 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 	}
 
 	tt.Frame()
-	if err := tt.Click("Multi-Diff"); err != nil {
-		t.Fatalf("Multi-Diff control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Multi-Diff")
 	if state := controller.Snapshot(); state.MultiDiff == nil || len(state.MultiDiff.Files) != 1 {
 		t.Fatalf("UI multi-diff = %+v", state.MultiDiff)
 	}
@@ -101,25 +93,15 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 		t.Fatalf("multi-diff editable selection = %+v", state)
 	}
 
-	if err := tt.Click("Tags"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Tags")
 	tt.Frame()
-	if err := tt.Click("Tag name"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Tag name")
 	tt.Type("v1.0.0")
-	if err := tt.Click("Tag target"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Tag target")
 	tt.Type("HEAD")
-	if err := tt.Click("Tag message"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Tag message")
 	tt.Type("Release")
-	if err := tt.Click("Create Tag"); err != nil {
-		t.Fatalf("Create Tag control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Create Tag")
 	if got := strings.TrimSpace(desktopGit(t, root, "cat-file", "-t", "refs/tags/v1.0.0")); got != "tag" {
 		t.Fatalf("UI created %q tag, want annotated", got)
 	}
@@ -127,9 +109,7 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 	if !tt.HasText("v1.0.0 · annotated · Release · " + changed[:7]) {
 		t.Fatalf("tag metadata with target commit is not rendered: %v", tt.Texts())
 	}
-	if err := tt.Click("Tag diff v1.0.0"); err != nil {
-		t.Fatalf("tag diff control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Tag diff v1.0.0")
 	if state := controller.Snapshot(); state.CommitDiff == nil || state.CommitDiff.Commit != changed {
 		t.Fatalf("UI tag diff = %+v", state.CommitDiff)
 	}
@@ -139,9 +119,7 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 	desktopGit(t, remoteParent, "init", "--bare", remote)
 	desktopGit(t, root, "remote", "add", "origin", remote)
 	tt.Frame()
-	if err := tt.Click("Push tag v1.0.0"); err != nil {
-		t.Fatalf("tag push control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Push tag v1.0.0")
 	tt.Frame()
 	desktopGit(t, remote, "rev-parse", "--verify", "refs/tags/v1.0.0")
 	wheelSourceControl(t, tt, "Delete remote tag v1.0.0")

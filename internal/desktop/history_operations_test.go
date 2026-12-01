@@ -57,25 +57,17 @@ func TestSourceControlCherryPickConflictWorkflowUsesSharedController(t *testing.
 	}
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.CurrentBranch == main })
 	tt.Frame()
-	if err := tt.Click("Cherry-pick commit"); err != nil {
-		t.Fatalf("cherry-pick revision input is missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Cherry-pick commit")
 	tt.Type(pickHead)
-	if err := tt.Click("Cherry Pick"); err != nil {
-		t.Fatalf("Cherry Pick button is missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Cherry Pick")
 	if got := strings.TrimSpace(desktopGit(t, root, "log", "-1", "--format=%s")); got != "pick version" {
 		t.Fatalf("UI cherry-pick subject = %q", got)
 	}
 
 	tt.Frame()
-	if err := tt.Click("Cherry-pick commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Cherry-pick commit")
 	tt.Type(conflictHead)
-	if err := tt.Click("Cherry Pick"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Cherry Pick")
 	tt.Frame()
 	if !tt.HasText("Cherry-pick paused: conflict version") || !tt.HasText("Continue Cherry-pick") || !tt.HasText("Skip Cherry-pick") || !tt.HasText("Abort Cherry-pick") {
 		t.Fatalf("paused cherry-pick controls are missing: %v; revision=%q err=%q notification=%+v head=%q", tt.Texts(), shell.cherryPickRevision, shell.err, controller.Snapshot().Notification, desktopGit(t, root, "log", "-1", "--format=%s"))
@@ -89,18 +81,14 @@ func TestSourceControlCherryPickConflictWorkflowUsesSharedController(t *testing.
 	controller.RefreshSourceControl()
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && len(state.Changes) == 1 })
 	tt.Frame()
-	if err := tt.Click("note.txt"); err != nil {
-		t.Fatalf("conflict selection is missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "note.txt")
 	waitDesktopState(t, controller, func(state app.State) bool { return state.Selected != nil && state.Diff != nil })
 	tt.Frame()
 	if err := tt.Click("Stage"); err != nil {
 		t.Fatalf("conflict Stage is missing: %v", tt.Texts())
 	}
 	tt.Frame()
-	if err := tt.Click("Continue Cherry-pick"); err != nil {
-		t.Fatalf("Continue Cherry-pick is missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Continue Cherry-pick")
 	state := controller.SourceControlState()
 	if state.Operation != nil || len(state.Changes) != 0 {
 		t.Fatalf("UI continued cherry-pick state = operation %+v, changes %+v", state.Operation, state.Changes)
@@ -156,20 +144,14 @@ func TestSourceControlRebaseConfirmationUsesSharedController(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.CurrentBranch == "feature" })
 	tt.Frame()
-	if err := tt.Click("Rebase onto"); err != nil {
-		t.Fatalf("rebase target input is missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Rebase onto")
 	tt.Type(main)
-	if err := tt.Click("Rebase"); err != nil {
-		t.Fatalf("Rebase button is missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Rebase")
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != featureHead {
 		t.Fatalf("cancelled UI rebase changed HEAD to %s", got)
 	}
 	allowRebase = true
-	if err := tt.Click("Rebase"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Rebase")
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD^")); got != mainHead {
 		t.Fatalf("confirmed UI rebase parent = %s, want %s", got, mainHead)
 	}
