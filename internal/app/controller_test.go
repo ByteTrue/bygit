@@ -489,6 +489,115 @@ func TestIgnoreWhitespaceReloadsTheSelectedDiff(t *testing.T) {
 	}
 }
 
+// diffViewLines renders a structured diff as unified-diff lines so it can be
+// compared byte for byte with the output of the same Git diff command.
+func diffViewLines(diff *app.DiffView) []string {
+	var lines []string
+	for _, hunk := range diff.Hunks {
+		lines = append(lines, fmt.Sprintf("@@ -%d,%d +%d,%d @@", hunk.OldStart, hunk.OldLines, hunk.NewStart, hunk.NewLines))
+		for _, line := range hunk.Lines {
+			prefix := " "
+			switch line.Kind {
+			case app.DeletedLine:
+				prefix = "-"
+			case app.AddedLine:
+				prefix = "+"
+			}
+			lines = append(lines, prefix+line.Text)
+		}
+	}
+	return lines
+}
+
+// gitDiffLines keeps the hunk headers and body lines from real git diff output,
+// dropping the file headers that the structured diff does not carry.
+func gitDiffLines(output string) []string {
+	var lines []string
+	for _, line := range strings.Split(output, "\n") {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			lines = append(lines, line)
+		case strings.HasPrefix(line, "--- "), strings.HasPrefix(line, "+++ "):
+			continue
+		case strings.HasPrefix(line, "+"), strings.HasPrefix(line, "-"), strings.HasPrefix(line, " "):
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func TestIgnoreWhitespaceDoubleToggleMatchesGitDiff(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "alpha\nbeta\ngamma\ndelta\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "alpha   \nbeta changed\ngamma\ndelta\n")
+
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+	controller.SelectChange(state.Changes[0])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.DiffLoading && s.Diff != nil && s.Diff.Path == "note.txt"
+	})
+	if len(state.Diff.Hunks) != 1 || state.Diff.IgnoreWhitespace {
+		t.Fatalf("initial diff: %d hunks, ignore whitespace %v", len(state.Diff.Hunks), state.Diff.IgnoreWhitespace)
+	}
+	plainOutput := git(t, root, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", "--unified=3", "--", "note.txt")
+	ignoredOutput := git(t, root, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", "--ignore-all-space", "--unified=3", "--", "note.txt")
+	if got, want := strings.Join(diffViewLines(state.Diff), "\n"), strings.Join(gitDiffLines(plainOutput), "\n"); got != want {
+		t.Fatalf("initial diff does not match git diff:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+	plainSnapshot := state.Diff.Snapshot
+
+	// Two rapid toggles from the plain state must both take effect, returning
+	// to the exact whitespace-sensitive Git output rather than dropping the
+	// second toggle while the first reload is still in flight.
+	controller.ToggleIgnoreWhitespace()
+	controller.ToggleIgnoreWhitespace()
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.DiffLoading && s.Diff != nil
+	})
+	if state.Diff.IgnoreWhitespace {
+		t.Fatal("two rapid toggles left whitespace ignored; the second toggle was dropped")
+	}
+	if got, want := strings.Join(diffViewLines(state.Diff), "\n"), strings.Join(gitDiffLines(plainOutput), "\n"); got != want {
+		t.Fatalf("double-toggle diff does not match git diff:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+	if state.Diff.Snapshot != plainSnapshot {
+		t.Fatalf("double toggle changed diff content: %q -> %q", plainSnapshot, state.Diff.Snapshot)
+	}
+
+	controller.ToggleIgnoreWhitespace()
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.DiffLoading && s.Diff != nil && s.Diff.IgnoreWhitespace
+	})
+	if got, want := strings.Join(diffViewLines(state.Diff), "\n"), strings.Join(gitDiffLines(ignoredOutput), "\n"); got != want {
+		t.Fatalf("ignored-whitespace diff does not match git diff --ignore-all-space:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+
+	// Two rapid toggles from the ignored state must land back on the ignored
+	// content, not on a stale snapshot of the previous load.
+	controller.ToggleIgnoreWhitespace()
+	controller.ToggleIgnoreWhitespace()
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.DiffLoading && s.Diff != nil
+	})
+	if !state.Diff.IgnoreWhitespace {
+		t.Fatal("two rapid toggles from ignored state left whitespace visible")
+	}
+	if got, want := strings.Join(diffViewLines(state.Diff), "\n"), strings.Join(gitDiffLines(ignoredOutput), "\n"); got != want {
+		t.Fatalf("double-toggle ignored diff does not match git diff --ignore-all-space:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestExpandDiffContextLoadsTheWholeFile(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init")

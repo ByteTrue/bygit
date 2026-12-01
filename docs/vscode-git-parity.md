@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 141 |
-| Difference | 0 |
+| Match, including Match (superset) | 140 |
+| Difference | 1 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -123,6 +123,8 @@ The reference diff editor compares index versus working tree for Changes, HEAD v
 index for Staged Changes, and has no earlier version for untracked files. It supports
 inline and side-by-side layouts, automatic width-based layout, collapse unchanged
 regions, whitespace ignoring, editable current side, and an accessible diff viewer.
+bygit deliberately deviates on the default layout: its specification requires split at
+every width, so E12 is a Difference rather than a Match.
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -131,13 +133,13 @@ regions, whitespace ignoring, editable current side, and an accessible diff view
 | E3 | Single-file untracked diff | staging-commits, untracked has no earlier version | Untracked diff is generated as a new-file diff without an earlier commit | internal/app/controller_test.go:630 TestStagedAndUntrackedSelectionsLoadTheirOwnDiffs | Match |
 | E4 | Multi-file diff | package.json:159 git.openAllChanges | ShowMultiDiff loads every changed file with its own diff | internal/app/multi_diff_test.go:10 TestMultiDiffReviewsRealChangesAndOpensEditableSingleDiff | Match |
 | E5 | Split and inline layouts | staging-commits diff layout table | SetDiffLayout switches structured split and inline views | internal/app/controller_test.go:437 TestDiffLayoutCanSwitchBetweenSplitAndInline | Match |
-| E6 | Ignore whitespace | staging-commits, diff editor whitespace option | ToggleIgnoreWhitespace reloads the selected diff with Git whitespace options | internal/app/controller_test.go:462 TestIgnoreWhitespaceReloadsTheSelectedDiff | Match |
+| E6 | Ignore whitespace | staging-commits, diff editor whitespace option | ToggleIgnoreWhitespace reloads the selected diff with Git whitespace options; the toggle flips authoritative controller state, so two rapid toggles still match real git diff output | internal/app/controller_test.go:462 TestIgnoreWhitespaceReloadsTheSelectedDiff; internal/app/controller_test.go:529 TestIgnoreWhitespaceDoubleToggleMatchesGitDiff | Match |
 | E7 | Expand diff context | staging-commits, diff context controls | ExpandDiffContext reloads with the whole file as context | internal/app/controller_test.go:492 TestExpandDiffContextLoadsTheWholeFile | Match |
 | E8 | Edit the current working-tree side and save | staging-commits, editable diff current side | Editable working diff saves through the shared document | internal/app/controller_test.go:659 TestWorkingTreeDiffEditsSaveThroughTheSharedDocument | Match |
 | E9 | Edit the staged index side | staging-commits, Staged Changes comparison | StagedDiffSave updates only the index blob, not the working file | internal/app/controller_test.go:986 TestStagedDiffSaveUpdatesOnlyTheIndexBlob | Match: comparison matches; index save is bygit's explicit behavior |
 | E10 | Rename old path and content origin | staging-commits change list; history rename following | Diff keeps OldPath and rename content origin | internal/app/commit_diff_test.go:53 TestFileHistoryCommitDiffKeepsRenameContentAndOrigin | Match |
 | E11 | Conflict diff with the working resolution | merge-conflicts, conflict editor and diff | Conflict selection loads the working resolution diff with both text sides | internal/app/controller_test.go:529 TestConflictSelectionLoadsWorkingResolutionDiff | Match |
-| E12 | Automatic layout by available width | staging-commits diff layout table, Automatic default | The controller starts in Automatic; a rendered pane narrower than DiffAutoSplitMinWidth (720) resolves to Inline, and 720 or more resolves to Split. Explicit Split or Inline overrides Automatic and survives file switches and reloads. The desktop reports the real diff pane width back to the Controller. | internal/app/diff_reading_test.go:65 TestAutomaticDiffLayoutFollowsViewportWidth; internal/app/diff_reading_test.go:247 TestAutomaticLayoutAndCollapseSurviveLargeDiffReload; internal/desktop/diff_reading_test.go:88 TestDiffLayoutAutomaticFollowsRenderedWidthAndExplicitChoiceWins | Match: width-based default with coexisting explicit choices |
+| E12 | Automatic layout by available width | staging-commits diff layout table, Automatic default | bygit spec.md:161 requires the Diff View to default to split. The controller starts in Split at every width; there is no automatic inline downgrade and no 720 DIP threshold. An explicit Inline choice persists across file switches, Source Control refreshes, and diff reloads. | internal/app/diff_reading_test.go:65 TestDiffLayoutDefaultsToSplitAndExplicitInlinePersists; internal/app/diff_reading_test.go:229 TestDiffLayoutAndCollapseSurviveLargeDiffReload; internal/desktop/diff_reading_test.go:86 TestDiffLayoutDefaultsToSplitOnNarrowViewportAndExplicitInlinePersists | Difference: accepted spec deviation, spec.md:161 requires Split by default; VS Code resolves Automatic from the available width |
 | E13 | Collapse unchanged regions | staging-commits diff editor, Collapse Unchanged Regions | Unchanged regions between hunks collapse with three context lines and expand through SetDiffExpandUnchanged or the toolbar. Expanding and collapsing is presentation-only: Git text, hunks, context expansion, editing, and hunk staging stay intact. | internal/app/diff_reading_test.go:124 TestCollapseUnchangedRegionsKeepsContextAndEditing; internal/app/diff_reading_test.go:168 TestExpandDiffContextAndPresentationCollapseAreIndependent; internal/desktop/diff_reading_test.go:164 TestDiffUnchangedRegionsCollapseExpandAndStageFromCollapsedView | Match: collapse and expand without changing loaded diff content |
 | E14 | Accessible diff viewer | staging-commits, accessible diff viewer actions | MyGo's Diff View exposes added, deleted, and unchanged lines as accessibility nodes. bygit adds F7 and Shift+F7 navigation across change runs, including separate changes that share one Git hunk; each move focuses the run and announces a semantic summary such as "Change 2 of 2: replaced old line 50 with new line 50". | internal/desktop/diff_reading_test.go:223 TestDiffChangeNavigationAnnouncesSemanticChange; internal/desktop/diff_reading_test.go:257 TestDiffChangeNavigationSplitsOneGitHunkIntoChanges; internal/app/diff_reading_test.go:195 TestDiffChangeSummaryDescribesRealGitHunks; internal/app/diff_reading_test.go:217 TestDiffChangeSummarySplitsMergedGitHunkIntoChanges; internal/app/diff_reading_test.go:307 TestDiffChangeSummarySplitsRunsInsideOneHunk; internal/app/diff_reading_test.go:329 TestDiffChangeSummaryWordsAdditionsAndDeletions | Match: headless screen-reader announcements and accessible line nodes; no manual VoiceOver verification, which remains a release gate |
 | E15 | Read-only commit diff, including merge first parent | history and commit inspection | OpenCommitDiff provides structured read-only diffs; merge commits use first parent | internal/app/commit_diff_test.go:11 TestCommitDiffProvidesStructuredReadOnlyDiffForEveryChangedFile; internal/app/commit_diff_test.go:90 TestMergeCommitDiffUsesFirstParentAndShowsMergedChanges | Match |
@@ -428,8 +430,8 @@ No other production behavior was changed by the ticket 25 acceptance pass. Ticke
 commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. Ticket
 31's comparison and inline-blame work is recorded in K9-K11. Ticket 28 limited its
 changes to the remote-sync commands and their desktop controls. Ticket 33's worktree
-force-removal and migration work closed L5 and L6, so no Difference row remains; the
-rationale below records the matched behavior rather than a remaining gap.
+force-removal and migration work closed L5 and L6. E12 remains an accepted Difference
+because spec.md:161 requires Split by default; the rationale below records that deviation.
 
 ## Documented differences and rationale
 
@@ -468,9 +470,11 @@ resolved file and leaves the merge in progress with an explicit commit-or-contin
 this matches VS Code's separate completion action. Merge-skip is excluded because
 Git 2.54.0 has no merge --skip operation, and VS Code's built-in Git has no such command.
 
-Diff layout now follows the available width by default while retaining explicit split and
-inline choices. Unchanged regions collapse and expand independently of context expansion,
-editing, and staging. The diff viewer exposes accessible line nodes, and F7 or Shift+F7
+Diff layout defaults to Split at every width, as required by spec.md:161, instead of
+VS Code's automatic width-based layout. The 720 DIP automatic inline downgrade and its
+width tracking were removed; an explicit Inline choice persists across file switches,
+refreshes, and reloads. Unchanged regions collapse and expand independently of context
+expansion, editing, and staging. The diff viewer exposes accessible line nodes, and F7 or Shift+F7
 moves change by change with a semantic announcement. Inline blame decorates the visible
 range plus a fixed margin and refreshes when toggled or reloaded; it is not continuously
 repainted after external history changes, and edited lines lose attribution until blame
@@ -479,13 +483,14 @@ above rather than folded into a general claim.
 
 ## Follow-up ownership
 
-Every Difference row has been converted to Match by a completed follow-up ticket, so this
-section has no remaining owners and parity is complete. Tickets 25, 26, 27, 28, 29, 30,
-31, 32, and 33 converted C5-C9, D8-D11, F2/F3/F6/F8, G6/G7/G9/G13/G15, G18/J4/J7,
-H11/I22, K9-K11, E12-E14, and L5/L6 to Match. No Difference row remains.
+Every Difference row has an owner. Tickets 25, 26, 27, 28, 29, 30, 31, 32, and 33
+converted C5-C9, D8-D11, F2/F3/F6/F8, G6/G7/G9/G13/G15, G18/J4/J7, H11/I22, E13-E14,
+and L5/L6 to Match. Ticket 39 closed E12 as an accepted spec deviation rather than a
+Match, so E12 remains a Difference with an explicit owner.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
+| 39 (closed: accepted spec deviation, spec.md:161) | E12 |
 
 ## Acceptance commands and result
 
@@ -496,8 +501,9 @@ The acceptance gate was run on 2026-12-01 against the pinned environment above:
 - The root-undo and deleted/renamed evidence was also run directly with -run before the full suite.
 - The D8-D11 commit-option and desktop merge-undo evidence was also run directly with -run.
 - The C5-C9 hunk, selected-line, and batch evidence was also run directly with -run.
-- The E12-E14 automatic layout, collapse, and semantic-announcement evidence was also run
-  directly with -run before the full suite.
+- The E6/E12 double-toggle whitespace, Split default, explicit Inline persistence,
+  collapse, and semantic-announcement evidence was also run directly with -run before the
+  full suite.
 - The ticket 28 remote-sync evidence was run directly with -run, then the full race suite and vet gate were rerun before merge.
 - The K9-K11 branch/tag/remote/arbitrary-commit and merge-base comparisons, inline-blame
   decoration, status-bar history jump, and the existing 5000-commit history dispatch test

@@ -470,13 +470,10 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			if state.Diff == nil {
 				return
 			}
-			if ui.Button(c, "Auto").Disabled(state.Diff.LayoutAutomatic).Clicked() {
-				s.controller.SetDiffLayout(app.Automatic)
-			}
-			if ui.Button(c, "Split").Disabled(!state.Diff.LayoutAutomatic && state.Diff.Layout == app.Split).Clicked() {
+			if ui.Button(c, "Split").Disabled(state.Diff.Layout == app.Split).Clicked() {
 				s.controller.SetDiffLayout(app.Split)
 			}
-			if ui.Button(c, "Inline").Disabled(!state.Diff.LayoutAutomatic && state.Diff.Layout == app.Inline).Clicked() {
+			if ui.Button(c, "Inline").Disabled(state.Diff.Layout == app.Inline).Clicked() {
 				s.controller.SetDiffLayout(app.Inline)
 			}
 			unchangedLabel := "Expand unchanged"
@@ -563,8 +560,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			})
 		}
 		if s.diff != nil {
-			view := editor.DiffView(c, s.diff).Grow(1).FillWidth()
-			s.reportDiffWidth(view)
+			editor.DiffView(c, s.diff).Grow(1).FillWidth()
 			if s.diff.Editable && s.diff.New != nil {
 				_ = s.controller.EditDiff(s.diff.New.String())
 				s.diffTexts[s.diffKey] = s.diff.New.String()
@@ -943,14 +939,6 @@ func areaName(area app.ChangeArea) string {
 
 func diffStateKey(root string, diff *app.DiffView, scope string) string {
 	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", scope, root, diff.Path, diff.OldPath, diff.Area)
-}
-
-// reportDiffWidth feeds the rendered diff width back to the controller so the
-// automatic layout follows the actual pane, not the window.
-func (s *shell) reportDiffWidth(view ui.Element) {
-	if bounds := view.LayoutBounds(); bounds.W > 0 {
-		s.controller.SetDiffViewportWidth(int(bounds.W))
-	}
 }
 
 // announceDiffChange tells assistive technology which change the caret entered.

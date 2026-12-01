@@ -143,7 +143,6 @@ func (s *shell) readOnlyDiff(c *ui.Context, root string, diff *app.DiffView, sco
 	s.syncDiff(root, diff, scope)
 	s.announceDiffChange(c, diff)
 	if s.diff != nil {
-		view := editor.DiffView(c, s.diff).Grow(1).FillWidth()
-		s.reportDiffWidth(view)
+		editor.DiffView(c, s.diff).Grow(1).FillWidth()
 	}
 }

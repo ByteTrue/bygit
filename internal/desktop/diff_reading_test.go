@@ -83,71 +83,70 @@ func frameUntil(t *testing.T, tt *ui.Tester, controller *app.Controller, predica
 	}
 }
 
-func TestDiffLayoutAutomaticFollowsRenderedWidthAndExplicitChoiceWins(t *testing.T) {
+func TestDiffLayoutDefaultsToSplitOnNarrowViewportAndExplicitInlinePersists(t *testing.T) {
 	_, controller, shell, tt := newDiffReadingRig(t)
 	state := frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && !s.DiffLoading && s.Diff.LayoutAutomatic
+		return s.Diff != nil && !s.DiffLoading
 	})
 	if state.Diff.Layout != app.Split {
-		t.Fatalf("wide diff layout = %v, want Split for automatic layout", state.Diff.Layout)
+		t.Fatalf("wide diff layout = %v, want Split", state.Diff.Layout)
 	}
 	if shell.diff == nil || shell.diff.Layout != editor.DiffSplit {
 		t.Fatalf("wide rendered diff layout = %v, want split", shell.diff)
 	}
 
-	tt.SetSize(900, 800)
+	// A narrow rendered pane must not downgrade the default layout to inline.
+	tt.SetSize(600, 800)
 	state = frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && s.Diff.LayoutAutomatic && s.Diff.Layout == app.Inline
+		return s.Diff != nil && !s.DiffLoading
 	})
-	if shell.diff == nil || shell.diff.Layout != editor.DiffUnified {
-		t.Fatalf("narrow rendered diff layout = %v, want inline", shell.diff)
+	if state.Diff.Layout != app.Split {
+		t.Fatalf("narrow diff layout = %v, want Split", state.Diff.Layout)
+	}
+	if shell.diff == nil || shell.diff.Layout != editor.DiffSplit {
+		t.Fatalf("narrow rendered diff layout = %v, want split", shell.diff)
 	}
 
 	tt.SetSize(1200, 800)
-	frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
-	})
+	frameUntil(t, tt, controller, func(s app.State) bool { return s.Diff != nil })
 	wheelSourceControl(t, tt, "Inline")
 	state = frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && !s.Diff.LayoutAutomatic && s.Diff.Layout == app.Inline
-	})
-	wheelSourceControl(t, tt, "Auto")
-	state = frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
-	})
-	tt.SetSize(1400, 800)
-	state = frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
-	})
-	if shell.diff == nil || shell.diff.Layout != editor.DiffSplit {
-		t.Fatalf("automatic wide rendered diff = %v, want split", shell.diff)
-	}
-	tt.SetSize(900, 800)
-	state = frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && s.Diff.LayoutAutomatic && s.Diff.Layout == app.Inline
+		return s.Diff != nil && s.Diff.Layout == app.Inline
 	})
 	if shell.diff == nil || shell.diff.Layout != editor.DiffUnified {
-		t.Fatalf("automatic narrow rendered diff = %v, want inline", shell.diff)
+		t.Fatalf("inline rendered diff layout = %v, want inline", shell.diff)
+	}
+
+	tt.SetSize(600, 800)
+	state = frameUntil(t, tt, controller, func(s app.State) bool {
+		return s.Diff != nil && s.Diff.Layout == app.Inline
+	})
+	if shell.diff == nil || shell.diff.Layout != editor.DiffUnified {
+		t.Fatalf("narrow explicit inline rendered diff layout = %v, want inline", shell.diff)
+	}
+
+	tt.SetSize(1400, 800)
+	frameUntil(t, tt, controller, func(s app.State) bool {
+		return s.Diff != nil && s.Diff.Layout == app.Inline
+	})
+	wheelSourceControl(t, tt, "other.txt")
+	state = frameUntil(t, tt, controller, func(s app.State) bool {
+		return !s.DiffLoading && s.Diff != nil && s.Diff.Path == "other.txt" && s.Diff.Layout == app.Inline
+	})
+	if len(state.Diff.Hunks) != 1 {
+		t.Fatalf("other.txt hunks = %d, want 1", len(state.Diff.Hunks))
 	}
 
 	wheelSourceControl(t, tt, "Split")
 	state = frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && !s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
+		return s.Diff != nil && s.Diff.Layout == app.Split
 	})
-	tt.SetSize(1400, 800)
+	tt.SetSize(600, 800)
 	state = frameUntil(t, tt, controller, func(s app.State) bool {
-		return s.Diff != nil && !s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
+		return s.Diff != nil && s.Diff.Layout == app.Split
 	})
 	if shell.diff == nil || shell.diff.Layout != editor.DiffSplit {
 		t.Fatalf("explicit split rendered diff = %v, want split", shell.diff)
-	}
-
-	wheelSourceControl(t, tt, "other.txt")
-	state = frameUntil(t, tt, controller, func(s app.State) bool {
-		return !s.DiffLoading && s.Diff != nil && s.Diff.Path == "other.txt" && !s.Diff.LayoutAutomatic && s.Diff.Layout == app.Split
-	})
-	if len(state.Diff.Hunks) != 1 {
-		t.Fatalf("other.txt hunks = %d, want 1", len(state.Diff.Hunks))
 	}
 }
 
