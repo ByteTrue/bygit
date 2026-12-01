@@ -60,6 +60,7 @@ const (
 	Staged
 	Untracked
 	Conflicts
+	Stashed
 )
 
 // ChangeStatus describes the path-level Git modification.
@@ -77,10 +78,11 @@ const (
 
 // Change is one classified path in Source Control.
 type Change struct {
-	Path    string
-	OldPath string
-	Area    ChangeArea
-	Status  ChangeStatus
+	Path           string
+	OldPath        string
+	Area           ChangeArea
+	Status         ChangeStatus
+	StashUntracked bool
 }
 
 func (c Change) OldPathOrPath() string {
