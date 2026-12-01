@@ -26,6 +26,7 @@ type shell struct {
 	confirmStashDelete        func(app.StashDeletionConfirmation) (bool, error)
 	confirmTagDelete          func(app.LocalTagDeleteConfirmation) (bool, error)
 	confirmRemoteTagDelete    func(app.RemoteTagDeleteConfirmation) (bool, error)
+	confirmPushAllTags        func(app.PushAllTagsConfirmation) (bool, error)
 	confirmForcePush          func(string, string) (bool, error)
 	confirmRemoteChange       func(app.RemoteChange) (bool, error)
 	confirmWorktreeRemove     func(app.WorktreeRemoveConfirmation) (bool, error)
@@ -44,6 +45,7 @@ type shell struct {
 	remoteBranch              string
 	remoteForceWithLease      bool
 	remoteSetUpstream         bool
+	remoteFollowTags          bool
 	historyPath               string
 	tagName                   string
 	tagTarget                 string
@@ -216,6 +218,14 @@ func newShell(controller *app.Controller) *shell {
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete remote tag?",
 			Message: fmt.Sprintf("Delete %s from %s?", confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmPushAllTags = func(confirmation app.PushAllTagsConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Push all tags?",
+			Message: fmt.Sprintf("Push %d tag(s) to %s?", len(confirmation.Tags), confirmation.Remote), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Push All Tags"}, DefaultButton: 0, CancelButton: 0,
 		})
 		return result.Button == 1, err
 	}

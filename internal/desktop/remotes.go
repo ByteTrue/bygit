@@ -62,6 +62,8 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 	ui.TextInput(c.Key("remote-branch"), &s.remoteBranch).Label("Remote branch").Placeholder("Current branch").FillWidth()
 	ui.Checkbox(c, &s.remoteSetUpstream, "Set upstream")
 	ui.Checkbox(c, &s.remoteForceWithLease, "Force with lease")
+	ui.Checkbox(c, &s.remoteFollowTags, "Follow tags")
+	ui.Text(c, "Branches push only annotated tags reachable from the pushed branch.").FontSize(10).TextColor(t.TextMuted)
 	ui.Row(c).Gap(6).Children(func() {
 		if ui.Button(c, "Pull").Clicked() {
 			s.pullRemote()
@@ -212,7 +214,7 @@ func (s *shell) syncRemote() {
 }
 
 func (s *shell) publishBranch() {
-	options := app.PushOptions{Remote: s.remoteName, Branch: s.remoteBranch, SetUpstream: true}
+	options := app.PushOptions{Remote: s.remoteName, Branch: s.remoteBranch, SetUpstream: true, FollowTags: s.remoteFollowTags}
 	s.run(func() {
 		if err := s.controller.Push(context.Background(), options); err != nil {
 			s.setError(err)
@@ -225,7 +227,7 @@ func (s *shell) publishBranch() {
 func (s *shell) pushRemote() {
 	options := app.PushOptions{
 		Remote: s.remoteName, Branch: s.remoteBranch,
-		SetUpstream: s.remoteSetUpstream, ForceWithLease: s.remoteForceWithLease,
+		SetUpstream: s.remoteSetUpstream, ForceWithLease: s.remoteForceWithLease, FollowTags: s.remoteFollowTags,
 	}
 	s.run(func() {
 		if options.ForceWithLease {

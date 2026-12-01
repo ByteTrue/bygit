@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 123 |
-| Difference | 18 |
+| Match, including Match (superset) | 126 |
+| Difference | 15 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -179,7 +179,7 @@ documentation. The explicit Create only option preserves HEAD when a user wants 
 | G15 | Sync with rebase | repos-remotes, sync rebase command; package.json:747 | Sync always uses the merge pull; no sync-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:509 | Difference: not implemented |
 | G16 | Redact credentials from state and diagnostics | Built-in Git must not expose remote credentials in SCM state | Remote URLs and credential-bearing change impacts are redacted | internal/app/remotes_test.go:147 TestRemoteCredentialsAreRedactedFromStateAndDiagnostics; internal/app/remotes_test.go:286 TestRemoteCredentialURLsAreRedactedInChangeImpact | Match |
 | G17 | Stream remote progress and allow cancellation | Built-in Git reports remote progress; bygit also exposes explicit cancellation | Remote operations stream progress and CancelRemoteOperation stops partial work with diagnostics | internal/app/remote_operations_test.go:335 TestPushStreamsRemoteProgressAndKeepsDiagnostics; internal/app/remote_operations_test.go:384 TestCancelRemoteOperationStopsPushAndReportsPartialDiagnostics | Match (superset): cancellation is explicit |
-| G18 | Push all tags or follow tags | package.json:686 git.pushTags; commands.ts:4240 pushTags | PushTag pushes exactly one named tag; no push-all or follow-tags command exists | internal/app/tags_test.go:113 TestRemoteTagOperationsAreExplicitAndConfirmed; internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Difference: single-tag push only |
+| G18 | Push all tags or follow tags | package.json:686 git.pushTags; commands.ts:4240 pushTags | RequestPushAllTags and ConfirmPushAllTags push every local tag only after a matching nonce; a branch push can follow annotated tags reachable from that branch | internal/app/tags_test.go:208 TestPushAllTagsPushesEveryLocalTagAndKeepsResultThroughRefresh; internal/app/tags_test.go:326 TestPushAllTagsReportsRemoteTagConflictWithoutMovingLocalTag; internal/app/remote_operations_test.go:590 TestPushFollowTagsPublishesOnlyReachableAnnotatedTags; internal/desktop/tags_push_test.go:14 TestTagsPanelPushesAllTagsOnlyAfterConfirmation; internal/desktop/tags_push_test.go:139 TestRemotesFollowTagsCheckboxFollowsReachableAnnotatedTags | Match: push-all-tags and follow-tags are explicit and use real Git refs |
 
 ## H. Stashes
 
@@ -240,10 +240,10 @@ either, so this is excluded rather than presented as a bygit omission.
 | J1 | Create a lightweight tag | package.json:562 git.createTag; commands.ts:3466 | CreateTag with an empty message creates a lightweight tag | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
 | J2 | Create an annotated tag | package.json:562 and 569; commands.ts:3466 | CreateTag with a message creates an annotated tag | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
 | J3 | Delete a local tag after confirmation | package.json:569 git.deleteTag; commands.ts:3471 | RequestDeleteLocalTag and ConfirmDeleteLocalTag require a matching nonce and never touch the remote | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
-| J4 | Push tags to a remote | package.json:686 git.pushTags; commands.ts:4240; git.ts:2617 adds --tags, so the command pushes every tag | PushTag explicitly pushes one named tag to one named remote | internal/app/tags_test.go:113 TestRemoteTagOperationsAreExplicitAndConfirmed | Difference: bygit pushes one tag at a time; VS Code pushes all tags |
+| J4 | Push tags to a remote | package.json:686 git.pushTags; commands.ts:4240; git.ts:2617 adds --tags, so the command pushes every tag | RequestPushAllTags and ConfirmPushAllTags push every local tag with git push --tags only after a matching nonce; no tag is forced and conflicting remote tags fail with diagnostics | internal/app/tags_test.go:208 TestPushAllTagsPushesEveryLocalTagAndKeepsResultThroughRefresh; internal/app/tags_test.go:293 TestPushAllTagsReportsNoTagsWithoutContactingRemote; internal/app/tags_test.go:326 TestPushAllTagsReportsRemoteTagConflictWithoutMovingLocalTag; internal/app/tags_test.go:380 TestPushAllTagsTargetsOnlyTheConfirmedRemote; internal/app/tags_test.go:426 TestPushAllTagsRejectsScopeChangedAfterRequest; internal/desktop/tags_push_test.go:14 TestTagsPanelPushesAllTagsOnlyAfterConfirmation | Match: every tag can be pushed explicitly to the confirmed remote |
 | J5 | Delete a remote tag after confirmation | package.json:605 git.deleteRemoteTag; commands.ts:3850 | RequestDeleteRemoteTag and ConfirmDeleteRemoteTag delete exactly one confirmed remote tag and keep the local tag | internal/app/tags_test.go:113 TestRemoteTagOperationsAreExplicitAndConfirmed | Match |
 | J6 | List and open tags | Built-in Git tag commands and SCM tag actions | ListTags reads local metadata and OpenTag resolves the target commit | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
-| J7 | Follow tags on a branch push | repository.ts:2563 pushFollowTags; git.ts:2617 --follow-tags | Branch push has no follow-tags option | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:181 covers ordinary branch push | Difference: not implemented |
+| J7 | Follow tags on a branch push | repository.ts:2563 pushFollowTags; git.ts:2617 --follow-tags | PushOptions.FollowTags adds --follow-tags to a branch push; only annotated tags reachable from the pushed branch travel | internal/app/remote_operations_test.go:590 TestPushFollowTagsPublishesOnlyReachableAnnotatedTags; internal/app/remote_operations_test.go:622 TestPushWithoutFollowTagsLeavesReachableAnnotatedTagsLocal; internal/desktop/tags_push_test.go:139 TestRemotesFollowTagsCheckboxFollowsReachableAnnotatedTags | Match: reachable annotated tags follow, lightweight tags do not |
 
 ## K. Graph, history, blame, and multi-diff
 
@@ -391,8 +391,9 @@ Cancel, and never fetches implicitly.
 The pull path deliberately forces a merge and does not consult pull.rebase. This avoids
 surprising history rewrites, but it means Pull with rebase and Sync with rebase are absent.
 The push path is force-with-lease only; plain force push is absent by design. Fetch is
-single-remote and has no prune or fetch-all. Push-all-tags and follow-tags are absent;
-tag push is always one explicit tag.
+single-remote and has no prune or fetch-all. Push-all-tags is a separate nonce-confirmed
+command that never forces; branch push can follow only annotated tags reachable from the
+pushed branch.
 
 Undoing a merge commit asks for a separate destructive confirmation that states the merge
 result will be removed; the confirmed action resets to the first parent and keeps the
@@ -411,15 +412,12 @@ differences and are listed individually above rather than folded into a general 
 
 Every remaining Difference row is owned by one of the follow-up tickets below. None is a
 catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Tickets 25 and 26 converted C5-C9 and D8-D11 to
-Match, so their rows were removed rather than left as stale owners.
+documented bygit-specific decision. Tickets 25, 26, 27, and 29 converted C5-C9, D8-D11, F2/F3/F6/F8, and
+G18/J4/J7 to Match, so their rows were removed rather than left as stale owners.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
-| 26: 提交选项补全 | D8, D9, D10, D11 |
-| 27: 分支操作补全 | F2, F3, F6, F8 |
 | 28: 远程同步补全 | G6, G7, G9, G13, G15 |
-| 29: Tag 推送补全 | G18, J4, J7 |
 | 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |
 | 31: 历史比较与内联 Blame | K9, K10, K11 |
 | 32: Diff 阅读增强 | E12, E13, E14 |

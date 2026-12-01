@@ -2,7 +2,10 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"strings"
+
+	"bygit/internal/app"
 )
 
 func (s *shell) showMultiDiff() {
@@ -76,6 +79,37 @@ func (s *shell) pushTag(name string) {
 	}
 	s.run(func() {
 		if err := s.controller.PushTag(context.Background(), remote, name); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) pushAllTags() {
+	remote := strings.TrimSpace(s.remoteName)
+	if remote == "" {
+		remote = "origin"
+	}
+	s.run(func() {
+		confirmation, err := s.controller.RequestPushAllTags(context.Background(), remote)
+		if errors.Is(err, app.ErrNoTagsToPush) {
+			s.update(func() {})
+			return
+		}
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		confirmed, err := s.confirmPushAllTags(confirmation)
+		if err != nil || !confirmed {
+			s.controller.CancelPushAllTags()
+			if err != nil {
+				s.setError(err)
+			}
+			return
+		}
+		if err := s.controller.ConfirmPushAllTags(context.Background(), confirmation); err != nil {
 			s.setError(err)
 			return
 		}

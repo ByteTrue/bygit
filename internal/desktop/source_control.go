@@ -254,9 +254,18 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				ui.TextInput(c.Key("tag-target"), &s.tagTarget).Label("Tag target").Placeholder("HEAD or commit").FillWidth()
 				ui.TextInput(c.Key("tag-message"), &s.tagMessage).Label("Tag message").Placeholder("Empty = lightweight").FillWidth()
 				ui.TextInput(c.Key("remote-name"), &s.remoteName).Label("Remote").Placeholder("origin").FillWidth()
-				if ui.Button(c, "Create Tag").Disabled(strings.TrimSpace(s.tagName) == "").Clicked() {
-					s.createTag()
+				pushRemote := strings.TrimSpace(s.remoteName)
+				if pushRemote == "" {
+					pushRemote = "origin"
 				}
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c, "Create Tag").Disabled(strings.TrimSpace(s.tagName) == "").Clicked() {
+						s.createTag()
+					}
+					if ui.Button(c.Key("push-all-tags"), "Push all tags to "+pushRemote).Clicked() {
+						s.pushAllTags()
+					}
+				})
 				if len(state.Tags) > 0 {
 					ui.Scroll(c).Height(96).FillWidth().Children(func() {
 						ui.Column(c).Gap(3).Children(func() {
