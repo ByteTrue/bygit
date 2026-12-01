@@ -40,6 +40,12 @@ func (c *Controller) SourceControlState() State {
 func cloneState(state State) State {
 	state.Entries = cloneEntries(state.Entries)
 	state.Changes = slices.Clone(state.Changes)
+	state.Stashes = slices.Clone(state.Stashes)
+	state.StashChanges = slices.Clone(state.StashChanges)
+	if state.SelectedStash != nil {
+		selected := *state.SelectedStash
+		state.SelectedStash = &selected
+	}
 	state.Branches = slices.Clone(state.Branches)
 	state.History = slices.Clone(state.History)
 	if state.Version != nil {
@@ -87,6 +93,10 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.IsRepository = false
 	c.state.Loading = false
 	c.state.Changes = nil
+	c.state.Stashes = nil
+	c.pendingStashDeletion = nil
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	c.state.Branches = nil
 	c.state.CurrentBranch = ""
 	c.state.Merge = MergeState{}
@@ -149,13 +159,16 @@ func (c *Controller) RefreshSourceControl() {
 		changes, parseErr := parseGitStatus(result.stdout)
 		var mergeState MergeState
 		var mergeErr error
-		if commandErr == nil && parseErr == nil {
-			mergeState, mergeErr = readMergeState(ctx, root)
-		}
+		var stashes []Stash
 		var branches []Branch
 		var currentBranch string
-		var branchErr error
+		var stashErr, branchErr error
 		if commandErr == nil && parseErr == nil {
+			mergeState, mergeErr = readMergeState(ctx, root)
+			stashes, stashErr = loadStashes(ctx, root)
+			if stashErr != nil {
+				parseErr = stashErr
+			}
 			branches, currentBranch, branchErr = readBranches(ctx, root)
 		}
 		c.mu.Lock()
@@ -167,6 +180,16 @@ func (c *Controller) RefreshSourceControl() {
 		c.state.IsRepository = commandErr == nil && parseErr == nil
 		if commandErr == nil && parseErr == nil && branchErr == nil && mergeErr == nil {
 			c.state.Changes = changes
+			c.state.Stashes = stashes
+			if c.state.SelectedStash != nil && !slices.Contains(stashes, *c.state.SelectedStash) {
+				c.stashVersion++
+				c.diffVersion++
+				c.state.SelectedStash = nil
+				c.state.StashChanges = nil
+				c.state.Selected = nil
+				c.state.Diff = nil
+				c.state.DiffLoading = false
+			}
 			c.state.Branches = branches
 			c.state.CurrentBranch = currentBranch
 			c.state.Merge = mergeState
@@ -205,6 +228,8 @@ func (c *Controller) SelectChange(change Change) {
 		return
 	}
 	selected := change
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	c.state.Selected = &selected
 	c.state.Version = nil
 	c.state.CommitDiff = nil
@@ -348,8 +373,14 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	changes, parseErr := parseGitStatus(result.stdout)
 	var mergeState MergeState
 	var mergeErr error
+	var stashes []Stash
 	if commandErr == nil && parseErr == nil {
 		mergeState, mergeErr = readMergeState(ctx, root)
+		var stashErr error
+		stashes, stashErr = loadStashes(ctx, root)
+		if stashErr != nil {
+			commandErr = stashErr
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -371,7 +402,14 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	}
 	c.state.Changes = changes
 	c.state.Merge = mergeState
+	c.state.Stashes = stashes
 	c.state.Notification = nil
+	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
+		c.signalLocked()
+		return nil
+	}
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	if preferred != nil {
 		for _, candidate := range changes {
 			matchesArea := candidate.Area == preferred.Area || (preferred.Area == WorkingTree && candidate.Area == Untracked)

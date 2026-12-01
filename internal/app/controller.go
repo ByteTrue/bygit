@@ -116,6 +116,9 @@ type State struct {
 	IsRepository               bool
 	Loading                    bool
 	Changes                    []Change
+	Stashes                    []Stash
+	SelectedStash              *Stash
+	StashChanges               []Change
 	Branches                   []Branch
 	CurrentBranch              string
 	Merge                      MergeState
@@ -148,6 +151,7 @@ type Controller struct {
 	savedTexts           map[string]string
 	drafts               map[documentKey]documentDraft
 	pendingDiscard       *DiscardConfirmation
+	pendingStashDeletion *StashDeletionConfirmation
 	pendingBranchDelete  *BranchDeleteConfirmation
 	branchDeleteNonce    uint64
 	diffLayout           DiffLayout
@@ -169,6 +173,7 @@ type Controller struct {
 	closed               bool
 	statusVersion        uint64
 	diffVersion          uint64
+	stashVersion         uint64
 	refreshVersion       uint64
 	updates              chan struct{}
 	ctx                  context.Context
