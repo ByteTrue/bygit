@@ -53,6 +53,9 @@ type Controller struct {
 	mu            sync.RWMutex
 	state         State
 	savedText     string
+	markdownRoot  string
+	markdown      markdownView
+	browser       Browser
 	closed        bool
 	statusVersion uint64
 	diffVersion   uint64
@@ -62,11 +65,15 @@ type Controller struct {
 	wg            sync.WaitGroup
 }
 
-func NewController() *Controller {
+func NewController(browsers ...Browser) *Controller {
+	var browser Browser
+	if len(browsers) != 0 {
+		browser = browsers[0]
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Controller{
 		state: State{Sidebar: SidebarExplorer}, updates: make(chan struct{}, 1),
-		ctx: ctx, cancel: cancel,
+		ctx: ctx, cancel: cancel, browser: browser,
 	}
 }
 
@@ -88,6 +95,10 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("open project: %s is not a directory", root)
 	}
+	canonicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("open project: %w", err)
+	}
 	entries, err := scanDirectory(ctx, root, "")
 	if err != nil {
 		return err
@@ -100,12 +111,15 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.state.Document = Document{}
 	c.resetSourceControlLocked()
 	c.savedText = ""
+	c.markdownRoot = canonicalRoot
+	c.markdown = markdownView{}
 	return nil
 }
 
 func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	c.mu.RLock()
 	root := c.state.Project.Root
+	markdownRoot := c.markdownRoot
 	c.mu.RUnlock()
 	if root == "" {
 		return fmt.Errorf("open document: no project is open")
@@ -115,6 +129,13 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 		return fmt.Errorf("open document: path %q is outside the Project root", relative)
 	}
 	path := filepath.Join(root, clean)
+	if isMarkdownDocument(relative) {
+		resolved, resolveErr := resolveMarkdownPath(markdownRoot, filepath.Join(markdownRoot, "_"), relative)
+		if resolveErr != nil {
+			return fmt.Errorf("open document %s: %w", relative, resolveErr)
+		}
+		path = resolved
+	}
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("open document %s: %w", relative, err)
@@ -130,6 +151,11 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 		Text: string(contents),
 	}
 	c.savedText = string(contents)
+	if isMarkdownDocument(relative) {
+		c.markdown = newMarkdownView(markdownRoot, path, string(contents))
+	} else {
+		c.markdown = markdownView{}
+	}
 	return nil
 }
 
@@ -139,8 +165,14 @@ func (c *Controller) EditDocument(text string) error {
 	if c.state.Document.Path == "" {
 		return fmt.Errorf("edit document: no document is open")
 	}
+	if c.state.Document.Text == text {
+		return nil
+	}
 	c.state.Document.Text = text
 	c.state.Document.Dirty = text != c.savedText
+	if c.markdown.document != nil {
+		c.refreshMarkdownLocked()
+	}
 	return nil
 }
 

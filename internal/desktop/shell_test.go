@@ -60,6 +60,40 @@ func TestExplorerEditorAndSaveShareControllerCommands(t *testing.T) {
 	}
 }
 
+func TestMarkdownPreviewModesUseTheSharedController(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# Native preview\n\nA rendered paragraph.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewController()
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	shell.openProject(root)
+	shell.openDocument("README.md")
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+
+	if controller.MarkdownState().Mode != app.MarkdownSource {
+		t.Fatalf("initial Markdown mode = %q, want source", controller.MarkdownState().Mode)
+	}
+	tt.Click("Preview")
+	tt.Frame()
+	if controller.MarkdownState().Mode != app.MarkdownPreview || !tt.HasText("Native preview") || !tt.HasText("A rendered paragraph.") {
+		t.Fatalf("Preview did not render through the controller: mode=%q texts=%v", controller.MarkdownState().Mode, tt.Texts())
+	}
+	tt.Click("Split")
+	tt.Frame()
+	if controller.MarkdownState().Mode != app.MarkdownSplit {
+		t.Fatalf("Split mode = %q", controller.MarkdownState().Mode)
+	}
+	tt.Click("Source")
+	tt.Frame()
+	if controller.MarkdownState().Mode != app.MarkdownSource {
+		t.Fatalf("Source mode = %q", controller.MarkdownState().Mode)
+	}
+}
+
 func TestBackgroundCommandsInvalidateTheNativeView(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {

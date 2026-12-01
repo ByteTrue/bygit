@@ -10,8 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type systemBrowser struct{}
+
+func (systemBrowser) OpenURL(url string) error {
+	return mygo.Shell.OpenExternal(url)
+}
+
 func main() {
-	controller := app.NewController()
+	controller := app.NewController(systemBrowser{})
 	shell := desktop.NewShell(controller)
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
