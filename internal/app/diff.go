@@ -178,14 +178,7 @@ func projectPath(root, name string) (string, error) {
 }
 
 func gitCommandError(result gitResult, err error) error {
-	parts := make([]string, 0, 2)
-	if output := strings.TrimSpace(result.stdout); output != "" {
-		parts = append(parts, output)
-	}
-	if output := strings.TrimSpace(result.stderr); output != "" {
-		parts = append(parts, output)
-	}
-	detail := strings.Join(parts, "\n")
+	detail := strings.TrimSpace(result.stdout + "\n" + result.stderr)
 	if detail == "" {
 		detail = err.Error()
 	}
