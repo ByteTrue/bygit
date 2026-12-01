@@ -193,7 +193,9 @@ func (c *Controller) RefreshSourceControl() {
 			c.state.Branches = branches
 			c.state.CurrentBranch = currentBranch
 			c.state.Merge = mergeState
-			c.state.Notification = nil
+			if c.state.Notification != nil && c.state.Notification.Summary == "Source Control could not read Git status" {
+				c.state.Notification = nil
+			}
 		} else {
 			err := parseErr
 			if commandErr != nil {

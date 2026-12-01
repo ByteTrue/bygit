@@ -88,6 +88,13 @@ func TestMergeConflictExposesRealMergeStateAndEditableMarkers(t *testing.T) {
 	if !state.Merge.InProgress || state.Merge.Head != featureHead {
 		t.Fatalf("merge state = %+v, want MERGE_HEAD %q", state.Merge, featureHead)
 	}
+	controller.RefreshSourceControl()
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading
+	})
+	if state.Notification == nil || state.Notification.Summary != "Could not merge feature" {
+		t.Fatalf("background refresh erased merge diagnostic: %+v", state.Notification)
+	}
 	var conflict *app.Change
 	for i := range state.Changes {
 		if state.Changes[i].Path == "file.txt" && state.Changes[i].Area == app.Conflicts {
