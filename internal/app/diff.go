@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -52,6 +53,10 @@ type DiffView struct {
 	IgnoreWhitespace bool
 	ContextLines     int
 	Binary           bool
+	Editable         bool
+	Dirty            bool
+	OldText          string
+	CurrentText      string
 	Hunks            []DiffHunk
 }
 
@@ -98,12 +103,66 @@ func loadDiff(ctx context.Context, root string, change Change, ignoreWhitespace 
 		diff.Binary = true
 		return diff, nil
 	}
+	if err := loadDiffTexts(ctx, root, change, diff); err != nil {
+		return nil, err
+	}
+	diff.Editable = true
 	hunks, err := parseUnifiedDiff(result.stdout)
 	if err != nil {
 		return nil, fmt.Errorf("load diff for %s: %w", change.Path, err)
 	}
 	diff.Hunks = hunks
 	return diff, nil
+}
+
+func loadDiffTexts(ctx context.Context, root string, change Change, diff *DiffView) error {
+	readBlob := func(revision, path string, missingOK bool) (string, error) {
+		result, err := runGit(ctx, root, "show", revision+":"+path)
+		if err != nil {
+			if missingOK {
+				return "", nil
+			}
+			return "", gitCommandError(result, err)
+		}
+		return result.stdout, nil
+	}
+	var err error
+	switch change.Area {
+	case WorkingTree:
+		diff.OldText, err = readBlob("", change.Path, change.Status == Added)
+	case Staged:
+		diff.OldText, err = readBlob("HEAD", change.OldPathOrPath(), change.Status == Added)
+	case Conflicts:
+		diff.OldText, err = readBlob(":2", change.Path, false)
+	case Untracked:
+		diff.OldText = ""
+	}
+	if err != nil {
+		return fmt.Errorf("load original text for %s: %w", change.Path, err)
+	}
+	if change.Area == Staged {
+		if change.Status == Deleted {
+			diff.CurrentText = ""
+		} else {
+			diff.CurrentText, err = readBlob("", change.Path, false)
+		}
+	} else if change.Status == Deleted {
+		diff.CurrentText = ""
+	} else {
+		path, pathErr := projectPath(root, change.Path)
+		if pathErr != nil {
+			return pathErr
+		}
+		contents, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return fmt.Errorf("read current text for %s: %w", change.Path, readErr)
+		}
+		diff.CurrentText = string(contents)
+	}
+	if err != nil {
+		return fmt.Errorf("load current text for %s: %w", change.Path, err)
+	}
+	return nil
 }
 
 func projectPath(root, name string) (string, error) {

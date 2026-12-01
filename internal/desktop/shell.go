@@ -18,10 +18,13 @@ type shell struct {
 	pickProject func() ([]string, error)
 	editor      *editor.State
 	editorPath  string
+	editorArea  app.ChangeArea
 	expanded    map[string]bool
 	err         string
 	diff        *editor.DiffState
 	diffKey     string
+	diffStates  map[string]*editor.DiffState
+	diffTexts   map[string]string
 	diagnostics bool
 }
 
@@ -31,6 +34,8 @@ func newShell(controller *app.Controller) *shell {
 		run:        func(fn func()) { go fn() },
 		update:     func(fn func()) { fn() },
 		expanded:   make(map[string]bool),
+		diffStates: make(map[string]*editor.DiffState),
+		diffTexts:  make(map[string]string),
 	}
 	s.pickProject = func() ([]string, error) {
 		return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: s.window, Directory: true, Title: "Open Project"})
@@ -192,13 +197,14 @@ func (s *shell) syncEditor(document app.Document) {
 		s.editorPath = ""
 		return
 	}
-	if s.editor != nil && s.editorPath == document.Path {
+	if s.editor != nil && s.editorPath == document.Path && s.editorArea == document.Area {
 		return
 	}
 	buffer := editor.NewBuffer(document.Text)
 	buffer.SetLanguage(editor.LanguageFor(document.Path))
 	s.editor = &editor.State{Buffer: buffer, SoftWrap: true}
 	s.editorPath = document.Path
+	s.editorArea = document.Area
 }
 
 func (s *shell) chooseProject() {
@@ -240,6 +246,10 @@ func (s *shell) openDocument(path string) {
 }
 
 func (s *shell) save() {
+	if s.controller.Snapshot().Sidebar == app.SidebarSourceControl && s.diff != nil {
+		s.saveDiff()
+		return
+	}
 	if s.editor == nil {
 		return
 	}
@@ -252,6 +262,24 @@ func (s *shell) save() {
 		s.update(func() {
 			if s.editor != nil && !s.controller.Snapshot().Document.Dirty {
 				s.editor.Buffer.MarkSaved()
+			}
+		})
+	})
+}
+
+func (s *shell) saveDiff() {
+	if s.diff == nil || s.diff.New == nil || !s.diff.Editable {
+		return
+	}
+	_ = s.controller.EditDiff(s.diff.New.String())
+	s.run(func() {
+		if err := s.controller.SaveDiff(context.Background()); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			if s.diff != nil && s.diff.New != nil && !s.controller.Snapshot().Document.Dirty {
+				s.diff.New.MarkSaved()
 			}
 		})
 	})
