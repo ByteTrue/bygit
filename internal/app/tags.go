@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -174,6 +176,116 @@ func (c *Controller) PushTag(ctx context.Context, remote, name string) error {
 	c.publishNotificationLocked(&Notification{Summary: "Pushed tag " + name + " to " + remote, Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
+	return nil
+}
+
+// ErrNoTagsToPush reports that no remote was contacted because the repository has no local tags.
+var ErrNoTagsToPush = errors.New("no tags to push")
+
+// PushAllTagsConfirmation describes an explicit, cancelable push of every local tag.
+type PushAllTagsConfirmation struct {
+	Remote string
+	Tags   []string
+	Impact string
+	nonce  uint64
+}
+
+// RequestPushAllTags creates a pending all-tags confirmation without contacting a remote.
+// It returns ErrNoTagsToPush after publishing an informational result when there is nothing to push.
+func (c *Controller) RequestPushAllTags(ctx context.Context, remote string) (PushAllTagsConfirmation, error) {
+	remote = strings.TrimSpace(remote)
+	if remote == "" {
+		return PushAllTagsConfirmation{}, fmt.Errorf("push all tags: remote is required")
+	}
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	c.mu.RLock()
+	root := c.state.Project.Root
+	c.mu.RUnlock()
+	tags, err := readTags(ctx, root)
+	if err != nil {
+		return PushAllTagsConfirmation{}, fmt.Errorf("push all tags: %w", err)
+	}
+	names := tagNames(tags)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Project.Root != root || c.closed {
+		return PushAllTagsConfirmation{}, fmt.Errorf("push all tags: Project changed")
+	}
+	if len(names) == 0 {
+		c.publishNotificationLocked(&Notification{
+			Summary: "No tags to push to " + remote,
+			Detail:  "There are no local tags. Nothing was sent to the remote.",
+			Success: true,
+		}, notificationOperation)
+		c.signalLocked()
+		return PushAllTagsConfirmation{}, fmt.Errorf("%w for %s", ErrNoTagsToPush, remote)
+	}
+	c.pushAllTagsNonce++
+	confirmation := PushAllTagsConfirmation{
+		Remote: remote,
+		Tags:   names,
+		Impact: fmt.Sprintf("Push %d local tag(s) to remote %s: %s. Existing remote tags are updated only when Git accepts them without force; conflicting tags are rejected. Local tags and branches are not changed. Cancel is the safe default.", len(names), remote, summarizeTagNames(names)),
+		nonce:  c.pushAllTagsNonce,
+	}
+	c.pendingPushAllTags = &confirmation
+	return confirmation, nil
+}
+
+func tagNames(tags []Tag) []string {
+	names := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		names = append(names, tag.Name)
+	}
+	return names
+}
+
+func summarizeTagNames(names []string) string {
+	const limit = 8
+	if len(names) <= limit {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s, and %d more", strings.Join(names[:limit], ", "), len(names)-limit)
+}
+
+// CancelPushAllTags invalidates the pending all-tags confirmation without network access.
+func (c *Controller) CancelPushAllTags() {
+	c.mu.Lock()
+	c.pendingPushAllTags = nil
+	c.mu.Unlock()
+}
+
+// ConfirmPushAllTags pushes every local tag to exactly the confirmed remote without force.
+func (c *Controller) ConfirmPushAllTags(ctx context.Context, confirmation PushAllTagsConfirmation) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	c.mu.Lock()
+	pending := c.pendingPushAllTags
+	if pending == nil || pending.nonce != confirmation.nonce || pending.Remote != confirmation.Remote || !slices.Equal(pending.Tags, confirmation.Tags) {
+		c.mu.Unlock()
+		return fmt.Errorf("push all tags: confirmation is no longer pending")
+	}
+	c.pendingPushAllTags = nil
+	root := c.state.Project.Root
+	c.mu.Unlock()
+	tags, err := readTags(ctx, root)
+	if err != nil {
+		return fmt.Errorf("push all tags: confirm local tags: %w", err)
+	}
+	if !slices.Equal(tagNames(tags), confirmation.Tags) {
+		return fmt.Errorf("push all tags: local tags changed since the confirmation was requested")
+	}
+	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "push-tags", Remote: confirmation.Remote, Running: true, Progress: "Pushing tags to " + confirmation.Remote + "…"})
+	result, err := c.runRemoteGit(operationCtx, root, "push", "--progress", "--tags", "--", confirmation.Remote)
+	canceled := operationCtx.Err()
+	finish()
+	if err != nil {
+		if canceled != nil {
+			return c.publishRemoteCancellation("Tag push canceled", result, err, canceled)
+		}
+		return c.publishGitError("Could not push tags to "+confirmation.Remote, result, err)
+	}
+	c.publishRemoteSuccess("Pushed all tags to "+confirmation.Remote, result)
 	return nil
 }
 

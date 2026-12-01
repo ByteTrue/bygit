@@ -96,13 +96,28 @@ type FileVersion struct {
 	Text   string
 }
 
-// CommitDiff is the read-only patch for a project or file history commit.
+// CommitDiff is the read-only patch for a project or file history commit or
+// for an explicit comparison between two commits.
 type CommitDiff struct {
-	Commit string
-	Base   string
-	Path   string
-	Patch  string
-	Files  []CommitFileDiff
+	Commit    string
+	Base      string
+	BaseLabel string
+	MergeBase bool
+	Path      string
+	Patch     string
+	Files     []CommitFileDiff
+}
+
+// ShowCommitInHistory loads real Git history and selects one commit in it, so
+// attribution can jump to the Commit Graph without a separate history view.
+func (c *Controller) ShowCommitInHistory(ctx context.Context, commit string) error {
+	if err := c.ShowProjectHistory(ctx); err != nil {
+		return err
+	}
+	if err := c.SelectHistoryCommit(commit); err != nil {
+		return c.publishHistoryError("Could not show commit in history", err)
+	}
+	return nil
 }
 
 // OpenHistoryVersion reads a blob without modifying the working tree or editor drafts.

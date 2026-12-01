@@ -26,6 +26,7 @@ type shell struct {
 	confirmStashDelete        func(app.StashDeletionConfirmation) (bool, error)
 	confirmTagDelete          func(app.LocalTagDeleteConfirmation) (bool, error)
 	confirmRemoteTagDelete    func(app.RemoteTagDeleteConfirmation) (bool, error)
+	confirmPushAllTags        func(app.PushAllTagsConfirmation) (bool, error)
 	confirmForcePush          func(string, string) (bool, error)
 	confirmRemoteChange       func(app.RemoteChange) (bool, error)
 	confirmWorktreeRemove     func(app.WorktreeRemoveConfirmation) (bool, error)
@@ -44,7 +45,9 @@ type shell struct {
 	remoteBranch              string
 	remoteForceWithLease      bool
 	remoteSetUpstream         bool
+	remoteFollowTags          bool
 	historyPath               string
+	compareRef                string
 	tagName                   string
 	tagTarget                 string
 	tagMessage                string
@@ -219,6 +222,14 @@ func newShell(controller *app.Controller) *shell {
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete remote tag?",
 			Message: fmt.Sprintf("Delete %s from %s?", confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmPushAllTags = func(confirmation app.PushAllTagsConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Push all tags?",
+			Message: fmt.Sprintf("Push %d tag(s) to %s?", len(confirmation.Tags), confirmation.Remote), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Push All Tags"}, DefaultButton: 0, CancelButton: 0,
 		})
 		return result.Button == 1, err
 	}
@@ -472,7 +483,7 @@ func (s *shell) view(c *ui.Context) {
 			})
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.tabs(c, state.Documents, state.Document.Path)
-				s.documentHeader(c, state.Document, state.Messages)
+				s.documentHeader(c, state, state.Messages)
 				if len(state.Recoveries) > 0 {
 					s.recoveryComparison(c, state.Recoveries[0])
 				} else if s.editor != nil {
@@ -482,6 +493,9 @@ func (s *shell) view(c *ui.Context) {
 						ui.Text(c, state.Messages.SelectFile).FontSize(16)
 						ui.Text(c, state.Messages.FileOpenHint).TextColor(t.TextMuted)
 					})
+				}
+				if s.editor != nil {
+					s.inlineBlameStatus(c, state)
 				}
 			})
 		})
@@ -610,7 +624,8 @@ func (s *shell) recoveryComparison(c *ui.Context, recovery app.Recovery) {
 	})
 }
 
-func (s *shell) documentHeader(c *ui.Context, document app.Document, messages app.Messages) {
+func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Messages) {
+	document := state.Document
 	t := c.Theme()
 	ui.Row(c).Height(46).Padding(6, 12).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		name := messages.NoFileSelected
@@ -623,6 +638,15 @@ func (s *shell) documentHeader(c *ui.Context, document app.Document, messages ap
 		ui.Text(c, name).Grow(1)
 		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
 		s.markdownModeControls(c)
+		if document.Path != "" {
+			label := "Inline Blame"
+			if state.InlineBlame != nil && state.InlineBlame.Path == document.Path {
+				label = "Hide Blame"
+			}
+			if ui.Button(c.Key("inline-blame-toggle"), label).Clicked() {
+				s.toggleInlineBlame(document.Path)
+			}
+		}
 		if ui.Button(c, messages.Save).Disabled(document.Path == "" || !document.Dirty).Clicked() {
 			s.save()
 		}

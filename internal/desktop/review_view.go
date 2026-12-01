@@ -74,7 +74,20 @@ func (s *shell) multiDiffView(c *ui.Context, state app.State) {
 
 func (s *shell) commitDiffView(c *ui.Context, state app.State) {
 	ui.Row(c).Height(46).Padding(6, 12).Children(func() {
-		ui.Text(c, "Commit diff "+shortRevision(state.CommitDiff.Commit)+" · first-parent comparison").Grow(1)
+		diff := state.CommitDiff
+		title := "Commit diff " + shortRevision(diff.Commit) + " · first-parent comparison"
+		if diff.MergeBase {
+			title = "Compare " + shortRevision(diff.Commit) + " with merge base of " + diff.BaseLabel + " · base " + shortRevision(diff.Base)
+		} else if diff.BaseLabel != "" {
+			title = "Compare " + shortRevision(diff.Commit) + " with " + diff.BaseLabel + " · base " + shortRevision(diff.Base)
+		}
+		ui.Text(c, title).Grow(1)
+		if ui.Button(c.Key("commit-diff-split"), "Split").Clicked() {
+			s.controller.SetCommitDiffLayout(app.Split)
+		}
+		if ui.Button(c.Key("commit-diff-inline"), "Inline").Clicked() {
+			s.controller.SetCommitDiffLayout(app.Inline)
+		}
 	})
 	if len(state.CommitDiff.Files) == 0 {
 		ui.Text(c, "No changes for this path").Padding(12, 12)
@@ -90,7 +103,11 @@ func (s *shell) commitDiffView(c *ui.Context, state app.State) {
 						title = file.OldPath + " → " + file.Path
 					}
 					ui.Text(c, fmt.Sprintf("%s · %s", title, statusName(file.Status))).Height(32).Padding(6, 8)
-					s.readOnlyDiff(c, state.Project.Root, file.Diff, "commit:"+state.CommitDiff.Commit)
+					scope := "commit:" + state.CommitDiff.Commit
+					if state.CommitDiff.BaseLabel != "" {
+						scope = "compare:" + state.CommitDiff.BaseLabel + ":" + state.CommitDiff.Commit
+					}
+					s.readOnlyDiff(c, state.Project.Root, file.Diff, scope)
 				})
 			}
 		})

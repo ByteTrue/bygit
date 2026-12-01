@@ -123,6 +123,11 @@ func cloneState(state State) State {
 		blame.Lines = slices.Clone(state.Blame.Lines)
 		state.Blame = &blame
 	}
+	if state.InlineBlame != nil {
+		blame := *state.InlineBlame
+		blame.Lines = slices.Clone(state.InlineBlame.Lines)
+		state.InlineBlame = &blame
+	}
 	state.Diff = cloneDiff(state.Diff)
 	if state.MergeEditor != nil {
 		editor := *state.MergeEditor
@@ -189,6 +194,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Version = nil
 	c.state.CommitDiff = nil
 	c.state.Blame = nil
+	c.state.InlineBlame = nil
 	c.state.MultiDiff = nil
 	c.state.Selected = nil
 	c.state.Diff = nil
@@ -586,6 +592,23 @@ func (c *Controller) SetDiffExpandUnchanged(expand bool) {
 	}
 	c.diffExpandUnchanged = expand
 	c.state.Diff.ExpandUnchanged = expand
+	c.signalLocked()
+}
+
+// SetCommitDiffLayout switches a read-only commit or comparison diff between
+// split and inline without re-reading Git objects.
+func (c *Controller) SetCommitDiffLayout(layout DiffLayout) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.state.CommitDiff == nil {
+		return
+	}
+	c.diffLayout = layout
+	for i := range c.state.CommitDiff.Files {
+		if c.state.CommitDiff.Files[i].Diff != nil {
+			c.state.CommitDiff.Files[i].Diff.Layout = layout
+		}
+	}
 	c.signalLocked()
 }
 
