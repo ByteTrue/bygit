@@ -29,387 +29,393 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				s.controller.RefreshProject()
 			}
 		})
-		ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)
-		if state.IsRepository {
-			ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
-			if s.showWorktrees {
-				s.worktreeControls(c)
-				return
-			}
-			s.remoteControls(c, state)
-			if len(state.Submodules) > 0 {
-				ui.Text(c, "Submodules").FontSize(11).Bold().Padding(4, 2)
-				ui.Column(c).Gap(3).FillWidth().Children(func() {
-					for _, submodule := range state.Submodules {
-						submodule := submodule
-						ui.Text(c, submodule.Path).FontSize(11).Bold()
-						ui.Text(c, "Submodule: "+submodule.State.Label()).FontSize(10)
-						if submodule.Detail != "" {
-							ui.Text(c, submodule.Detail).FontSize(10).TextColor(t.TextMuted)
-						}
-						if submodule.Resolution != "" {
-							ui.Text(c, submodule.Resolution).FontSize(10).TextColor(t.TextMuted)
-						}
-						if submodule.State == app.SubmoduleClean || submodule.State == app.SubmoduleModified || submodule.State == app.SubmoduleConflicted {
-							if ui.Button(c.Key("open-submodule-"+submodule.Path), "Open as Project").Clicked() {
-								s.openSubmoduleProject(submodule.Path)
-							}
-						}
+		// The title and its toggles stay in place; everything else scrolls,
+		// so controls below the fold remain reachable in short windows.
+		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(&s.sourceControlScroll).Children(func() {
+			ui.Column(c).Gap(4).FillWidth().Children(func() {
+				ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)
+				if state.IsRepository {
+					ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
+					if s.showWorktrees {
+						s.worktreeControls(c)
+						return
 					}
-				})
-			}
-			ui.Row(c).Gap(4).Children(func() {
-				ui.Column(c).Grow(1).Children(func() {
-					ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
-				})
-				ui.Column(c).Grow(1).Children(func() {
-					ui.TextInput(c.Key("branch-start-point"), &s.branchStartPoint).Label("Start point").Placeholder("Branch, tag, or remote").FillWidth()
-				})
-			})
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Checkbox(c, &s.branchCreateOnly, "Create only")
-				if ui.Button(c, "New Branch").Clicked() {
-					s.createBranch()
-				}
-				if ui.Button(c, "Rename Current").Disabled(state.CurrentBranch == "").Clicked() {
-					s.renameCurrentBranch()
-				}
-			})
-			if state.Merge.InProgress {
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, "Continue Merge").Disabled(s.mergeRunning).Clicked() {
-						s.continueMerge()
-					}
-					if ui.Button(c, "Abort Merge").Disabled(s.mergeRunning).Clicked() {
-						s.abortMerge()
-					}
-				})
-
-				ui.Text(c, "Merge in progress: "+shortRevision(state.Merge.Head)).FontSize(11).TextColor(t.TextMuted)
-			}
-			if s.mergeVisible {
-				ui.TextInput(c.Key("merge-revision"), &s.mergeRevision).Label("Merge revision").Placeholder("Branch, tag, or commit").FillWidth().Disabled(s.mergeRunning)
-				ui.Checkbox(c, &s.mergeFFOnly, "Fast-forward only").Disabled(s.mergeRunning)
-				ui.Checkbox(c, &s.mergeNoFF, "No fast-forward").Disabled(s.mergeRunning)
-				ui.Checkbox(c, &s.mergeSquash, "Squash").Disabled(s.mergeRunning)
-				ui.Checkbox(c, &s.mergeNoVerify, "Merge No Verify").Disabled(s.mergeRunning)
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, "Merge").Disabled(s.mergeRunning).Clicked() {
-						s.merge()
-					}
-					if ui.Button(c, "Cancel Merge").Disabled(s.mergeRunning).Clicked() {
-						s.mergeVisible = false
-					}
-				})
-			}
-			ui.Scroll(c).Height(100).FillWidth().Children(func() {
-				ui.Column(c).Gap(3).Children(func() {
-					for _, branch := range state.Branches {
-						branch := branch
-						ui.Row(c).Gap(4).Children(func() {
-							if ui.Button(c.Key("switch-branch-"+branch.Name), branch.Name).Clicked() {
-								s.switchBranch(branch.Name)
-							}
-							if branch.Upstream != "" {
-								ui.Text(c, branch.Upstream).FontSize(10).TextColor(t.TextMuted).Grow(1)
-							}
-							if ui.Button(c.Key("delete-branch-"+branch.Name), "Delete "+branch.Name).Clicked() {
-								s.deleteBranch(branch.Name)
+					s.remoteControls(c, state)
+					if len(state.Submodules) > 0 {
+						ui.Text(c, "Submodules").FontSize(11).Bold().Padding(4, 2)
+						ui.Column(c).Gap(3).FillWidth().Children(func() {
+							for _, submodule := range state.Submodules {
+								submodule := submodule
+								ui.Text(c, submodule.Path).FontSize(11).Bold()
+								ui.Text(c, "Submodule: "+submodule.State.Label()).FontSize(10)
+								if submodule.Detail != "" {
+									ui.Text(c, submodule.Detail).FontSize(10).TextColor(t.TextMuted)
+								}
+								if submodule.Resolution != "" {
+									ui.Text(c, submodule.Resolution).FontSize(10).TextColor(t.TextMuted)
+								}
+								if submodule.State == app.SubmoduleClean || submodule.State == app.SubmoduleModified || submodule.State == app.SubmoduleConflicted {
+									if ui.Button(c.Key("open-submodule-"+submodule.Path), "Open as Project").Clicked() {
+										s.openSubmoduleProject(submodule.Path)
+									}
+								}
 							}
 						})
 					}
-				})
-			})
-			ui.Row(c).Gap(4).Children(func() {
-				if ui.Button(c, "History").Clicked() {
-					s.showProjectHistory()
-				}
-				if ui.Button(c, "Tags").Clicked() {
-					s.showTags = !s.showTags
-					if s.showTags {
-						s.listTags()
-					}
-				}
-				if ui.Button(c, "Multi-Diff").Clicked() {
-					s.showMultiDiff()
-				}
-			})
-			ui.Row(c).Gap(4).Children(func() {
-				if ui.Button(c, "File History").Disabled(s.historyPath == "").Clicked() {
-					s.showFileHistory()
-				}
-				if ui.Button(c, "Blame").Disabled(s.historyPath == "").Clicked() {
-					s.showBlame()
-				}
-				if ui.Button(c, "Merge…").Disabled(s.mergeRunning).Clicked() {
-					s.mergeVisible = !s.mergeVisible
-				}
-			})
-			if state.Operation == nil {
-				ui.Row(c).Gap(6).Children(func() {
-					ui.Column(c).Grow(1).Gap(4).Children(func() {
-						ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label("Rebase onto").Placeholder("Target branch or commit").FillWidth()
-						if ui.Button(c, "Rebase").Disabled(s.rebaseTarget == "").Clicked() {
-							s.rebase()
+					ui.Row(c).Gap(4).Children(func() {
+						ui.Column(c).Grow(1).Children(func() {
+							ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
+						})
+						ui.Column(c).Grow(1).Children(func() {
+							ui.TextInput(c.Key("branch-start-point"), &s.branchStartPoint).Label("Start point").Placeholder("Branch, tag, or remote").FillWidth()
+						})
+					})
+					ui.Row(c).Gap(6).Children(func() {
+						ui.Checkbox(c, &s.branchCreateOnly, "Create only")
+						if ui.Button(c, "New Branch").Clicked() {
+							s.createBranch()
+						}
+						if ui.Button(c, "Rename Current").Disabled(state.CurrentBranch == "").Clicked() {
+							s.renameCurrentBranch()
 						}
 					})
-					ui.Column(c).Grow(1).Gap(4).Children(func() {
-						ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label("Cherry-pick commit").Placeholder("Commit to apply").FillWidth()
-						if ui.Button(c, "Cherry Pick").Disabled(s.cherryPickRevision == "").Clicked() {
-							s.cherryPick()
-						}
-					})
-				})
-			}
-			if operation := state.Operation; operation != nil {
-				name := "Cherry-pick"
-				if operation.Kind == app.OperationRebase {
-					name = "Rebase"
-				}
-				ui.Text(c, name+" paused: "+operation.Subject).Bold()
-				progress := shortRevision(operation.Commit)
-				if operation.Total > 0 {
-					progress = fmt.Sprintf("%d/%d · %s", operation.Step, operation.Total, progress)
-				}
-				ui.Text(c, progress).FontSize(11).TextColor(t.TextMuted)
-				ui.Row(c).Gap(4).Children(func() {
-					if ui.Button(c, "Continue "+name).Clicked() {
-						s.continueHistoryOperation(operation.Kind)
-					}
-					if ui.Button(c, "Skip "+name).Clicked() {
-						s.skipHistoryOperation(operation.Kind)
-					}
-				})
-				ui.Row(c).Gap(4).Children(func() {
-					if ui.Button(c, "Abort "+name).Clicked() {
-						s.abortHistoryOperation(operation.Kind)
-					}
-				})
-			}
-			ui.TextInput(c.Key("history-path"), &s.historyPath).Label("History path").Placeholder("Project-relative file").FillWidth()
-			if state.History != nil && len(state.History) == 0 {
-				ui.Text(c, "No history for this file").TextColor(t.TextMuted)
-			}
-			if len(state.History) > 0 {
-				ui.Row(c).Children(func() {
-					ui.Text(c, "Commit Graph").FontSize(11).Bold().Grow(1)
-					if state.HistorySelection != "" {
-						ui.Text(c, "Selected "+shortRevision(state.HistorySelection)).FontSize(10).TextColor(t.TextMuted)
-					}
-				})
-				ui.TextInput(c.Key("compare-ref"), &s.compareRef).Label("Compare with").Placeholder("Branch, tag, or ref").FillWidth()
-				ui.Row(c).Gap(4).Children(func() {
-					disabled := state.HistorySelection == "" || strings.TrimSpace(s.compareRef) == ""
-					if ui.Button(c, "Compare").Disabled(disabled).Clicked() {
-						s.compareHistoryCommit(state.HistorySelection, false)
-					}
-					if ui.Button(c, "Merge Base").Disabled(disabled).Clicked() {
-						s.compareHistoryCommit(state.HistorySelection, true)
-					}
-				})
-				graph := state.HistoryGraph
-				ui.Scroll(c).Height(120).FillWidth().TrackScroll(&s.historyScroll).Children(func() {
-					ui.Column(c).Gap(3).Children(func() {
-						for index, commit := range state.History {
-							commit := commit
-							prefix := "*"
-							laneCount := 1
-							references := commit.References
-							if graph != nil && index < len(graph.Rows) && graph.Rows[index].Commit == commit.Hash {
-								row := graph.Rows[index]
-								if row.Prefix != "" {
-									prefix = row.Prefix
-								}
-								if len(row.References) > 0 {
-									references = row.References
-								}
-								laneCount = graph.LaneCount
+					if state.Merge.InProgress {
+						ui.Row(c).Gap(6).Children(func() {
+							if ui.Button(c, "Continue Merge").Disabled(s.mergeRunning).Clicked() {
+								s.continueMerge()
 							}
-							parents := make([]string, len(commit.Parents))
-							for i, parent := range commit.Parents {
-								parents[i] = shortRevision(parent)
+							if ui.Button(c, "Abort Merge").Disabled(s.mergeRunning).Clicked() {
+								s.abortMerge()
 							}
-							parentLabel := "root"
-							if len(parents) > 0 {
-								parentLabel = strings.Join(parents, ", ")
+						})
+
+						ui.Text(c, "Merge in progress: "+shortRevision(state.Merge.Head)).FontSize(11).TextColor(t.TextMuted)
+					}
+					if s.mergeVisible {
+						ui.TextInput(c.Key("merge-revision"), &s.mergeRevision).Label("Merge revision").Placeholder("Branch, tag, or commit").FillWidth().Disabled(s.mergeRunning)
+						ui.Checkbox(c, &s.mergeFFOnly, "Fast-forward only").Disabled(s.mergeRunning)
+						ui.Checkbox(c, &s.mergeNoFF, "No fast-forward").Disabled(s.mergeRunning)
+						ui.Checkbox(c, &s.mergeSquash, "Squash").Disabled(s.mergeRunning)
+						ui.Checkbox(c, &s.mergeNoVerify, "Merge No Verify").Disabled(s.mergeRunning)
+						ui.Row(c).Gap(6).Children(func() {
+							if ui.Button(c, "Merge").Disabled(s.mergeRunning).Clicked() {
+								s.merge()
 							}
-							subject := commit.Subject
-							if commit.Hash == state.HistorySelection {
-								subject = "● " + subject
+							if ui.Button(c, "Cancel Merge").Disabled(s.mergeRunning).Clicked() {
+								s.mergeVisible = false
 							}
-							ui.Row(c).Gap(4).Children(func() {
-								ui.Text(c, prefix).Font("Menlo").FontSize(11).Width(float32(7 * max(1, 2*laneCount-1))).TextColor(t.TextMuted)
-								ui.Column(c).Gap(1).Grow(1).Children(func() {
-									if ui.Button(c.Key("history-select-"+commit.Hash), subject).Clicked() {
-										s.selectHistoryCommit(commit.Hash)
+						})
+					}
+					ui.Scroll(c).Height(100).FillWidth().Children(func() {
+						ui.Column(c).Gap(3).Children(func() {
+							for _, branch := range state.Branches {
+								branch := branch
+								ui.Row(c).Gap(4).Children(func() {
+									if ui.Button(c.Key("switch-branch-"+branch.Name), branch.Name).Clicked() {
+										s.switchBranch(branch.Name)
 									}
-									ui.Text(c, fmt.Sprintf("%s · Parents: %s", shortRevision(commit.Hash), parentLabel)).FontSize(10).TextColor(t.TextMuted)
-									if len(references) > 0 {
-										ui.Text(c, "Refs: "+strings.Join(references, ", ")).FontSize(10).TextColor(t.TextMuted)
+									if branch.Upstream != "" {
+										ui.Text(c, branch.Upstream).FontSize(10).TextColor(t.TextMuted).Grow(1)
+									}
+									if ui.Button(c.Key("delete-branch-"+branch.Name), "Delete "+branch.Name).Clicked() {
+										s.deleteBranch(branch.Name)
+									}
+								})
+							}
+						})
+					})
+					ui.Row(c).Gap(4).Children(func() {
+						if ui.Button(c, "History").Clicked() {
+							s.showProjectHistory()
+						}
+						if ui.Button(c, "Tags").Clicked() {
+							s.showTags = !s.showTags
+							if s.showTags {
+								s.listTags()
+							}
+						}
+						if ui.Button(c, "Multi-Diff").Clicked() {
+							s.showMultiDiff()
+						}
+					})
+					ui.Row(c).Gap(4).Children(func() {
+						if ui.Button(c, "File History").Disabled(s.historyPath == "").Clicked() {
+							s.showFileHistory()
+						}
+						if ui.Button(c, "Blame").Disabled(s.historyPath == "").Clicked() {
+							s.showBlame()
+						}
+						if ui.Button(c, "Merge…").Disabled(s.mergeRunning).Clicked() {
+							s.mergeVisible = !s.mergeVisible
+						}
+					})
+					if state.Operation == nil {
+						ui.Row(c).Gap(6).Children(func() {
+							ui.Column(c).Grow(1).Gap(4).Children(func() {
+								ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label("Rebase onto").Placeholder("Target branch or commit").FillWidth()
+								if ui.Button(c, "Rebase").Disabled(s.rebaseTarget == "").Clicked() {
+									s.rebase()
+								}
+							})
+							ui.Column(c).Grow(1).Gap(4).Children(func() {
+								ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label("Cherry-pick commit").Placeholder("Commit to apply").FillWidth()
+								if ui.Button(c, "Cherry Pick").Disabled(s.cherryPickRevision == "").Clicked() {
+									s.cherryPick()
+								}
+							})
+						})
+					}
+					if operation := state.Operation; operation != nil {
+						name := "Cherry-pick"
+						if operation.Kind == app.OperationRebase {
+							name = "Rebase"
+						}
+						ui.Text(c, name+" paused: "+operation.Subject).Bold()
+						progress := shortRevision(operation.Commit)
+						if operation.Total > 0 {
+							progress = fmt.Sprintf("%d/%d · %s", operation.Step, operation.Total, progress)
+						}
+						ui.Text(c, progress).FontSize(11).TextColor(t.TextMuted)
+						ui.Row(c).Gap(4).Children(func() {
+							if ui.Button(c, "Continue "+name).Clicked() {
+								s.continueHistoryOperation(operation.Kind)
+							}
+							if ui.Button(c, "Skip "+name).Clicked() {
+								s.skipHistoryOperation(operation.Kind)
+							}
+						})
+						ui.Row(c).Gap(4).Children(func() {
+							if ui.Button(c, "Abort "+name).Clicked() {
+								s.abortHistoryOperation(operation.Kind)
+							}
+						})
+					}
+					ui.TextInput(c.Key("history-path"), &s.historyPath).Label("History path").Placeholder("Project-relative file").FillWidth()
+					if state.History != nil && len(state.History) == 0 {
+						ui.Text(c, "No history for this file").TextColor(t.TextMuted)
+					}
+					if len(state.History) > 0 {
+						ui.Row(c).Children(func() {
+							ui.Text(c, "Commit Graph").FontSize(11).Bold().Grow(1)
+							if state.HistorySelection != "" {
+								ui.Text(c, "Selected "+shortRevision(state.HistorySelection)).FontSize(10).TextColor(t.TextMuted)
+							}
+						})
+						ui.TextInput(c.Key("compare-ref"), &s.compareRef).Label("Compare with").Placeholder("Branch, tag, or ref").FillWidth()
+						ui.Row(c).Gap(4).Children(func() {
+							disabled := state.HistorySelection == "" || strings.TrimSpace(s.compareRef) == ""
+							if ui.Button(c, "Compare").Disabled(disabled).Clicked() {
+								s.compareHistoryCommit(state.HistorySelection, false)
+							}
+							if ui.Button(c, "Merge Base").Disabled(disabled).Clicked() {
+								s.compareHistoryCommit(state.HistorySelection, true)
+							}
+						})
+						graph := state.HistoryGraph
+						ui.Scroll(c).Height(120).FillWidth().TrackScroll(&s.historyScroll).Children(func() {
+							ui.Column(c).Gap(3).Children(func() {
+								for index, commit := range state.History {
+									commit := commit
+									prefix := "*"
+									laneCount := 1
+									references := commit.References
+									if graph != nil && index < len(graph.Rows) && graph.Rows[index].Commit == commit.Hash {
+										row := graph.Rows[index]
+										if row.Prefix != "" {
+											prefix = row.Prefix
+										}
+										if len(row.References) > 0 {
+											references = row.References
+										}
+										laneCount = graph.LaneCount
+									}
+									parents := make([]string, len(commit.Parents))
+									for i, parent := range commit.Parents {
+										parents[i] = shortRevision(parent)
+									}
+									parentLabel := "root"
+									if len(parents) > 0 {
+										parentLabel = strings.Join(parents, ", ")
+									}
+									subject := commit.Subject
+									if commit.Hash == state.HistorySelection {
+										subject = "● " + subject
 									}
 									ui.Row(c).Gap(4).Children(func() {
-										if ui.Button(c.Key("commit-diff-"+commit.Hash), "Diff "+shortRevision(commit.Hash)).Clicked() {
-											s.openCommitDiff(commit.Hash)
-										}
-										if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), "Version "+shortRevision(commit.Hash)).Clicked() {
-											s.openHistoryVersion(commit.Hash)
-										}
+										ui.Text(c, prefix).Font("Menlo").FontSize(11).Width(float32(7 * max(1, 2*laneCount-1))).TextColor(t.TextMuted)
+										ui.Column(c).Gap(1).Grow(1).Children(func() {
+											if ui.Button(c.Key("history-select-"+commit.Hash), subject).Clicked() {
+												s.selectHistoryCommit(commit.Hash)
+											}
+											ui.Text(c, fmt.Sprintf("%s · Parents: %s", shortRevision(commit.Hash), parentLabel)).FontSize(10).TextColor(t.TextMuted)
+											if len(references) > 0 {
+												ui.Text(c, "Refs: "+strings.Join(references, ", ")).FontSize(10).TextColor(t.TextMuted)
+											}
+											ui.Row(c).Gap(4).Children(func() {
+												if ui.Button(c.Key("commit-diff-"+commit.Hash), "Diff "+shortRevision(commit.Hash)).Clicked() {
+													s.openCommitDiff(commit.Hash)
+												}
+												if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), "Version "+shortRevision(commit.Hash)).Clicked() {
+													s.openHistoryVersion(commit.Hash)
+												}
+											})
+										})
 									})
+								}
+							})
+						})
+					}
+					if s.showTags {
+						ui.TextInput(c.Key("tag-name"), &s.tagName).Label("Tag name").Placeholder("v1.0.0").FillWidth()
+						ui.TextInput(c.Key("tag-target"), &s.tagTarget).Label("Tag target").Placeholder("HEAD or commit").FillWidth()
+						ui.TextInput(c.Key("tag-message"), &s.tagMessage).Label("Tag message").Placeholder("Empty = lightweight").FillWidth()
+						ui.TextInput(c.Key("remote-name"), &s.remoteName).Label("Remote").Placeholder("origin").FillWidth()
+						pushRemote := strings.TrimSpace(s.remoteName)
+						if pushRemote == "" {
+							pushRemote = "origin"
+						}
+						ui.Row(c).Gap(6).Children(func() {
+							if ui.Button(c, "Create Tag").Disabled(strings.TrimSpace(s.tagName) == "").Clicked() {
+								s.createTag()
+							}
+							if ui.Button(c.Key("push-all-tags"), "Push all tags to "+pushRemote).Clicked() {
+								s.pushAllTags()
+							}
+						})
+						if len(state.Tags) > 0 {
+							ui.Scroll(c).Height(96).FillWidth().Children(func() {
+								ui.Column(c).Gap(3).Children(func() {
+									for _, tag := range state.Tags {
+										tag := tag
+										kind := "lightweight"
+										if tag.Annotated {
+											kind = "annotated"
+										}
+										label := tag.Name + " · " + kind
+										if tag.Subject != "" {
+											label += " · " + tag.Subject
+										}
+										if tag.TargetCommit != "" {
+											label += " · " + shortRevision(tag.TargetCommit)
+										}
+										ui.Text(c, label).FontSize(10)
+										ui.Row(c).Gap(3).Children(func() {
+											if ui.Button(c.Key("tag-diff-"+tag.Name), "Tag diff "+tag.Name).Clicked() {
+												s.openTag(tag.Name)
+											}
+											if ui.Button(c.Key("delete-tag-"+tag.Name), "Delete tag "+tag.Name).Clicked() {
+												s.deleteLocalTag(tag.Name)
+											}
+										})
+										ui.Row(c).Gap(3).Children(func() {
+											if ui.Button(c.Key("push-tag-"+tag.Name), "Push tag "+tag.Name).Clicked() {
+												s.pushTag(tag.Name)
+											}
+											if ui.Button(c.Key("delete-remote-tag-"+tag.Name), "Delete remote tag "+tag.Name).Clicked() {
+												s.deleteRemoteTag(tag.Name)
+											}
+										})
+									}
 								})
 							})
 						}
-					})
-				})
-			}
-			if s.showTags {
-				ui.TextInput(c.Key("tag-name"), &s.tagName).Label("Tag name").Placeholder("v1.0.0").FillWidth()
-				ui.TextInput(c.Key("tag-target"), &s.tagTarget).Label("Tag target").Placeholder("HEAD or commit").FillWidth()
-				ui.TextInput(c.Key("tag-message"), &s.tagMessage).Label("Tag message").Placeholder("Empty = lightweight").FillWidth()
-				ui.TextInput(c.Key("remote-name"), &s.remoteName).Label("Remote").Placeholder("origin").FillWidth()
-				pushRemote := strings.TrimSpace(s.remoteName)
-				if pushRemote == "" {
-					pushRemote = "origin"
+					}
 				}
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, "Create Tag").Disabled(strings.TrimSpace(s.tagName) == "").Clicked() {
-						s.createTag()
+				if !state.Loading && !state.IsRepository {
+					ui.Text(c, "This Project is not a Git repository.").TextColor(t.TextMuted)
+				}
+				if state.IsRepository {
+					ui.TextInput(c.Key("commit-message"), &s.commitMessage).Label("Commit message").Placeholder("Message").FillWidth().Disabled(s.commitRunning)
+					ui.Row(c).Gap(8).Children(func() {
+						ui.Checkbox(c, &s.commitAll, "Commit All").Disabled(s.commitRunning)
+						ui.Checkbox(c, &s.commitAmend, "Amend").Disabled(s.commitRunning)
+						ui.Checkbox(c, &s.commitEmpty, "Empty").Disabled(s.commitRunning)
+					})
+					ui.Row(c).Gap(8).Children(func() {
+						ui.Checkbox(c, &s.commitNoVerify, "No Verify").Disabled(s.commitRunning)
+						ui.Checkbox(c, &s.commitSignOff, "Sign-off").Disabled(s.commitRunning)
+					})
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "Commit").Disabled(s.commitRunning).Clicked() {
+							s.commitChanges()
+						}
+						if ui.Button(c, "Undo Commit").Disabled(s.commitRunning).Clicked() {
+							s.undoCommit()
+						}
+					})
+					ui.TextInput(c.Key("stash-message"), &s.stashMessage).Label("Stash message").Placeholder("Optional message").FillWidth().Disabled(s.stashRunning)
+					ui.Checkbox(c, &s.stashStagedOnly, "Staged changes only").Disabled(s.stashRunning)
+					if s.stashStagedOnly {
+						s.stashIncludeUntracked = false
 					}
-					if ui.Button(c.Key("push-all-tags"), "Push all tags to "+pushRemote).Clicked() {
-						s.pushAllTags()
+					ui.Checkbox(c, &s.stashIncludeUntracked, "Include untracked").Disabled(s.stashRunning || s.stashStagedOnly)
+					if ui.Button(c, "Stash").Disabled(s.stashRunning).Clicked() {
+						s.createStash()
 					}
-				})
-				if len(state.Tags) > 0 {
-					ui.Scroll(c).Height(96).FillWidth().Children(func() {
-						ui.Column(c).Gap(3).Children(func() {
-							for _, tag := range state.Tags {
-								tag := tag
-								kind := "lightweight"
-								if tag.Annotated {
-									kind = "annotated"
-								}
-								label := tag.Name + " · " + kind
-								if tag.Subject != "" {
-									label += " · " + tag.Subject
-								}
-								if tag.TargetCommit != "" {
-									label += " · " + shortRevision(tag.TargetCommit)
-								}
-								ui.Text(c, label).FontSize(10)
-								ui.Row(c).Gap(3).Children(func() {
-									if ui.Button(c.Key("tag-diff-"+tag.Name), "Tag diff "+tag.Name).Clicked() {
-										s.openTag(tag.Name)
-									}
-									if ui.Button(c.Key("delete-tag-"+tag.Name), "Delete tag "+tag.Name).Clicked() {
-										s.deleteLocalTag(tag.Name)
-									}
-								})
-								ui.Row(c).Gap(3).Children(func() {
-									if ui.Button(c.Key("push-tag-"+tag.Name), "Push tag "+tag.Name).Clicked() {
-										s.pushTag(tag.Name)
-									}
-									if ui.Button(c.Key("delete-remote-tag-"+tag.Name), "Delete remote tag "+tag.Name).Clicked() {
-										s.deleteRemoteTag(tag.Name)
-									}
-								})
+					stageable, staged := false, false
+					for _, change := range state.Changes {
+						switch change.Area {
+						case app.WorkingTree, app.Untracked, app.Conflicts:
+							stageable = true
+						case app.Staged:
+							staged = true
+						}
+					}
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "Stage All").Disabled(s.batchRunning || !stageable).Clicked() {
+							s.stageAll()
+						}
+						if ui.Button(c, "Unstage All").Disabled(s.batchRunning || !staged).Clicked() {
+							s.unstageAll()
+						}
+					})
+				}
+				if state.IsRepository && !state.Loading && len(state.Changes) == 0 {
+					ui.Text(c, "No changes").TextColor(t.TextMuted)
+				}
+				ui.Column(c).Grow(1).FillWidth().Children(func() {
+					lastArea := app.ChangeArea(255)
+					for _, change := range state.Changes {
+						if change.Area != lastArea {
+							ui.Text(c, areaName(change.Area)).FontSize(11).Bold().Padding(4, 2)
+							lastArea = change.Area
+						}
+						change := change
+						ui.Row(c).Gap(4).Children(func() {
+							if ui.Button(c, change.Path).FillWidth().Clicked() {
+								s.controller.SelectChange(change)
+							}
+							if change.Submodule != app.SubmoduleNone && change.Submodule != app.SubmoduleClean {
+								ui.Text(c, "Submodule: "+change.Submodule.Label()).FontSize(10).TextColor(t.TextMuted)
 							}
 						})
-					})
-				}
-			}
-		}
-		if !state.Loading && !state.IsRepository {
-			ui.Text(c, "This Project is not a Git repository.").TextColor(t.TextMuted)
-		}
-		if state.IsRepository {
-			ui.TextInput(c.Key("commit-message"), &s.commitMessage).Label("Commit message").Placeholder("Message").FillWidth().Disabled(s.commitRunning)
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Checkbox(c, &s.commitAll, "Commit All").Disabled(s.commitRunning)
-				ui.Checkbox(c, &s.commitAmend, "Amend").Disabled(s.commitRunning)
-				ui.Checkbox(c, &s.commitEmpty, "Empty").Disabled(s.commitRunning)
-			})
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Checkbox(c, &s.commitNoVerify, "No Verify").Disabled(s.commitRunning)
-				ui.Checkbox(c, &s.commitSignOff, "Sign-off").Disabled(s.commitRunning)
-			})
-			ui.Row(c).Gap(6).Children(func() {
-				if ui.Button(c, "Commit").Disabled(s.commitRunning).Clicked() {
-					s.commitChanges()
-				}
-				if ui.Button(c, "Undo Commit").Disabled(s.commitRunning).Clicked() {
-					s.undoCommit()
-				}
-			})
-			ui.TextInput(c.Key("stash-message"), &s.stashMessage).Label("Stash message").Placeholder("Optional message").FillWidth().Disabled(s.stashRunning)
-			ui.Checkbox(c, &s.stashStagedOnly, "Staged changes only").Disabled(s.stashRunning)
-			if s.stashStagedOnly {
-				s.stashIncludeUntracked = false
-			}
-			ui.Checkbox(c, &s.stashIncludeUntracked, "Include untracked").Disabled(s.stashRunning || s.stashStagedOnly)
-			if ui.Button(c, "Stash").Disabled(s.stashRunning).Clicked() {
-				s.createStash()
-			}
-			stageable, staged := false, false
-			for _, change := range state.Changes {
-				switch change.Area {
-				case app.WorkingTree, app.Untracked, app.Conflicts:
-					stageable = true
-				case app.Staged:
-					staged = true
-				}
-			}
-			ui.Row(c).Gap(6).Children(func() {
-				if ui.Button(c, "Stage All").Disabled(s.batchRunning || !stageable).Clicked() {
-					s.stageAll()
-				}
-				if ui.Button(c, "Unstage All").Disabled(s.batchRunning || !staged).Clicked() {
-					s.unstageAll()
-				}
-			})
-		}
-		if state.IsRepository && !state.Loading && len(state.Changes) == 0 {
-			ui.Text(c, "No changes").TextColor(t.TextMuted)
-		}
-		ui.Column(c).Grow(1).FillWidth().Children(func() {
-			lastArea := app.ChangeArea(255)
-			for _, change := range state.Changes {
-				if change.Area != lastArea {
-					ui.Text(c, areaName(change.Area)).FontSize(11).Bold().Padding(4, 2)
-					lastArea = change.Area
-				}
-				change := change
-				ui.Row(c).Gap(4).Children(func() {
-					if ui.Button(c, change.Path).FillWidth().Clicked() {
-						s.controller.SelectChange(change)
-					}
-					if change.Submodule != app.SubmoduleNone && change.Submodule != app.SubmoduleClean {
-						ui.Text(c, "Submodule: "+change.Submodule.Label()).FontSize(10).TextColor(t.TextMuted)
 					}
 				})
-			}
-		})
-		if state.Loading {
-			ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
-		}
-		if len(state.Stashes) > 0 {
-			ui.Text(c, "Stashes").FontSize(11).Bold().Padding(4, 2)
-			for _, stash := range state.Stashes {
-				stash := stash
-				ui.Row(c).Gap(4).Children(func() {
-					if ui.Button(c, stash.Reference).Clicked() {
-						s.controller.SelectStash(stash)
-					}
-					ui.Text(c, stash.Message).FontSize(11).Grow(1)
-				})
-				if state.SelectedStash != nil && *state.SelectedStash == stash {
-					for _, change := range state.StashChanges {
-						change := change
-						if ui.Button(c, "  "+change.Path).FillWidth().Clicked() {
-							s.controller.SelectStashChange(change)
+				if state.Loading {
+					ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
+				}
+				if len(state.Stashes) > 0 {
+					ui.Text(c, "Stashes").FontSize(11).Bold().Padding(4, 2)
+					for _, stash := range state.Stashes {
+						stash := stash
+						ui.Row(c).Gap(4).Children(func() {
+							if ui.Button(c, stash.Reference).Clicked() {
+								s.controller.SelectStash(stash)
+							}
+							ui.Text(c, stash.Message).FontSize(11).Grow(1)
+						})
+						if state.SelectedStash != nil && *state.SelectedStash == stash {
+							for _, change := range state.StashChanges {
+								change := change
+								if ui.Button(c, "  "+change.Path).FillWidth().Clicked() {
+									s.controller.SelectStashChange(change)
+								}
+							}
 						}
 					}
 				}
-			}
-		}
+			})
+		})
 	})
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		if state.Version != nil || state.CommitDiff != nil {

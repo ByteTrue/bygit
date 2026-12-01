@@ -58,6 +58,8 @@ type shell struct {
 	historyEditor             *editor.State
 	historyKey                string
 	historyScroll             ui.ScrollState
+	sourceControlScroll       ui.ScrollState
+	sidebar                   app.Sidebar
 	editor                    *editor.State
 	editorPath                string
 	editorText                string
@@ -391,6 +393,12 @@ func (s *shell) view(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyK, openCommands)
 	c.OnShortcut(0, ui.KeyEscape, func() { s.page = "" })
 	state := s.controller.Snapshot()
+	// Entering a sidebar shows it from its start, so a short window's
+	// scroll position from an earlier visit does not hide its title.
+	if state.Sidebar != s.sidebar {
+		s.sidebar = state.Sidebar
+		s.sourceControlScroll.Y = 0
+	}
 	if state.Diff != nil && !state.Diff.Binary {
 		c.OnShortcut(0, ui.KeyF7, func() { s.navigateDiffChange(1) })
 		c.OnShortcut(ui.Shift, ui.KeyF7, func() { s.navigateDiffChange(-1) })

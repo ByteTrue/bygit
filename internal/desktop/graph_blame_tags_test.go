@@ -144,19 +144,13 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 	}
 	tt.Frame()
 	desktopGit(t, remote, "rev-parse", "--verify", "refs/tags/v1.0.0")
-	if err := tt.Click("Delete remote tag v1.0.0"); err != nil {
-		t.Fatalf("remote tag delete control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Delete remote tag v1.0.0")
 	tt.Frame()
 	desktopGit(t, remote, "rev-parse", "--verify", "refs/tags/v1.0.0")
 	allowRemoteDelete = true
-	if err := tt.Click("Tag diff v1.0.0"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Tag diff v1.0.0")
 	tt.Frame()
-	if err := tt.Click("Delete remote tag v1.0.0"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete remote tag v1.0.0")
 	tt.Frame()
 	if output, err := exec.Command("git", "-C", remote, "rev-parse", "--verify", "refs/tags/v1.0.0").CombinedOutput(); err == nil {
 		t.Fatalf("confirmed UI remote tag deletion retained ref: %s", output)
@@ -164,18 +158,12 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 	desktopGit(t, root, "rev-parse", "--verify", "refs/tags/v1.0.0")
 
 	tt.Frame()
-	if err := tt.Click("Delete tag v1.0.0"); err != nil {
-		t.Fatalf("tag delete control missing: %v", tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Delete tag v1.0.0")
 	desktopGit(t, root, "rev-parse", "--verify", "refs/tags/v1.0.0")
 	allowDelete = true
-	if err := tt.Click("Tag diff v1.0.0"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Tag diff v1.0.0")
 	tt.Frame()
-	if err := tt.Click("Delete tag v1.0.0"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete tag v1.0.0")
 	tt.Frame()
 	cmd := exec.Command("git", "-C", root, "rev-parse", "--verify", "refs/tags/v1.0.0")
 	if output, err := cmd.CombinedOutput(); err == nil {

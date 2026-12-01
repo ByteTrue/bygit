@@ -55,12 +55,8 @@ func TestSourceControlStashLifecycleUsesSharedController(t *testing.T) {
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 2 })
 	shell.stashMessage = "from UI"
 	tt.Frame()
-	if err := tt.Click("Include untracked"); err != nil {
-		t.Fatalf("untracked scope is missing: %v; texts=%v", err, tt.Texts())
-	}
-	if err := tt.Click("Stash"); err != nil {
-		t.Fatalf("Stash command is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Include untracked")
+	wheelSourceControl(t, tt, "Stash")
 	if got := desktopGit(t, root, "stash", "list"); got == "" {
 		t.Fatal("UI did not create a real Git stash")
 	}
@@ -68,9 +64,7 @@ func TestSourceControlStashLifecycleUsesSharedController(t *testing.T) {
 		t.Fatalf("UI scope did not include untracked file: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("stash@{0}"); err != nil {
-		t.Fatalf("stash list entry is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "stash@{0}")
 	waitDesktopState(t, controller, func(s app.State) bool {
 		return s.SelectedStash != nil && !s.DiffLoading && s.Diff != nil
 	})
@@ -110,16 +104,12 @@ func TestSourceControlStashLifecycleUsesSharedController(t *testing.T) {
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 1 })
 	shell.stashMessage = "delete me"
 	tt.Frame()
-	if err := tt.Click("Stash"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Stash")
 	if state := controller.Snapshot(); len(state.Stashes) != 1 {
 		t.Fatalf("second UI Stash did not create an entry; running=%v message=%q notification=%+v", shell.stashRunning, shell.stashMessage, state.Notification)
 	}
 	tt.Frame()
-	if err := tt.Click("stash@{0}"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "stash@{0}")
 	waitDesktopState(t, controller, func(s app.State) bool { return s.SelectedStash != nil && s.Diff != nil })
 	tt.Frame()
 	shell.confirmStashDelete = func(app.StashDeletionConfirmation) (bool, error) { return false, nil }
