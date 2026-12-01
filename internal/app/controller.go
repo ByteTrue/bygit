@@ -189,6 +189,8 @@ type Controller struct {
 	forcePushNonce            uint64
 	pendingWorktreeRemove     *WorktreeRemoveConfirmation
 	worktreeRemoveNonce       uint64
+	pendingWorktreeMigration  *WorktreeMigrationConfirmation
+	worktreeMigrationNonce    uint64
 	diffLayout                DiffLayout
 	diffViewportWidth         int
 	diffExpandUnchanged       bool

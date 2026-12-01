@@ -50,6 +50,14 @@ func (s *shell) worktreeControls(c *ui.Context) {
 			s.removeWorktree()
 		}
 	})
+	ui.Row(c).Gap(6).Children(func() {
+		if ui.Button(c, "Force Remove Worktree").Disabled(s.selectedWorktree == "").Clicked() {
+			s.forceRemoveWorktree()
+		}
+		if ui.Button(c, "Migrate Changes to Target").Disabled(s.selectedWorktree == "").Clicked() {
+			s.migrateWorktreeChanges()
+		}
+	})
 }
 
 func worktreeLabel(worktree app.Worktree) string {
@@ -183,6 +191,69 @@ func (s *shell) removeWorktree() {
 			return
 		}
 		s.update(func() { s.selectedWorktree = "" })
+		s.refreshWorktrees()
+	})
+}
+
+func (s *shell) forceRemoveWorktree() {
+	path := s.selectedWorktree
+	if path == "" {
+		return
+	}
+	s.run(func() {
+		confirmation, err := s.controller.RequestForceRemoveWorktree(context.Background(), path)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		confirmed, err := s.confirmWorktreeForceRemove(confirmation)
+		if err != nil || !confirmed {
+			s.controller.CancelRemoveWorktree()
+			if err != nil {
+				s.setError(err)
+			}
+			return
+		}
+		confirmed, err = s.confirmWorktreeForceRemoveFinal(confirmation)
+		if err != nil || !confirmed {
+			s.controller.CancelRemoveWorktree()
+			if err != nil {
+				s.setError(err)
+			}
+			return
+		}
+		if err := s.controller.ConfirmRemoveWorktree(context.Background(), confirmation); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() { s.selectedWorktree = "" })
+		s.refreshWorktrees()
+	})
+}
+
+func (s *shell) migrateWorktreeChanges() {
+	target := s.selectedWorktree
+	if target == "" {
+		return
+	}
+	s.run(func() {
+		confirmation, err := s.controller.RequestMigrateWorktreeChanges(context.Background(), target)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		confirmed, err := s.confirmWorktreeMigration(confirmation)
+		if err != nil || !confirmed {
+			s.controller.CancelMigrateWorktreeChanges()
+			if err != nil {
+				s.setError(err)
+			}
+			return
+		}
+		if err := s.controller.ConfirmMigrateWorktreeChanges(context.Background(), confirmation); err != nil {
+			s.setError(err)
+			return
+		}
 		s.refreshWorktrees()
 	})
 }

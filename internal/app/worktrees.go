@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -210,15 +211,31 @@ func (c *Controller) AddWorktree(ctx context.Context, path, branch string) (Work
 }
 
 // WorktreeRemoveConfirmation describes a safe, cancelable removal request.
+// Force is only set by RequestForceRemoveWorktree: it permanently discards the
+// checkout's uncommitted changes, while the branch and its commits remain.
 type WorktreeRemoveConfirmation struct {
 	Path   string
 	Branch string
 	Impact string
+	Force  bool
 	nonce  uint64
+	head   string
+	status string
 }
 
 // RequestRemoveWorktree validates eligibility without changing any worktree.
 func (c *Controller) RequestRemoveWorktree(ctx context.Context, path string) (WorktreeRemoveConfirmation, error) {
+	return c.requestWorktreeRemoval(ctx, path, false)
+}
+
+// RequestForceRemoveWorktree validates an explicit force-removal request. It
+// only accepts a dirty linked worktree; current, main, locked, missing,
+// prunable, and unreadable worktrees keep their existing refusal rules.
+func (c *Controller) RequestForceRemoveWorktree(ctx context.Context, path string) (WorktreeRemoveConfirmation, error) {
+	return c.requestWorktreeRemoval(ctx, path, true)
+}
+
+func (c *Controller) requestWorktreeRemoval(ctx context.Context, path string, force bool) (WorktreeRemoveConfirmation, error) {
 	project := c.Snapshot().Project
 	if project.Root == "" {
 		return WorktreeRemoveConfirmation{}, ErrNoProject
@@ -242,21 +259,80 @@ func (c *Controller) RequestRemoveWorktree(ctx context.Context, path string) (Wo
 	if err != nil {
 		return WorktreeRemoveConfirmation{}, err
 	}
-	if err := worktreeRemovalError(worktree); err != nil {
-		return WorktreeRemoveConfirmation{}, err
+	var impact string
+	var status string
+	if force {
+		if err := worktreeForceRemovalError(worktree); err != nil {
+			return WorktreeRemoveConfirmation{}, err
+		}
+		if !worktree.Dirty {
+			return WorktreeRemoveConfirmation{}, fmt.Errorf("remove worktree: %s has no uncommitted changes; remove it without force", worktree.Path)
+		}
+		status, err = worktreeStatusFingerprint(ctx, worktree.Path)
+		if err != nil {
+			return WorktreeRemoveConfirmation{}, err
+		}
+		impact = forceRemovalImpact(worktree, status)
+	} else {
+		if err := worktreeRemovalError(worktree); err != nil {
+			return WorktreeRemoveConfirmation{}, err
+		}
+		impact = fmt.Sprintf("Remove the worktree at %s. The branch %s and its commits are kept. Cancel is the safe default; uncommitted files are protected by Git.", worktree.Path, displayBranch(worktree.Branch))
 	}
-	impact := fmt.Sprintf("Remove the worktree at %s. The branch %s and its commits are kept. Cancel is the safe default; uncommitted files are protected by Git.", worktree.Path, displayBranch(worktree.Branch))
 	c.mu.Lock()
 	c.worktreeRemoveNonce++
 	confirmation := WorktreeRemoveConfirmation{
 		Path:   worktree.Path,
 		Branch: worktree.Branch,
 		Impact: impact,
+		Force:  force,
 		nonce:  c.worktreeRemoveNonce,
+		head:   worktree.Head,
+		status: status,
 	}
 	c.pendingWorktreeRemove = &confirmation
 	c.mu.Unlock()
 	return confirmation, nil
+}
+
+func worktreeStatusFingerprint(ctx context.Context, path string) (string, error) {
+	result, err := runGit(ctx, path, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return "", fmt.Errorf("remove worktree: could not inspect %s: %s", path, gitCommandError(result, err))
+	}
+	return result.stdout, nil
+}
+
+func forceRemovalImpact(worktree *Worktree, status string) string {
+	changes, err := parseGitStatus(status)
+	var paths []string
+	if err == nil {
+		seen := make(map[string]bool)
+		for _, change := range changes {
+			for _, path := range []string{change.Path, change.OldPath} {
+				if path != "" && !seen[path] {
+					seen[path] = true
+					paths = append(paths, path)
+				}
+			}
+		}
+	}
+	sort.Strings(paths)
+	const maxListed = 12
+	listed := paths
+	more := 0
+	if len(listed) > maxListed {
+		more = len(listed) - maxListed
+		listed = listed[:maxListed]
+	}
+	fileList := strings.Join(listed, ", ")
+	if more > 0 {
+		fileList += fmt.Sprintf(", and %d more", more)
+	}
+	if fileList == "" {
+		fileList = "(Git could not list the individual paths)"
+	}
+	return fmt.Sprintf("Force remove the worktree at %s and permanently discard its uncommitted changes to: %s. The branch %s and its commits are kept. Force removal cannot be undone. Cancel is the safe default.", worktree.Path, fileList, displayBranch(worktree.Branch))
 }
 
 func displayBranch(branch string) string {
@@ -279,7 +355,7 @@ func (c *Controller) ConfirmRemoveWorktree(ctx context.Context, confirmation Wor
 	defer c.opMu.Unlock()
 	c.mu.Lock()
 	pending := c.pendingWorktreeRemove
-	if pending == nil || pending.nonce != confirmation.nonce || !sameDirectory(pending.Path, confirmation.Path) {
+	if pending == nil || pending.nonce != confirmation.nonce || pending.Force != confirmation.Force || !sameDirectory(pending.Path, confirmation.Path) {
 		c.mu.Unlock()
 		return fmt.Errorf("remove worktree: confirmation is no longer pending")
 	}
@@ -301,6 +377,27 @@ func (c *Controller) ConfirmRemoveWorktree(ctx context.Context, confirmation Wor
 	if err != nil {
 		return err
 	}
+	if pending.Force {
+		if err := worktreeForceRemovalError(worktree); err != nil {
+			return err
+		}
+		if !worktree.Dirty {
+			return fmt.Errorf("remove worktree: %s no longer has uncommitted changes; review it and request removal without force", worktree.Path)
+		}
+		head := worktree.Head
+		status, err := worktreeStatusFingerprint(ctx, worktree.Path)
+		if err != nil {
+			return err
+		}
+		if head != pending.head || status != pending.status {
+			return fmt.Errorf("remove worktree: uncommitted changes at %s changed since the force removal request; review them and request force removal again", worktree.Path)
+		}
+		result, err := runGit(ctx, project.RepositoryRoot, "worktree", "remove", "--force", "--", worktree.Path)
+		if err != nil {
+			return c.publishGitError("Could not force remove worktree at "+worktree.Path, result, err)
+		}
+		return nil
+	}
 	if err := worktreeRemovalError(worktree); err != nil {
 		return err
 	}
@@ -321,6 +418,14 @@ func findWorktree(worktrees []Worktree, path string) (*Worktree, error) {
 }
 
 func worktreeRemovalError(worktree *Worktree) error {
+	return worktreeRemovalEligibilityError(worktree, false)
+}
+
+func worktreeForceRemovalError(worktree *Worktree) error {
+	return worktreeRemovalEligibilityError(worktree, true)
+}
+
+func worktreeRemovalEligibilityError(worktree *Worktree, allowDirty bool) error {
 	switch {
 	case worktree.Current:
 		return fmt.Errorf("remove worktree: %s is the current Project; open another Project to remove it", worktree.Path)
@@ -340,7 +445,7 @@ func worktreeRemovalError(worktree *Worktree) error {
 		return fmt.Errorf("remove worktree: %s is prunable; prune it with Git first", worktree.Path)
 	case worktree.StatusError != "":
 		return fmt.Errorf("remove worktree: could not inspect %s: %s", worktree.Path, worktree.StatusError)
-	case worktree.Dirty:
+	case worktree.Dirty && !allowDirty:
 		return fmt.Errorf("remove worktree: %s has uncommitted changes; commit or discard them before removing", worktree.Path)
 	default:
 		return nil

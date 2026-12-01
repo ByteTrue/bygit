@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 139 |
-| Difference | 2 |
+| Match, including Match (superset) | 141 |
+| Difference | 0 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -269,8 +269,8 @@ either, so this is excluded rather than presented as a bygit omission.
 | L2 | Add a worktree | branches-worktrees, Create Worktree; package.json:581 | AddWorktree creates a real checkout and keeps one project root | internal/app/worktrees_test.go:89 TestAddWorktreeCreatesRealCheckoutAndKeepsOneRoot | Match |
 | L3 | Open a worktree as an independent project window | branches-worktrees, worktrees appear as separate repositories | The native shell opens the worktree as an independent project | internal/desktop/worktrees_test.go:13 TestWorktreesPanelAddsOpensAndRemovesRealWorktree | Match |
 | L4 | Remove a clean worktree after confirmation | branches-worktrees, delete worktree | RequestRemoveWorktree and ConfirmRemoveWorktree recheck eligibility and require a matching confirmation | internal/app/worktrees_test.go:162 TestRemoveWorktreeRequiresEligibilityAndCancelFirstConfirmation | Match |
-| L5 | Force-delete a dirty worktree with untracked or modified files | branches-worktrees, Force Delete for modified or untracked worktrees | ConfirmRemoveWorktree refuses dirty worktrees and never passes --force | internal/app/worktrees_test.go:383 TestConfirmRemoveWorktreeRechecksDirtyAndKeepsBranchCommit | Difference: safer refusal, no force-delete option |
-| L6 | Compare or migrate changes between worktrees | commands.ts:3492 git.migrateWorktreeChanges | No compare or migrate command exists | No executable test: source audit of internal/app/worktrees.go | Difference: not implemented |
+| L5 | Force-delete a dirty worktree with untracked or modified files | branches-worktrees, Force Delete for modified or untracked worktrees | RequestForceRemoveWorktree prepares a nonce-bound force confirmation for a dirty linked worktree, refuses current, main, locked, missing, and prunable worktrees, and lists the uncommitted paths that will be lost. ConfirmRemoveWorktree rechecks HEAD and raw status, then runs git worktree remove --force; the branch and its commits are kept. The desktop flow requires two explicit confirmations, both defaulting to Cancel. | internal/app/worktree_force_test.go:13 TestForceRemoveWorktreeRequiresFreshConfirmationAndKeepsBranchCommit; internal/app/worktree_force_test.go:121 TestForceRemoveWorktreeKeepsCurrentMainLockedAndMissingRules; internal/desktop/worktree_force_migrate_test.go:32 TestWorktreesPanelForceRemoveRequiresTwoConfirmations | Match (superset): VS Code offers one force-delete prompt; bygit adds a second confirmation, a single-use nonce, and a stale-status recheck |
+| L6 | Compare or migrate changes between worktrees | commands.ts:3492 git.migrateWorktreeChanges | RequestMigrateWorktreeChanges and ConfirmMigrateWorktreeChanges move the current worktree's staged, working, and untracked changes to a selected target. The confirmation lists the moved paths and states what stays behind. They refuse unsaved editors, External Change, merge, rebase, or cherry-pick state, conflicts, target staged changes, and exact source/target path overlap. The stash transaction preserves non-overlapping target changes and restores both worktrees when the real Git apply conflicts. | internal/app/worktree_migration_test.go:22 TestMigrateWorktreeChangesMovesStagedWorkingAndUntracked; internal/app/worktree_migration_test.go:118 TestMigrateWorktreeChangesPreservesNonOverlappingTargetChanges; internal/app/worktree_migration_test.go:164 TestMigrateWorktreeChangesRefusesTargetOverlapWithoutChangingEitherWorktree; internal/app/worktree_migration_test.go:249 TestMigrateWorktreeChangesRestoresBothWorktreesOnRealGitConflict; internal/desktop/worktree_force_migrate_test.go:122 TestWorktreesPanelMigratesRealChangesToSelectedWorktree | Match: the migration capability is equivalent; bygit migrates the current worktree into the selected target, the reverse direction of the VS Code command |
 | L7 | Worktree include and symlink experimental features | branches-worktrees, worktree include and symlink settings | Not implemented | Spec excludes these experimental features; no executable test | Excluded: out of scope |
 | L8 | Aggregate multiple worktrees in one window | branches-worktrees, worktrees are separate repositories in the multi-root UI | bygit is single-root and does not aggregate worktrees | internal/app/worktrees_test.go:427 TestWorktreeWindowsDoNotAggregateChanges | Excluded: single-root specification |
 
@@ -427,8 +427,9 @@ and inline-blame gaps recorded as items 8-11.
 No other production behavior was changed by the ticket 25 acceptance pass. Ticket 26's
 commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. Ticket
 31's comparison and inline-blame work is recorded in K9-K11. Ticket 28 limited its
-changes to the remote-sync commands and their desktop controls. The remaining gaps below
-are deliberately recorded rather than hidden or silently dropped.
+changes to the remote-sync commands and their desktop controls. Ticket 33's worktree
+force-removal and migration work closed L5 and L6, so no Difference row remains; the
+rationale below records the matched behavior rather than a remaining gap.
 
 ## Documented differences and rationale
 
@@ -441,10 +442,15 @@ executable evidence.
 Branch creation now defaults to switching and accepts an arbitrary start point, with an
 explicit Create only option for ref-only creation. Unmerged branch deletion follows VS
 Code's warning-and-force flow: Cancel is the default, Force Delete is clearly labeled, and
-the Controller requires the explicit force choice. Dirty worktree removal still refuses
-rather than force, a safety decision consistent with bygit's confirmation-and-safe-default
-rule. Remote branch deletion is explicit, explains the collaborator impact, defaults to
-Cancel, and never fetches implicitly.
+the Controller requires the explicit force choice. Dirty worktree removal refuses by
+default and offers a two-confirmation force removal that lists the uncommitted paths,
+rechecks HEAD and raw status, keeps the branch and its commits, and still refuses the
+current, main, locked, missing, and prunable worktrees. Worktree changes can be migrated
+to a selected target after a confirmation that lists the moved paths and states what does
+not move; migration refuses unsaved editors, External Change, in-progress operations,
+conflicts, target staged changes, and path overlap, and restores both worktrees when the
+real Git apply conflicts. Remote branch deletion is explicit, explains the collaborator
+impact, defaults to Cancel, and never fetches implicitly.
 
 Pull still defaults to a merge and does not consult pull.rebase; Pull with rebase and
 Sync with rebase are explicit separate commands, so neither rewrites history implicitly.
@@ -473,15 +479,13 @@ above rather than folded into a general claim.
 
 ## Follow-up ownership
 
-Every remaining Difference row is owned by one of the follow-up tickets below. None is a
-catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Tickets 25, 26, 27, 28, 29, 30, 31, and 32
-converted C5-C9, D8-D11, F2/F3/F6/F8, G6/G7/G9/G13/G15, G18/J4/J7, H11/I22,
-K9-K11, and E12-E14 to Match, so their rows were removed from this table.
+Every Difference row has been converted to Match by a completed follow-up ticket, so this
+section has no remaining owners and parity is complete. Tickets 25, 26, 27, 28, 29, 30,
+31, 32, and 33 converted C5-C9, D8-D11, F2/F3/F6/F8, G6/G7/G9/G13/G15, G18/J4/J7,
+H11/I22, K9-K11, E12-E14, and L5/L6 to Match. No Difference row remains.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
-| 33: Worktree 强制删除与变更迁移 | L5, L6 |
 
 ## Acceptance commands and result
 
