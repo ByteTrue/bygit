@@ -51,6 +51,9 @@ func main() {
 					{Role: mygo.RoleQuit},
 				}},
 				{Role: mygo.RoleEditMenu},
+				{Label: "Search", Submenu: []*mygo.MenuItem{
+					{Label: "Find in Project…", Accelerator: "CmdOrCtrl+Shift+F", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ShowSearch() }},
+				}},
 				{Label: messages.Commands, Submenu: []*mygo.MenuItem{
 					{Label: messages.Commands, Accelerator: "CmdOrCtrl+Shift+P", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ExecuteCommand(app.CommandShowAll) }},
 				}},

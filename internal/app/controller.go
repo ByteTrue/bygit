@@ -79,6 +79,9 @@ type Controller struct {
 	mu            sync.RWMutex
 	state         State
 	savedText     string
+	searchQuery   string
+	searchAfter   int
+	searchCancel  context.CancelFunc
 	markdownRoot  string
 	markdown      markdownView
 	browser       Browser
