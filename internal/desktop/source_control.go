@@ -423,153 +423,153 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					}
 				}
 			})
-			ui.Column(c).Grow(1).FillHeight().Children(func() {
-				if state.Version != nil || state.CommitDiff != nil {
-					s.historyView(c, state)
-					return
+		})
+	})
+	ui.Column(c).Grow(1).FillHeight().Children(func() {
+		if state.Version != nil || state.CommitDiff != nil {
+			s.historyView(c, state)
+			return
+		}
+		if state.Blame != nil {
+			s.blameView(c, state.Blame)
+			return
+		}
+		if state.MultiDiff != nil {
+			s.multiDiffView(c, state)
+			return
+		}
+		if state.Selected == nil {
+			ui.Column(c).Grow(1).Center().Children(func() {
+				if state.SelectedStash != nil && state.DiffLoading {
+					ui.Text(c, "Loading stash diff…").FontSize(16)
+				} else {
+					ui.Text(c, "Select a change to review").FontSize(16)
 				}
-				if state.Blame != nil {
-					s.blameView(c, state.Blame)
-					return
+			})
+			return
+		}
+		ui.Row(c).Height(46).Padding(6, 12).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, state.Selected.Path).Grow(1)
+			if state.SelectedStash != nil {
+				if ui.Button(c, "Apply Stash").Disabled(s.stashRunning).Clicked() {
+					s.restoreSelectedStash(false)
 				}
-				if state.MultiDiff != nil {
-					s.multiDiffView(c, state)
-					return
+				if ui.Button(c, "Pop Stash").Disabled(s.stashRunning).Clicked() {
+					s.restoreSelectedStash(true)
 				}
-				if state.Selected == nil {
-					ui.Column(c).Grow(1).Center().Children(func() {
-						if state.SelectedStash != nil && state.DiffLoading {
-							ui.Text(c, "Loading stash diff…").FontSize(16)
-						} else {
-							ui.Text(c, "Select a change to review").FontSize(16)
-						}
-					})
-					return
+				if ui.Button(c, "Delete Stash").Disabled(s.stashRunning).Clicked() {
+					s.deleteSelectedStash()
 				}
-				ui.Row(c).Height(46).Padding(6, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, state.Selected.Path).Grow(1)
-					if state.SelectedStash != nil {
-						if ui.Button(c, "Apply Stash").Disabled(s.stashRunning).Clicked() {
-							s.restoreSelectedStash(false)
-						}
-						if ui.Button(c, "Pop Stash").Disabled(s.stashRunning).Clicked() {
-							s.restoreSelectedStash(true)
-						}
-						if ui.Button(c, "Delete Stash").Disabled(s.stashRunning).Clicked() {
-							s.deleteSelectedStash()
-						}
-					}
-					if state.Selected.Area == app.Conflicts {
-						disabled := state.MergeEditor != nil && state.MergeEditor.Path == state.Selected.Path
-						if ui.Button(c, "Merge Editor").Disabled(disabled).Clicked() {
-							s.openMergeEditor(*state.Selected)
-						}
-					}
-					if state.Diff == nil {
-						return
-					}
-					if ui.Button(c, "Auto").Disabled(state.Diff.LayoutAutomatic).Clicked() {
-						s.controller.SetDiffLayout(app.Automatic)
-					}
-					if ui.Button(c, "Split").Disabled(!state.Diff.LayoutAutomatic && state.Diff.Layout == app.Split).Clicked() {
-						s.controller.SetDiffLayout(app.Split)
-					}
-					if ui.Button(c, "Inline").Disabled(!state.Diff.LayoutAutomatic && state.Diff.Layout == app.Inline).Clicked() {
-						s.controller.SetDiffLayout(app.Inline)
-					}
-					unchangedLabel := "Expand unchanged"
-					if state.Diff.ExpandUnchanged {
-						unchangedLabel = "Collapse unchanged"
-					}
-					if ui.Button(c, unchangedLabel).Clicked() {
-						s.controller.SetDiffExpandUnchanged(!state.Diff.ExpandUnchanged)
-					}
-					if ui.Button(c, "Ignore whitespace").Clicked() {
-						s.controller.ToggleIgnoreWhitespace()
-					}
-					if ui.Button(c, "Expand context").Disabled(state.Diff.ContextLines > 3).Clicked() {
-						s.controller.ExpandDiffContext()
-					}
-					if state.Diff.Editable && ui.Button(c, "Save Diff").Disabled(!state.Diff.Dirty).Clicked() {
-						s.saveDiff()
-					}
-					switch state.Selected.Area {
-					case app.WorkingTree, app.Untracked, app.Conflicts:
-						if ui.Button(c, "Stage").Clicked() {
-							s.stageSelected()
-						}
-					case app.Staged:
-						if ui.Button(c, "Unstage").Clicked() {
-							s.unstageSelected()
-						}
-					}
-					if state.Selected.Area == app.WorkingTree || state.Selected.Area == app.Untracked {
-						if ui.Button(c, "Discard").Clicked() {
-							s.discardSelected()
-						}
-					}
-				})
-				if state.MergeEditorLoading {
-					ui.Text(c, "Loading Merge Editor…").Padding(12, 12).TextColor(t.TextMuted)
-					return
+			}
+			if state.Selected.Area == app.Conflicts {
+				disabled := state.MergeEditor != nil && state.MergeEditor.Path == state.Selected.Path
+				if ui.Button(c, "Merge Editor").Disabled(disabled).Clicked() {
+					s.openMergeEditor(*state.Selected)
 				}
-				if state.MergeEditor != nil && state.MergeEditor.Path == state.Selected.Path {
-					s.mergeEditorPanel(c, state)
-					return
+			}
+			if state.Diff == nil {
+				return
+			}
+			if ui.Button(c, "Auto").Disabled(state.Diff.LayoutAutomatic).Clicked() {
+				s.controller.SetDiffLayout(app.Automatic)
+			}
+			if ui.Button(c, "Split").Disabled(!state.Diff.LayoutAutomatic && state.Diff.Layout == app.Split).Clicked() {
+				s.controller.SetDiffLayout(app.Split)
+			}
+			if ui.Button(c, "Inline").Disabled(!state.Diff.LayoutAutomatic && state.Diff.Layout == app.Inline).Clicked() {
+				s.controller.SetDiffLayout(app.Inline)
+			}
+			unchangedLabel := "Expand unchanged"
+			if state.Diff.ExpandUnchanged {
+				unchangedLabel = "Collapse unchanged"
+			}
+			if ui.Button(c, unchangedLabel).Clicked() {
+				s.controller.SetDiffExpandUnchanged(!state.Diff.ExpandUnchanged)
+			}
+			if ui.Button(c, "Ignore whitespace").Clicked() {
+				s.controller.ToggleIgnoreWhitespace()
+			}
+			if ui.Button(c, "Expand context").Disabled(state.Diff.ContextLines > 3).Clicked() {
+				s.controller.ExpandDiffContext()
+			}
+			if state.Diff.Editable && ui.Button(c, "Save Diff").Disabled(!state.Diff.Dirty).Clicked() {
+				s.saveDiff()
+			}
+			switch state.Selected.Area {
+			case app.WorkingTree, app.Untracked, app.Conflicts:
+				if ui.Button(c, "Stage").Clicked() {
+					s.stageSelected()
 				}
-				if state.DiffLoading {
-					ui.Text(c, "Loading diff…").Padding(12, 12).TextColor(t.TextMuted)
-					return
+			case app.Staged:
+				if ui.Button(c, "Unstage").Clicked() {
+					s.unstageSelected()
 				}
-				if state.Diff == nil {
-					return
+			}
+			if state.Selected.Area == app.WorkingTree || state.Selected.Area == app.Untracked {
+				if ui.Button(c, "Discard").Clicked() {
+					s.discardSelected()
 				}
-				if state.Diff.Binary {
-					ui.Text(c, "Binary file; no text diff is available.").Padding(12, 12)
-					return
+			}
+		})
+		if state.MergeEditorLoading {
+			ui.Text(c, "Loading Merge Editor…").Padding(12, 12).TextColor(t.TextMuted)
+			return
+		}
+		if state.MergeEditor != nil && state.MergeEditor.Path == state.Selected.Path {
+			s.mergeEditorPanel(c, state)
+			return
+		}
+		if state.DiffLoading {
+			ui.Text(c, "Loading diff…").Padding(12, 12).TextColor(t.TextMuted)
+			return
+		}
+		if state.Diff == nil {
+			return
+		}
+		if state.Diff.Binary {
+			ui.Text(c, "Binary file; no text diff is available.").Padding(12, 12)
+			return
+		}
+		s.syncDiff(state.Project.Root, state.Diff)
+		s.announceDiffChange(c, state.Diff)
+		if state.Diff.Editable && s.diffMatches(state) {
+			hunk, hunkOK := s.currentHunkSelection()
+			lines, linesOK := s.selectedLinesSelection()
+			ui.Row(c).Padding(0, 12).Gap(6).Children(func() {
+				switch state.Selected.Area {
+				case app.WorkingTree, app.Untracked:
+					if ui.Button(c, "Stage Hunk").Disabled(!hunkOK).Clicked() {
+						s.stageDiffSelection(hunk)
+					}
+					if ui.Button(c, "Stage Lines").Disabled(!linesOK).Clicked() {
+						s.stageDiffSelection(lines)
+					}
+				case app.Staged:
+					if ui.Button(c, "Unstage Hunk").Disabled(!hunkOK).Clicked() {
+						s.unstageDiffSelection(hunk)
+					}
+					if ui.Button(c, "Unstage Lines").Disabled(!linesOK).Clicked() {
+						s.unstageDiffSelection(lines)
+					}
 				}
-				s.syncDiff(state.Project.Root, state.Diff)
-				s.announceDiffChange(c, state.Diff)
-				if state.Diff.Editable && s.diffMatches(state) {
-					hunk, hunkOK := s.currentHunkSelection()
-					lines, linesOK := s.selectedLinesSelection()
-					ui.Row(c).Padding(0, 12).Gap(6).Children(func() {
-						switch state.Selected.Area {
-						case app.WorkingTree, app.Untracked:
-							if ui.Button(c, "Stage Hunk").Disabled(!hunkOK).Clicked() {
-								s.stageDiffSelection(hunk)
-							}
-							if ui.Button(c, "Stage Lines").Disabled(!linesOK).Clicked() {
-								s.stageDiffSelection(lines)
-							}
-						case app.Staged:
-							if ui.Button(c, "Unstage Hunk").Disabled(!hunkOK).Clicked() {
-								s.unstageDiffSelection(hunk)
-							}
-							if ui.Button(c, "Unstage Lines").Disabled(!linesOK).Clicked() {
-								s.unstageDiffSelection(lines)
-							}
-						}
-						if state.Selected.Area == app.WorkingTree {
-							if ui.Button(c, "Discard Hunk").Disabled(!hunkOK).Clicked() {
-								s.discardDiffSelection(hunk)
-							}
-							if ui.Button(c, "Discard Lines").Disabled(!linesOK).Clicked() {
-								s.discardDiffSelection(lines)
-							}
-						}
-					})
-				}
-				if s.diff != nil {
-					view := editor.DiffView(c, s.diff).Grow(1).FillWidth()
-					s.reportDiffWidth(view)
-					if s.diff.Editable && s.diff.New != nil {
-						_ = s.controller.EditDiff(s.diff.New.String())
-						s.diffTexts[s.diffKey] = s.diff.New.String()
+				if state.Selected.Area == app.WorkingTree {
+					if ui.Button(c, "Discard Hunk").Disabled(!hunkOK).Clicked() {
+						s.discardDiffSelection(hunk)
+					}
+					if ui.Button(c, "Discard Lines").Disabled(!linesOK).Clicked() {
+						s.discardDiffSelection(lines)
 					}
 				}
 			})
-		})
+		}
+		if s.diff != nil {
+			view := editor.DiffView(c, s.diff).Grow(1).FillWidth()
+			s.reportDiffWidth(view)
+			if s.diff.Editable && s.diff.New != nil {
+				_ = s.controller.EditDiff(s.diff.New.String())
+				s.diffTexts[s.diffKey] = s.diff.New.String()
+			}
+		}
 	})
 }
 

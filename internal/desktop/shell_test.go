@@ -681,9 +681,7 @@ func TestSourceControlShowsRealChangesAndDiffControls(t *testing.T) {
 	if !tt.HasText("Working Tree") || !tt.HasText("note.txt") {
 		t.Fatalf("change list missing real Git change: %v", tt.Texts())
 	}
-	if err := tt.Click("note.txt"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "note.txt")
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.DiffLoading && s.Diff != nil })
 	tt.Frame()
 	for _, label := range []string{"Split", "Inline", "Ignore whitespace", "Expand context"} {
@@ -691,16 +689,12 @@ func TestSourceControlShowsRealChangesAndDiffControls(t *testing.T) {
 			t.Fatalf("Diff View lacks %q control: %v", label, tt.Texts())
 		}
 	}
-	if err := tt.Click("Inline"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Inline")
 	tt.Frame()
 	if got := controller.Snapshot().Diff.Layout; got != app.Inline {
 		t.Fatalf("layout = %v, want Inline", got)
 	}
-	if err := tt.Click("Stage"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Stage")
 	waitDesktopState(t, controller, func(s app.State) bool {
 		return s.Selected != nil && s.Selected.Area == app.Staged && s.Diff != nil && s.Diff.Area == app.Staged && !s.DiffLoading
 	})
@@ -708,9 +702,7 @@ func TestSourceControlShowsRealChangesAndDiffControls(t *testing.T) {
 		t.Fatalf("Stage wrote index %q", got)
 	}
 	tt.Frame()
-	if err := tt.Click("Unstage"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Unstage")
 	waitDesktopState(t, controller, func(s app.State) bool {
 		return s.Selected != nil && s.Selected.Area == app.WorkingTree && s.Diff != nil && s.Diff.Area == app.WorkingTree && !s.DiffLoading
 	})
@@ -760,9 +752,7 @@ func TestSourceControlStagesHunkThenAllAndUnstagesAll(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 2 })
 	tt.Frame()
-	if err := tt.Click("note.txt"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "note.txt")
 	waitDesktopState(t, controller, func(s app.State) bool {
 		return !s.DiffLoading && s.Diff != nil && len(s.Diff.Hunks) == 2
 	})
@@ -775,9 +765,7 @@ func TestSourceControlStagesHunkThenAllAndUnstagesAll(t *testing.T) {
 	if hunk, inside := shell.diff.CurrentHunk(); !inside || hunk != 1 {
 		t.Fatalf("Diff caret is in hunk %d (inside %v), want hunk 1", hunk, inside)
 	}
-	if err := tt.Click("Stage Hunk"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Stage Hunk")
 	waitDesktopState(t, controller, func(s app.State) bool {
 		if s.DiffLoading || s.Diff == nil || s.Selected == nil {
 			return false
@@ -793,9 +781,7 @@ func TestSourceControlStagesHunkThenAllAndUnstagesAll(t *testing.T) {
 		t.Fatal("staged diff does not show only the selected hunk")
 	}
 	tt.Frame()
-	if err := tt.Click("Stage All"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Stage All")
 	state := waitDesktopState(t, controller, func(s app.State) bool {
 		return !s.Loading && len(s.Changes) == 2 && s.Changes[0].Area == app.Staged && s.Changes[1].Area == app.Staged
 	})
@@ -809,9 +795,7 @@ func TestSourceControlStagesHunkThenAllAndUnstagesAll(t *testing.T) {
 		t.Fatalf("Stage All changed working bytes %q, %v", contents, err)
 	}
 	tt.Frame()
-	if err := tt.Click("Unstage All"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Unstage All")
 	state = waitDesktopState(t, controller, func(s app.State) bool {
 		if s.Loading || len(s.Changes) != 2 {
 			return false
@@ -867,16 +851,12 @@ func TestSourceControlStagesAndUnstagesSelectedLines(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 1 })
 	tt.Frame()
-	if err := tt.Click("note.txt"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "note.txt")
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.DiffLoading && s.Diff != nil })
 	tt.Frame()
 	shell.diff.SetSelectedLines(editor.DiffLineRange{Side: editor.DiffNew, Start: 1, End: 1}, true)
 	tt.Frame()
-	if err := tt.Click("Stage Lines"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Stage Lines")
 	waitDesktopState(t, controller, func(s app.State) bool {
 		return !s.DiffLoading && s.Selected != nil && s.Selected.Area == app.Staged
 	})
@@ -886,9 +866,7 @@ func TestSourceControlStagesAndUnstagesSelectedLines(t *testing.T) {
 	tt.Frame()
 	shell.diff.SetSelectedLines(editor.DiffLineRange{Side: editor.DiffNew, Start: 1, End: 1}, true)
 	tt.Frame()
-	if err := tt.Click("Unstage Lines"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Unstage Lines")
 	waitDesktopState(t, controller, func(s app.State) bool {
 		return !s.DiffLoading && s.Selected != nil && s.Selected.Area == app.WorkingTree
 	})
@@ -970,9 +948,7 @@ func TestSourceControlDiffEditsAndSavesThroughController(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 1 })
 	tt.Frame()
-	if err := tt.Click("note.txt"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "note.txt")
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.DiffLoading && s.Diff != nil })
 	tt.Frame()
 	if shell.diff == nil || !shell.diff.Editable || shell.diff.New == nil || shell.diff.New.String() != "new text\n" {
@@ -988,9 +964,7 @@ func TestSourceControlDiffEditsAndSavesThroughController(t *testing.T) {
 	if contents, err := os.ReadFile(path); err != nil || string(contents) != "new text\n" {
 		t.Fatalf("editing wrote disk before Save: %q, %v", contents, err)
 	}
-	if err := tt.Click("Save Diff"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Save Diff")
 	if contents, err := os.ReadFile(path); err != nil || string(contents) != want {
 		t.Fatalf("Save Diff wrote %q, want %q, %v", contents, want, err)
 	}
@@ -1058,18 +1032,14 @@ func TestSourceControlLongDiffKeepsLayoutScrollAndUnsavedTextPerFile(t *testing.
 	tt.Frame()
 	selectDiff := func(name string) {
 		t.Helper()
-		if err := tt.Click(name); err != nil {
-			t.Fatal(err)
-		}
+		wheelSourceControl(t, tt, name)
 		waitDesktopState(t, controller, func(s app.State) bool {
 			return s.Diff != nil && s.Diff.Path == name && !s.DiffLoading
 		})
 		tt.Frame()
 	}
 	selectDiff("a.txt")
-	if err := tt.Click("Expand context"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Expand context")
 	waitDesktopState(t, controller, func(s app.State) bool { return s.Diff != nil && s.Diff.ContextLines > 3 && !s.DiffLoading })
 	tt.Frame()
 	aState := shell.diff
@@ -1082,9 +1052,7 @@ func TestSourceControlLongDiffKeepsLayoutScrollAndUnsavedTextPerFile(t *testing.
 	if aState.ScrollY() <= 0 {
 		t.Fatal("long diff did not scroll to its hunk")
 	}
-	if err := tt.Click("Inline"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Inline")
 	tt.Frame()
 	if shell.diff != aState || aState.Layout != editor.DiffUnified || aState.SplitPercent != 0.63 {
 		t.Fatal("layout changed the per-file diff state")

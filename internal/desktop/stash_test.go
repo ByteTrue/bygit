@@ -73,9 +73,7 @@ func TestSourceControlStashLifecycleUsesSharedController(t *testing.T) {
 	if state := controller.Snapshot(); state.Diff.Path != "tracked.txt" || state.Diff.Editable {
 		t.Fatalf("UI stash diff = %+v", state.Diff)
 	}
-	if err := tt.Click("Apply Stash"); err != nil {
-		t.Fatalf("Apply Stash command is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Apply Stash")
 	if got := string(mustDesktopFile(t, filepath.Join(root, "tracked.txt"))); got != "after\n" {
 		t.Fatalf("UI apply restored %q", got)
 	}
@@ -88,9 +86,7 @@ func TestSourceControlStashLifecycleUsesSharedController(t *testing.T) {
 	controller.RefreshSourceControl()
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 0 })
 	tt.Frame()
-	if err := tt.Click("Pop Stash"); err != nil {
-		t.Fatalf("Pop Stash command is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Pop Stash")
 	if len(controller.Snapshot().Stashes) != 0 {
 		t.Fatal("UI pop kept the successfully restored stash")
 	}
@@ -115,18 +111,14 @@ func TestSourceControlStashLifecycleUsesSharedController(t *testing.T) {
 	tt.Frame()
 	shell.confirmStashDelete = func(app.StashDeletionConfirmation) (bool, error) { return false, nil }
 	tt.Frame()
-	if err := tt.Click("Delete Stash"); err != nil {
-		t.Fatalf("Delete Stash command is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Delete Stash")
 	if len(controller.Snapshot().Stashes) != 1 {
 		t.Fatal("canceling UI deletion dropped the stash")
 	}
 	shell.confirmStashDelete = func(app.StashDeletionConfirmation) (bool, error) {
 		return false, errors.New("dialog failed")
 	}
-	if err := tt.Click("Delete Stash"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete Stash")
 	if shell.stashRunning {
 		t.Fatal("a failed deletion dialog left stash commands disabled")
 	}
@@ -134,9 +126,7 @@ func TestSourceControlStashLifecycleUsesSharedController(t *testing.T) {
 		t.Fatal("a deletion dialog error dropped the stash")
 	}
 	shell.confirmStashDelete = func(app.StashDeletionConfirmation) (bool, error) { return true, nil }
-	if err := tt.Click("Delete Stash"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete Stash")
 	if len(controller.Snapshot().Stashes) != 0 {
 		t.Fatal("confirmed UI deletion did not drop the stash")
 	}
@@ -181,9 +171,7 @@ func TestSourceControlDeleteAllStashesUsesDefaultSafeConfirmation(t *testing.T) 
 		asked = confirmation
 		return false, nil
 	}
-	if err := tt.Click("Delete All Stashes"); err != nil {
-		t.Fatalf("Delete All Stashes command is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Delete All Stashes")
 	if asked.Count != 2 {
 		t.Fatalf("drop-all confirmation count = %d, want 2", asked.Count)
 	}
@@ -198,9 +186,7 @@ func TestSourceControlDeleteAllStashesUsesDefaultSafeConfirmation(t *testing.T) 
 		return false, errors.New("dialog failed")
 	}
 	tt.Frame()
-	if err := tt.Click("Delete All Stashes"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete All Stashes")
 	if shell.stashRunning {
 		t.Fatal("a failed drop-all dialog left stash commands disabled")
 	}
@@ -210,9 +196,7 @@ func TestSourceControlDeleteAllStashesUsesDefaultSafeConfirmation(t *testing.T) 
 
 	shell.confirmStashDropAll = func(app.StashDropAllConfirmation) (bool, error) { return true, nil }
 	tt.Frame()
-	if err := tt.Click("Delete All Stashes"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete All Stashes")
 	state := waitDesktopState(t, controller, func(state app.State) bool {
 		return !state.Loading && len(state.Stashes) == 0 && state.Notification != nil && state.Notification.Summary == "All stashes deleted"
 	})

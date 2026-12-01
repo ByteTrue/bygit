@@ -52,13 +52,9 @@ func TestSourceControlCommitLifecycleAndDiagnosticsUseSharedController(t *testin
 	controller.RefreshSourceControl()
 	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 1 })
 	tt.Frame()
-	if err := tt.Click("Commit message"); err != nil {
-		t.Fatalf("commit message input is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Commit message")
 	tt.Type("first from UI")
-	if err := tt.Click("Commit"); err != nil {
-		t.Fatalf("Commit button is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Commit")
 	if got := desktopGit(t, root, "log", "-1", "--format=%s"); got != "first from UI\n" {
 		t.Fatalf("UI commit subject = %q", got)
 	}
@@ -72,12 +68,8 @@ func TestSourceControlCommitLifecycleAndDiagnosticsUseSharedController(t *testin
 	desktopGit(t, root, "add", "note.txt")
 	shell.commitMessage = "amended from UI"
 	tt.Frame()
-	if err := tt.Click("Amend"); err != nil {
-		t.Fatalf("Amend option is missing: %v", err)
-	}
-	if err := tt.Click("Commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Amend")
+	wheelSourceControl(t, tt, "Commit")
 	if got := desktopGit(t, root, "log", "-1", "--format=%s"); got != "amended from UI\n" {
 		t.Fatalf("UI amend subject = %q", got)
 	}
@@ -96,12 +88,8 @@ func TestSourceControlCommitLifecycleAndDiagnosticsUseSharedController(t *testin
 	}
 	shell.commitMessage = "bypass hook"
 	tt.Frame()
-	if err := tt.Click("Amend"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Amend")
+	wheelSourceControl(t, tt, "Commit")
 	tt.Frame()
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-list", "--count", "HEAD")); got != "2" {
 		t.Fatalf("failed hook created a commit; count = %s", got)
@@ -125,12 +113,8 @@ func TestSourceControlCommitLifecycleAndDiagnosticsUseSharedController(t *testin
 			t.Fatalf("expanded diagnostics missing %q: %s", want, texts)
 		}
 	}
-	if err := tt.Click("No Verify"); err != nil {
-		t.Fatalf("No Verify option is missing: %v", err)
-	}
-	if err := tt.Click("Commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "No Verify")
+	wheelSourceControl(t, tt, "Commit")
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-list", "--count", "HEAD")); got != "3" {
 		t.Fatalf("UI no-verify did not commit; count = %s", got)
 	}
@@ -139,9 +123,7 @@ func TestSourceControlCommitLifecycleAndDiagnosticsUseSharedController(t *testin
 	}
 
 	tt.Frame()
-	if err := tt.Click("Undo Commit"); err != nil {
-		t.Fatalf("Undo Commit button is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Undo Commit")
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-list", "--count", "HEAD")); got != "2" {
 		t.Fatalf("UI undo count = %s, want 2", got)
 	}
@@ -192,15 +174,9 @@ func TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController(t
 	tt.Frame()
 
 	shell.commitMessage = "all signed from UI"
-	if err := tt.Click("Commit All"); err != nil {
-		t.Fatalf("Commit All option is missing: %v; texts=%v", err, tt.Texts())
-	}
-	if err := tt.Click("Sign-off"); err != nil {
-		t.Fatalf("Sign-off option is missing: %v; texts=%v", err, tt.Texts())
-	}
-	if err := tt.Click("Commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Commit All")
+	wheelSourceControl(t, tt, "Sign-off")
+	wheelSourceControl(t, tt, "Commit")
 	if got := desktopGit(t, root, "log", "-1", "--format=%s"); got != "all signed from UI\n" {
 		t.Fatalf("UI commit-all subject = %q", got)
 	}
@@ -215,20 +191,12 @@ func TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController(t
 		t.Fatalf("UI sign-off body = %q", body)
 	}
 
-	if err := tt.Click("Commit All"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Sign-off"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Empty"); err != nil {
-		t.Fatalf("Empty option is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Commit All")
+	wheelSourceControl(t, tt, "Sign-off")
+	wheelSourceControl(t, tt, "Empty")
 	shell.commitMessage = "empty from UI"
 	tt.Frame()
-	if err := tt.Click("Commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Commit")
 	if got := desktopGit(t, root, "log", "-1", "--format=%s"); got != "empty from UI\n" {
 		t.Fatalf("UI empty subject = %q", got)
 	}
@@ -258,9 +226,7 @@ func TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController(t
 		return false, nil
 	}
 	tt.Frame()
-	if err := tt.Click("Undo Commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Undo Commit")
 	if confirmationCalls != 1 || !seen.Merge || !strings.Contains(seen.Impact, "merge result") {
 		t.Fatalf("merge undo confirmation = calls %d, %+v", confirmationCalls, seen)
 	}
@@ -276,9 +242,7 @@ func TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController(t
 		return true, nil
 	}
 	tt.Frame()
-	if err := tt.Click("Undo Commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Undo Commit")
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != firstParent {
 		t.Fatalf("confirmed merge undo HEAD = %s, want first parent %s", got, firstParent)
 	}
@@ -299,9 +263,7 @@ func TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController(t
 	}
 	before := strings.TrimSpace(desktopGit(t, root, "rev-list", "--count", "HEAD"))
 	tt.Frame()
-	if err := tt.Click("Undo Commit"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Undo Commit")
 	if confirmationCalls != 0 {
 		t.Fatalf("ordinary undo prompted for merge confirmation %d times", confirmationCalls)
 	}

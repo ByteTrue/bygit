@@ -47,17 +47,11 @@ func TestSourceControlRemoteManagementUsesSharedController(t *testing.T) {
 	if err := tt.Click("Remotes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Remote name"); err != nil {
-		t.Fatalf("Remote name input is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Remote name")
 	tt.Type("origin")
-	if err := tt.Click("Remote URL"); err != nil {
-		t.Fatalf("Remote URL input is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Remote URL")
 	tt.Type(bare)
-	if err := tt.Click("Add Remote"); err != nil {
-		t.Fatalf("Add Remote is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Add Remote")
 	if got := strings.TrimSpace(desktopGit(t, root, "remote", "get-url", "origin")); got != bare {
 		t.Fatalf("UI remote URL = %q, want %q", got, bare)
 	}
@@ -68,31 +62,23 @@ func TestSourceControlRemoteManagementUsesSharedController(t *testing.T) {
 	updated := bare + ".updated"
 	shell.remoteURL = updated
 	tt.Frame()
-	if err := tt.Click("Set URL origin"); err != nil {
-		t.Fatalf("Set URL origin is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Set URL origin")
 	if got := strings.TrimSpace(desktopGit(t, root, "remote", "get-url", "origin")); got != updated {
 		t.Fatalf("UI updated remote URL = %q", got)
 	}
 	shell.remoteName = "upstream"
 	tt.Frame()
-	if err := tt.Click("Rename origin"); err != nil {
-		t.Fatalf("Rename origin is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Rename origin")
 	if got := strings.TrimSpace(desktopGit(t, root, "remote")); got != "upstream" {
 		t.Fatalf("UI renamed remotes = %q", got)
 	}
 	allowRemoteChange = false
-	if err := tt.Click("Remove upstream"); err != nil {
-		t.Fatalf("Remove upstream is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Remove upstream")
 	if got := strings.TrimSpace(desktopGit(t, root, "remote")); got != "upstream" {
 		t.Fatalf("declined confirmation removed remote = %q", got)
 	}
 	allowRemoteChange = true
-	if err := tt.Click("Remove upstream"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Remove upstream")
 	if got := strings.TrimSpace(desktopGit(t, root, "remote")); got != "" {
 		t.Fatalf("UI removal retained remotes = %q", got)
 	}
@@ -156,18 +142,14 @@ func TestSourceControlFetchPullPushAndForceConfirmationUseSharedController(t *te
 	}
 	desktopGit(t, seed, "commit", "-am", "remote")
 	desktopGit(t, seed, "push")
-	if err := tt.Click("Fetch origin"); err != nil {
-		t.Fatalf("Fetch origin is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Fetch origin")
 	if got := strings.TrimSpace(desktopGit(t, root, "log", "-1", "--format=%s", "origin/main")); got != "remote" {
 		t.Fatalf("UI Fetch origin/main subject = %q", got)
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "note.txt")); err != nil || string(got) != "base\n" {
 		t.Fatalf("UI Fetch changed worktree: %q, %v", got, err)
 	}
-	if err := tt.Click("Pull"); err != nil {
-		t.Fatalf("Pull is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Pull")
 	if got, err := os.ReadFile(filepath.Join(root, "note.txt")); err != nil || string(got) != "remote\n" {
 		t.Fatalf("UI Pull worktree = %q, %v", got, err)
 	}
@@ -177,12 +159,8 @@ func TestSourceControlFetchPullPushAndForceConfirmationUseSharedController(t *te
 	}
 	desktopGit(t, root, "commit", "-am", "local")
 	tt.Frame()
-	if err := tt.Click("Force with lease"); err != nil {
-		t.Fatalf("Force with lease is missing: %v", err)
-	}
-	if err := tt.Click("Push"); err != nil {
-		t.Fatalf("Push is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Force with lease")
+	wheelSourceControl(t, tt, "Push")
 	if forceConfirmations != 1 {
 		t.Fatalf("declined force confirmations = %d", forceConfirmations)
 	}
@@ -190,9 +168,7 @@ func TestSourceControlFetchPullPushAndForceConfirmationUseSharedController(t *te
 		t.Fatalf("declined force push changed remote to %q", got)
 	}
 	allowForce = true
-	if err := tt.Click("Push"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Push")
 	if forceConfirmations != 2 {
 		t.Fatalf("confirmed force confirmations = %d", forceConfirmations)
 	}
@@ -216,9 +192,7 @@ func TestSourceControlFetchPullPushAndForceConfirmationUseSharedController(t *te
 	if !tt.HasText("No upstream for feature; choose a remote and branch, then Publish Branch.") {
 		t.Fatalf("missing publish guidance: %v", tt.Texts())
 	}
-	if err := tt.Click("Publish Branch"); err != nil {
-		t.Fatalf("Publish Branch is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Publish Branch")
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")); got != "origin/feature" {
 		t.Fatalf("UI publish upstream = %q", got)
 	}
@@ -249,9 +223,7 @@ func TestSourceControlFetchPullPushAndForceConfirmationUseSharedController(t *te
 	if !tt.HasText("hook-waiting") {
 		t.Fatalf("streamed progress is not visible: %v", tt.Texts())
 	}
-	if err := tt.Click("Cancel Remote Operation"); err != nil {
-		t.Fatalf("Cancel Remote Operation is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Cancel Remote Operation")
 	select {
 	case err := <-pushResult:
 		if !errors.Is(err, context.Canceled) {
@@ -333,9 +305,7 @@ func TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController(t 
 	if err := tt.Click("Remotes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Fetch All"); err != nil {
-		t.Fatalf("Fetch All is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Fetch All")
 	if got := strings.TrimSpace(desktopGit(t, root, "log", "-1", "--format=%s", "refs/remotes/origin/main")); got != "origin-update" {
 		t.Fatalf("Fetch All origin/main subject = %q", got)
 	}
@@ -348,9 +318,7 @@ func TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController(t 
 
 	desktopGit(t, seed, "push", "origin", "--delete", "stale")
 	tt.Frame()
-	if err := tt.Click("Fetch (Prune) origin"); err != nil {
-		t.Fatalf("Fetch (Prune) origin is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Fetch (Prune) origin")
 	if desktopRefExists(t, root, "refs/remotes/origin/stale") {
 		t.Fatal("Fetch (Prune) kept the deleted remote branch")
 	}
@@ -361,9 +329,7 @@ func TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController(t 
 	desktopGit(t, root, "add", "local.txt")
 	desktopGit(t, root, "commit", "-m", "local-rebase")
 	tt.Frame()
-	if err := tt.Click("Pull (Rebase)"); err != nil {
-		t.Fatalf("Pull (Rebase) is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Pull (Rebase)")
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-list", "--count", "--merges", "HEAD")); got != "0" {
 		t.Fatalf("pull rebase created %s merge commits", got)
 	}
@@ -389,9 +355,7 @@ func TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController(t 
 	desktopGit(t, root, "add", "local-sync.txt")
 	desktopGit(t, root, "commit", "-m", "local-sync")
 	tt.Frame()
-	if err := tt.Click("Sync (Rebase)"); err != nil {
-		t.Fatalf("Sync (Rebase) is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Sync (Rebase)")
 	if got := strings.TrimSpace(desktopGit(t, bare, "log", "-1", "--format=%s", "main")); got != "local-sync" {
 		t.Fatalf("sync rebase remote subject = %q", got)
 	}
@@ -470,9 +434,7 @@ func TestSourceControlForcePushRequiresConfirmationAndOverwritesRemote(t *testin
 	if err := tt.Click("Remotes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Force Push"); err != nil {
-		t.Fatalf("Force Push is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Force Push")
 	if confirmations != 1 {
 		t.Fatalf("declined plain force confirmations = %d", confirmations)
 	}
@@ -480,9 +442,7 @@ func TestSourceControlForcePushRequiresConfirmationAndOverwritesRemote(t *testin
 		t.Fatalf("declined plain force changed remote to %q", got)
 	}
 	allowForce = true
-	if err := tt.Click("Force Push"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Force Push")
 	if confirmations != 2 {
 		t.Fatalf("confirmed plain force confirmations = %d", confirmations)
 	}
@@ -545,9 +505,7 @@ func TestSourceControlPullRebaseConflictUsesExistingOperationControls(t *testing
 	if err := tt.Click("Remotes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Pull (Rebase)"); err != nil {
-		t.Fatalf("Pull (Rebase) is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Pull (Rebase)")
 	waitDesktopState(t, controller, func(state app.State) bool {
 		return state.Operation != nil && state.Operation.Kind == app.OperationRebase
 	})
@@ -557,9 +515,7 @@ func TestSourceControlPullRebaseConflictUsesExistingOperationControls(t *testing
 			t.Fatalf("rebase conflict is missing %q: %v", label, tt.Texts())
 		}
 	}
-	if err := tt.Click("Abort Rebase"); err != nil {
-		t.Fatalf("Abort Rebase is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Abort Rebase")
 	waitDesktopState(t, controller, func(state app.State) bool { return state.Operation == nil })
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != localHead {
 		t.Fatalf("aborted pull rebase HEAD = %q, want %s", got, localHead)

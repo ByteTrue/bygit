@@ -79,9 +79,7 @@ func TestSourceControlOpensSubmoduleAsIndependentProjectWindow(t *testing.T) {
 			t.Errorf("parent Source Control aggregated %q from the submodule", change.Path)
 		}
 	}
-	if err := tt.Click("Open as Project"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Open as Project")
 	want, err := filepath.EvalSymlinks(filepath.Join(superproject, "sub"))
 	if err != nil {
 		t.Fatal(err)

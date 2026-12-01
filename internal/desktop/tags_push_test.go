@@ -55,16 +55,12 @@ func TestTagsPanelPushesAllTagsOnlyAfterConfirmation(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.IsRepository })
 	tt.Frame()
-	if err := tt.Click("Tags"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Tags")
 	tt.Frame()
 	if !tt.HasText("Push all tags to origin") {
 		t.Fatalf("all-tags control missing: %v", tt.Texts())
 	}
-	if err := tt.Click("Push all tags to origin"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Push all tags to origin")
 	if confirmations != 1 {
 		t.Fatalf("confirmation count = %d, want 1", confirmations)
 	}
@@ -74,9 +70,7 @@ func TestTagsPanelPushesAllTagsOnlyAfterConfirmation(t *testing.T) {
 
 	allow = true
 	tt.Frame()
-	if err := tt.Click("Push all tags to origin"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Push all tags to origin")
 	tt.Frame()
 	if got := strings.Fields(desktopGit(t, remote, "tag", "--list")); len(got) != 2 || got[0] != "v1.0.0" || got[1] != "v2.0.0" {
 		t.Fatalf("remote tags after UI push = %v", got)
@@ -120,13 +114,9 @@ func TestTagsPanelReportsNoTagsWithoutAskingForConfirmation(t *testing.T) {
 	}
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.IsRepository })
 	tt.Frame()
-	if err := tt.Click("Tags"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Tags")
 	tt.Frame()
-	if err := tt.Click("Push all tags to origin"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Push all tags to origin")
 	if confirmations != 0 {
 		t.Fatalf("no-tags push asked for %d confirmations", confirmations)
 	}
@@ -178,13 +168,9 @@ func TestRemotesFollowTagsCheckboxFollowsReachableAnnotatedTags(t *testing.T) {
 	if !tt.HasText("Follow tags") {
 		t.Fatalf("follow-tags control missing: %v", tt.Texts())
 	}
-	if err := tt.Click("Follow tags"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Follow tags")
 	tt.Frame()
-	if err := tt.Click("Push"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Push")
 	tt.Frame()
 	if got := strings.Fields(desktopGit(t, remote, "tag", "--list")); len(got) != 1 || got[0] != "release" {
 		t.Fatalf("remote tags after UI follow-tags push = %v", got)

@@ -69,9 +69,7 @@ func TestMergeEditorShowsThreeLabeledVersionsAndCombinesToCompletion(t *testing.
 		return state.Selected != nil && state.Selected.Path == "note.txt" && !state.DiffLoading
 	})
 	tt.Frame()
-	if err := tt.Click("Merge Editor"); err != nil {
-		t.Fatalf("Merge Editor action is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Merge Editor")
 	waitDesktopState(t, controller, func(state app.State) bool {
 		return !state.MergeEditorLoading && state.MergeEditor != nil && state.MergeEditor.Path == "note.txt"
 	})
@@ -124,16 +122,12 @@ func TestMergeEditorShowsThreeLabeledVersionsAndCombinesToCompletion(t *testing.
 	if got := desktopGit(t, root, "show", "HEAD:note.txt"); got != "ours\n" {
 		t.Fatalf("HEAD changed before the explicit finish: %q", got)
 	}
-	if err := tt.Click("Continue Merge"); err != nil {
-		t.Fatalf("Continue Merge is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Continue Merge")
 	if state := controller.State(); !state.Merge.InProgress || !state.Merge.AwaitingCommit {
 		t.Fatalf("canceled finish confirmation changed the merge: %+v", state.Merge)
 	}
 	confirmedFinish = true
-	if err := tt.Click("Continue Merge"); err != nil {
-		t.Fatalf("Continue Merge after confirmation is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Continue Merge")
 	state = waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress && state.MergeEditor == nil })
 	if got := desktopGit(t, root, "show", "HEAD:note.txt"); got != "ours\ntheirs\n" {
 		t.Fatalf("completed merge blob = %q", got)
@@ -271,9 +265,7 @@ func TestMergeEditorLabelsDeletedSidesAndResolvesBothDirections(t *testing.T) {
 			if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != headBefore {
 				t.Fatal("resolving the final conflict committed the merge without an explicit finish")
 			}
-			if err := tt.Click("Continue Merge"); err != nil {
-				t.Fatalf("Continue Merge is missing: %v; texts=%v", err, tt.Texts())
-			}
+			wheelSourceControl(t, tt, "Continue Merge")
 			waitDesktopState(t, controller, func(state app.State) bool { return !state.Merge.InProgress && state.MergeEditor == nil })
 			if currentDeleted {
 				if _, err := os.Stat(filepath.Join(root, "file.txt")); !os.IsNotExist(err) {

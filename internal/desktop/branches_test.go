@@ -50,75 +50,51 @@ func TestSourceControlBranchesAndHistoryUseSharedController(t *testing.T) {
 		t.Fatalf("current branch is not visible: %v", tt.Texts())
 	}
 
-	if err := tt.Click("Branch name"); err != nil {
-		t.Fatalf("branch input is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Branch name")
 	tt.Type("created")
-	if err := tt.Click("New Branch"); err != nil {
-		t.Fatalf("New Branch is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "New Branch")
 	desktopGit(t, root, "rev-parse", "--verify", "refs/heads/created")
 	if got := strings.TrimSpace(desktopGit(t, root, "branch", "--show-current")); got != "created" {
 		t.Fatalf("New Branch current = %q, want created", got)
 	}
 	tt.Frame()
-	if err := tt.Click("feature"); err != nil {
-		t.Fatalf("branch switch control is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "feature")
 	if got := strings.TrimSpace(desktopGit(t, root, "branch", "--show-current")); got != "feature" {
 		t.Fatalf("UI switch current = %q", got)
 	}
 
-	if err := tt.Click("Branch name"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Branch name")
 	tt.Type("renamed")
-	if err := tt.Click("Rename Current"); err != nil {
-		t.Fatalf("Rename Current is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Rename Current")
 	if got := strings.TrimSpace(desktopGit(t, root, "branch", "--show-current")); got != "renamed" {
 		t.Fatalf("UI rename current = %q", got)
 	}
 
 	tt.Frame()
-	if err := tt.Click("History"); err != nil {
-		t.Fatalf("History is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "History")
 	if !tt.HasText("feature version") {
 		t.Fatalf("commit history is not rendered: %v", tt.Texts())
 	}
 	latest := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD"))
-	if err := tt.Click("Diff " + latest[:7]); err != nil {
-		t.Fatalf("commit diff control is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Diff "+latest[:7])
 	if state := controller.Snapshot(); state.CommitDiff == nil || !strings.Contains(state.CommitDiff.Patch, "+feature") {
 		t.Fatalf("UI commit diff = %+v", state.CommitDiff)
 	}
 
-	if err := tt.Click("History path"); err != nil {
-		t.Fatalf("file history input is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "History path")
 	tt.Type("note.txt")
-	if err := tt.Click("File History"); err != nil {
-		t.Fatalf("File History is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "File History")
 	tt.Frame()
-	if err := tt.Click("Version " + latest[:7]); err != nil {
-		t.Fatalf("historical version control is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Version "+latest[:7])
 	if state := controller.Snapshot(); state.Version == nil || state.Version.Text != "feature\n" {
 		t.Fatalf("UI historical version = %+v", state.Version)
 	}
 
 	tt.Frame()
-	if err := tt.Click("Delete created"); err != nil {
-		t.Fatalf("Delete created is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Delete created")
 	desktopGit(t, root, "rev-parse", "--verify", "refs/heads/created")
 	allowDelete = true
-	if err := tt.Click("Delete created"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete created")
 	cmd := exec.Command("git", "-C", root, "rev-parse", "--verify", "refs/heads/created")
 	if output, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("confirmed UI deletion retained ref: %s", output)
@@ -157,20 +133,12 @@ func TestSourceControlBranchStartPointAndCreateOnlyUseController(t *testing.T) {
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.CurrentBranch == main })
 	tt.Frame()
 
-	if err := tt.Click("Branch name"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Branch name")
 	tt.Type("from-tag")
-	if err := tt.Click("Start point"); err != nil {
-		t.Fatalf("start point input is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Start point")
 	tt.Type("release-1")
-	if err := tt.Click("Create only"); err != nil {
-		t.Fatalf("create-only option is missing: %v", err)
-	}
-	if err := tt.Click("New Branch"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Create only")
+	wheelSourceControl(t, tt, "New Branch")
 	if got := strings.TrimSpace(desktopGit(t, root, "branch", "--show-current")); got != main {
 		t.Fatalf("create-only switched to %q", got)
 	}
@@ -178,20 +146,12 @@ func TestSourceControlBranchStartPointAndCreateOnlyUseController(t *testing.T) {
 		t.Fatalf("from-tag ref = %s, want tag %s", got, tagTip)
 	}
 
-	if err := tt.Click("Branch name"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Branch name")
 	tt.Type("from-base")
-	if err := tt.Click("Start point"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Start point")
 	tt.Type("base")
-	if err := tt.Click("Create only"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("New Branch"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Create only")
+	wheelSourceControl(t, tt, "New Branch")
 	if got := strings.TrimSpace(desktopGit(t, root, "branch", "--show-current")); got != "from-base" {
 		t.Fatalf("create-and-switch current = %q", got)
 	}
@@ -241,17 +201,13 @@ func TestSourceControlUnmergedBranchRequiresForceConfirmation(t *testing.T) {
 	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && state.CurrentBranch == main })
 	tt.Frame()
 
-	if err := tt.Click("Delete unmerged"); err != nil {
-		t.Fatalf("Delete unmerged is missing: %v", err)
-	}
+	wheelSourceControl(t, tt, "Delete unmerged")
 	if !confirmation.Unmerged || !strings.Contains(strings.ToLower(confirmation.Impact), "force") {
 		t.Fatalf("unmerged confirmation = %+v", confirmation)
 	}
 	desktopGit(t, root, "rev-parse", "--verify", "refs/heads/unmerged")
 	allowForce = true
-	if err := tt.Click("Delete unmerged"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete unmerged")
 	cmd := exec.Command("git", "-C", root, "rev-parse", "--verify", "refs/heads/unmerged")
 	if output, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("force-confirmed UI deletion retained ref: %s", output)
@@ -319,18 +275,14 @@ func TestSourceControlRemoteBranchDeletionNeedsConfirmation(t *testing.T) {
 	}
 	tt.Frame()
 
-	if err := tt.Click("Delete origin/feature"); err != nil {
-		t.Fatalf("remote branch delete control is missing: %v; texts=%v", err, tt.Texts())
-	}
+	wheelSourceControl(t, tt, "Delete origin/feature")
 	impact := strings.ToLower(confirmation.Impact)
 	if confirmation.Remote != "origin" || confirmation.Name != "feature" || !strings.Contains(impact, "collaborator") || !strings.Contains(impact, "local branch") {
 		t.Fatalf("remote branch confirmation = %+v", confirmation)
 	}
 	desktopGit(t, remote, "rev-parse", "--verify", "refs/heads/feature")
 	allowDelete = true
-	if err := tt.Click("Delete origin/feature"); err != nil {
-		t.Fatal(err)
-	}
+	wheelSourceControl(t, tt, "Delete origin/feature")
 	cmd := exec.Command("git", "-C", remote, "rev-parse", "--verify", "refs/heads/feature")
 	if output, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("confirmed UI remote deletion retained ref: %s", output)
