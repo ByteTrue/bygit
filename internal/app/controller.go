@@ -118,6 +118,7 @@ type State struct {
 	Changes                    []Change
 	Branches                   []Branch
 	CurrentBranch              string
+	Merge                      MergeState
 	History                    []HistoryCommit
 	HistoryPath                string
 	Version                    *FileVersion

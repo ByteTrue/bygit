@@ -89,6 +89,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Changes = nil
 	c.state.Branches = nil
 	c.state.CurrentBranch = ""
+	c.state.Merge = MergeState{}
 	c.state.History = nil
 	c.state.HistoryPath = ""
 	c.state.Version = nil
@@ -146,6 +147,11 @@ func (c *Controller) RefreshSourceControl() {
 		defer c.wg.Done()
 		result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 		changes, parseErr := parseGitStatus(result.stdout)
+		var mergeState MergeState
+		var mergeErr error
+		if commandErr == nil && parseErr == nil {
+			mergeState, mergeErr = readMergeState(ctx, root)
+		}
 		var branches []Branch
 		var currentBranch string
 		var branchErr error
@@ -159,10 +165,11 @@ func (c *Controller) RefreshSourceControl() {
 		}
 		c.state.Loading = false
 		c.state.IsRepository = commandErr == nil && parseErr == nil
-		if commandErr == nil && parseErr == nil && branchErr == nil {
+		if commandErr == nil && parseErr == nil && branchErr == nil && mergeErr == nil {
 			c.state.Changes = changes
 			c.state.Branches = branches
 			c.state.CurrentBranch = currentBranch
+			c.state.Merge = mergeState
 			c.state.Notification = nil
 		} else {
 			err := parseErr
@@ -170,6 +177,8 @@ func (c *Controller) RefreshSourceControl() {
 				err = gitCommandError(result, commandErr)
 			} else if branchErr != nil {
 				err = branchErr
+			} else if mergeErr != nil {
+				err = mergeErr
 			}
 			c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
 		}
@@ -337,6 +346,11 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	c.mu.Unlock()
 	result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	changes, parseErr := parseGitStatus(result.stdout)
+	var mergeState MergeState
+	var mergeErr error
+	if commandErr == nil && parseErr == nil {
+		mergeState, mergeErr = readMergeState(ctx, root)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if root != c.state.Project.Root || c.closed {
@@ -344,16 +358,19 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	}
 	c.state.Loading = false
 	c.state.IsRepository = commandErr == nil && parseErr == nil
-	if commandErr != nil || parseErr != nil {
+	if commandErr != nil || parseErr != nil || mergeErr != nil {
 		err := parseErr
 		if commandErr != nil {
 			err = gitCommandError(result, commandErr)
+		} else if mergeErr != nil {
+			err = mergeErr
 		}
 		c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
 		c.signalLocked()
 		return err
 	}
 	c.state.Changes = changes
+	c.state.Merge = mergeState
 	c.state.Notification = nil
 	if preferred != nil {
 		for _, candidate := range changes {
