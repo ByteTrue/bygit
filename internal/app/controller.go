@@ -50,9 +50,12 @@ type CloseRequest struct {
 }
 
 type Project struct {
-	Root string
-	Name string
+	Root           string
+	Name           string
+	RepositoryRoot string
 }
+
+func (p Project) IsRepository() bool { return p.RepositoryRoot != "" }
 
 type Entry struct {
 	Path      string
@@ -120,6 +123,7 @@ type Controller struct {
 	mu            sync.RWMutex
 	state         State
 	savedTexts    map[string]string
+	git           systemGit
 	stateDir      string
 	configErr     error
 	resolvedRoot  string
