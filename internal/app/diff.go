@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -60,6 +61,11 @@ type DiffView struct {
 	TheirsText       string
 	CurrentText      string
 	Hunks            []DiffHunk
+	rawHunks         [][][]byte
+	// Snapshot fingerprints the exact base, worktree/index text, and parsed hunks
+	// that a partial operation was selected from. Git must be re-read before a
+	// hunk or line operation; a different fingerprint rejects the stale selection.
+	Snapshot string
 }
 
 func loadDiff(ctx context.Context, root string, change Change, ignoreWhitespace bool, contextLines int) (*DiffView, error) {
@@ -109,12 +115,30 @@ func loadDiff(ctx context.Context, root string, change Change, ignoreWhitespace 
 		return nil, err
 	}
 	diff.Editable = true
-	hunks, err := parseUnifiedDiff(result.stdout)
+	hunks, rawHunks, err := parseUnifiedDiffWithRaw(result.stdout)
 	if err != nil {
 		return nil, fmt.Errorf("load diff for %s: %w", change.Path, err)
 	}
 	diff.Hunks = hunks
+	diff.rawHunks = rawHunks
+	diff.Snapshot = diffSnapshot(diff)
 	return diff, nil
+}
+
+func diffSnapshot(diff *DiffView) string {
+	hash := sha256.New()
+	fmt.Fprintf(hash, "%s\x00%s\x00%d\x00%t\x00%d\x00", diff.Path, diff.OldPath, diff.Area, diff.IgnoreWhitespace, diff.ContextLines)
+	hash.Write([]byte(diff.OldText))
+	hash.Write([]byte{0})
+	hash.Write([]byte(diff.CurrentText))
+	hash.Write([]byte{0})
+	for _, hunk := range diff.Hunks {
+		fmt.Fprintf(hash, "%d,%d,%d,%d,%s\x00", hunk.OldStart, hunk.OldLines, hunk.NewStart, hunk.NewLines, hunk.Section)
+		for _, line := range hunk.Lines {
+			fmt.Fprintf(hash, "%d,%d,%d,%t,%s\x00", line.Kind, line.OldNumber, line.NewNumber, line.NoNewline, line.Text)
+		}
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil))
 }
 
 func loadDiffTexts(ctx context.Context, root string, change Change, diff *DiffView) error {
@@ -196,8 +220,14 @@ func gitCommandError(result gitResult, err error) error {
 var hunkHeader = regexp.MustCompile(`^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@(?: (.*))?$`)
 
 func parseUnifiedDiff(output string) ([]DiffHunk, error) {
+	hunks, _, err := parseUnifiedDiffWithRaw(output)
+	return hunks, err
+}
+
+func parseUnifiedDiffWithRaw(output string) ([]DiffHunk, [][][]byte, error) {
 	lines := strings.Split(output, "\n")
 	var hunks []DiffHunk
+	var rawHunks [][][]byte
 	var current *DiffHunk
 	oldNumber, newNumber := 0, 0
 	for _, raw := range lines {
@@ -205,7 +235,7 @@ func parseUnifiedDiff(output string) ([]DiffHunk, error) {
 		if strings.HasPrefix(line, "@@ ") {
 			match := hunkHeader.FindStringSubmatch(line)
 			if match == nil {
-				return nil, fmt.Errorf("malformed hunk header %q", line)
+				return nil, nil, fmt.Errorf("malformed hunk header %q", line)
 			}
 			values := make([]int, 4)
 			for i := range values {
@@ -215,7 +245,7 @@ func parseUnifiedDiff(output string) ([]DiffHunk, error) {
 				}
 				value, err := strconv.Atoi(match[i+1])
 				if err != nil {
-					return nil, fmt.Errorf("malformed hunk header %q: %w", line, err)
+					return nil, nil, fmt.Errorf("malformed hunk header %q: %w", line, err)
 				}
 				values[i] = value
 			}
@@ -223,6 +253,7 @@ func parseUnifiedDiff(output string) ([]DiffHunk, error) {
 				OldStart: values[0], OldLines: values[1], NewStart: values[2], NewLines: values[3], Section: match[5],
 			})
 			current = &hunks[len(hunks)-1]
+			rawHunks = append(rawHunks, nil)
 			oldNumber, newNumber = values[0], values[2]
 			continue
 		}
@@ -235,7 +266,7 @@ func parseUnifiedDiff(output string) ([]DiffHunk, error) {
 		}
 		if raw == `\ No newline at end of file` {
 			if len(current.Lines) == 0 {
-				return nil, fmt.Errorf("newline marker without a line")
+				return nil, nil, fmt.Errorf("newline marker without a line")
 			}
 			current.Lines[len(current.Lines)-1].NoNewline = true
 			continue
@@ -243,23 +274,27 @@ func parseUnifiedDiff(output string) ([]DiffHunk, error) {
 		if raw == "" {
 			continue
 		}
-		text := strings.TrimSuffix(raw[1:], "\r")
+		content := raw[1:]
+		text := strings.TrimSuffix(content, "\r")
 		switch raw[0] {
 		case ' ':
 			current.Lines = append(current.Lines, DiffLine{Kind: ContextLine, Text: text, OldNumber: oldNumber, NewNumber: newNumber})
+			rawHunks[len(rawHunks)-1] = append(rawHunks[len(rawHunks)-1], []byte(content))
 			oldNumber++
 			newNumber++
 		case '-':
 			current.Lines = append(current.Lines, DiffLine{Kind: DeletedLine, Text: text, OldNumber: oldNumber})
+			rawHunks[len(rawHunks)-1] = append(rawHunks[len(rawHunks)-1], []byte(content))
 			oldNumber++
 		case '+':
 			current.Lines = append(current.Lines, DiffLine{Kind: AddedLine, Text: text, NewNumber: newNumber})
+			rawHunks[len(rawHunks)-1] = append(rawHunks[len(rawHunks)-1], []byte(content))
 			newNumber++
 		default:
-			return nil, fmt.Errorf("unexpected hunk line %q", raw)
+			return nil, nil, fmt.Errorf("unexpected hunk line %q", raw)
 		}
 	}
-	return hunks, nil
+	return hunks, rawHunks, nil
 }
 
 func cloneDiff(diff *DiffView) *DiffView {
@@ -271,6 +306,13 @@ func cloneDiff(diff *DiffView) *DiffView {
 	for i, hunk := range diff.Hunks {
 		clone.Hunks[i] = hunk
 		clone.Hunks[i].Lines = append([]DiffLine(nil), hunk.Lines...)
+	}
+	clone.rawHunks = make([][][]byte, len(diff.rawHunks))
+	for i, hunk := range diff.rawHunks {
+		clone.rawHunks[i] = make([][]byte, len(hunk))
+		for j, line := range hunk {
+			clone.rawHunks[i][j] = append([]byte(nil), line...)
+		}
 	}
 	return &clone
 }

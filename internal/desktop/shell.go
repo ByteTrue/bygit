@@ -98,6 +98,7 @@ type shell struct {
 	stashStagedOnly        bool
 	stashIncludeUntracked  bool
 	stashRunning           bool
+	batchRunning           bool
 	diagnostics            bool
 	externalDiagnostics    bool
 	page                   app.CommandEffect

@@ -558,6 +558,15 @@ func (c *Controller) publishGitError(summary string, result gitResult, commandEr
 
 // refreshSourceControlNow synchronously replaces status and selects the resulting change.
 func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Change) error {
+	if preferred == nil {
+		return c.refreshSourceControlNowPreferring(ctx)
+	}
+	return c.refreshSourceControlNowPreferring(ctx, *preferred)
+}
+
+// refreshSourceControlNowPreferring replaces status and selects the first
+// preferred change that still exists, in preference order.
+func (c *Controller) refreshSourceControlNowPreferring(ctx context.Context, preferred ...Change) error {
 	c.mu.Lock()
 	c.statusVersion++
 	root := c.state.Project.Root
@@ -614,16 +623,16 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	c.state.Stashes = stashes
 	c.state.Operation = operation
 	c.applySubmoduleNotificationLocked(submodules, submoduleErr)
-	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
+	if len(preferred) == 0 && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
 		c.signalLocked()
 		return nil
 	}
 	c.state.SelectedStash = nil
 	c.state.StashChanges = nil
-	if preferred != nil {
+	for _, preference := range preferred {
 		for _, candidate := range changes {
-			matchesArea := candidate.Area == preferred.Area || (preferred.Area == WorkingTree && candidate.Area == Untracked)
-			if candidate.Path == preferred.Path && matchesArea {
+			matchesArea := candidate.Area == preference.Area || (preference.Area == WorkingTree && candidate.Area == Untracked)
+			if candidate.Path == preference.Path && matchesArea {
 				selected := candidate
 				c.state.Selected = &selected
 				c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
@@ -645,6 +654,9 @@ type DiscardConfirmation struct {
 	Impact string
 	change Change
 	nonce  uint64
+
+	selection   *DiffSelection
+	expectation diffExpectation
 }
 
 // RequestDiscard creates a cancelable confirmation; it never changes Git or files.
@@ -684,9 +696,14 @@ func (c *Controller) ConfirmDiscard(ctx context.Context, confirmation DiscardCon
 		c.mu.Unlock()
 		return fmt.Errorf("discard change: %s has unsaved edits", confirmation.Path)
 	}
+	pendingSelection := pending.selection
+	pendingExpectation := pending.expectation
 	c.pendingDiscard = nil
 	root := c.state.Project.Root
 	c.mu.Unlock()
+	if pendingSelection != nil {
+		return c.discardDiffSelection(ctx, confirmation.change, *pendingSelection, pendingExpectation)
+	}
 	if confirmation.change.Area == Untracked {
 		path, err := projectPath(root, confirmation.Path)
 		if err != nil {

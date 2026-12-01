@@ -657,6 +657,193 @@ func TestSourceControlShowsRealChangesAndDiffControls(t *testing.T) {
 	}
 }
 
+func TestSourceControlStagesHunkThenAllAndUnstagesAll(t *testing.T) {
+	root := t.TempDir()
+	runDesktopGit(t, root, "init")
+	runDesktopGit(t, root, "config", "user.name", "bygit tests")
+	runDesktopGit(t, root, "config", "user.email", "tests@example.invalid")
+	var base strings.Builder
+	for i := 1; i <= 20; i++ {
+		fmt.Fprintf(&base, "line %d\n", i)
+	}
+	notePath := filepath.Join(root, "note.txt")
+	if err := os.WriteFile(notePath, []byte(base.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runDesktopGit(t, root, "add", ".")
+	runDesktopGit(t, root, "commit", "-m", "base")
+	modified := strings.Replace(base.String(), "line 1\n", "line 1 changed\n", 1)
+	modified = strings.Replace(modified, "line 20\n", "line 20 changed\n", 1)
+	if err := os.WriteFile(notePath, []byte(modified), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("brand new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 2 })
+	tt.Frame()
+	if err := tt.Click("note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool {
+		return !s.DiffLoading && s.Diff != nil && len(s.Diff.Hunks) == 2
+	})
+	tt.Frame()
+	if !tt.HasText("Stage All") || !tt.HasText("Unstage All") || !tt.HasText("Stage Hunk") || !tt.HasText("Stage Lines") {
+		t.Fatalf("Source Control lacks hunk or batch controls: %v", tt.Texts())
+	}
+	shell.diff.GoToHunk(1)
+	tt.Frame()
+	if hunk, inside := shell.diff.CurrentHunk(); !inside || hunk != 1 {
+		t.Fatalf("Diff caret is in hunk %d (inside %v), want hunk 1", hunk, inside)
+	}
+	if err := tt.Click("Stage Hunk"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool {
+		if s.DiffLoading || s.Diff == nil || s.Selected == nil {
+			return false
+		}
+		return !s.DiffLoading && hasDesktopChange(s.Changes, app.Staged, "note.txt") &&
+			hasDesktopChange(s.Changes, app.WorkingTree, "note.txt") && len(s.Diff.Hunks) == 1
+	})
+	index := desktopGit(t, root, "show", ":note.txt")
+	if !strings.Contains(index, "line 20 changed\n") || strings.Contains(index, "line 1 changed\n") {
+		t.Fatalf("Stage Hunk wrote index %q", index)
+	}
+	if !strings.Contains(desktopGit(t, root, "diff", "--cached"), "+line 20 changed") {
+		t.Fatal("staged diff does not show only the selected hunk")
+	}
+	tt.Frame()
+	if err := tt.Click("Stage All"); err != nil {
+		t.Fatal(err)
+	}
+	state := waitDesktopState(t, controller, func(s app.State) bool {
+		return !s.Loading && len(s.Changes) == 2 && s.Changes[0].Area == app.Staged && s.Changes[1].Area == app.Staged
+	})
+	if !hasDesktopChange(state.Changes, app.Staged, "new.txt") {
+		t.Fatalf("Stage All did not stage the untracked file: %+v", state.Changes)
+	}
+	if got := desktopGit(t, root, "show", ":note.txt"); !strings.Contains(got, "line 1 changed\n") {
+		t.Fatalf("Stage All index = %q", got)
+	}
+	if contents, err := os.ReadFile(notePath); err != nil || string(contents) != modified {
+		t.Fatalf("Stage All changed working bytes %q, %v", contents, err)
+	}
+	tt.Frame()
+	if err := tt.Click("Unstage All"); err != nil {
+		t.Fatal(err)
+	}
+	state = waitDesktopState(t, controller, func(s app.State) bool {
+		if s.Loading || len(s.Changes) != 2 {
+			return false
+		}
+		for _, change := range s.Changes {
+			if change.Area == app.Staged {
+				return false
+			}
+		}
+		return true
+	})
+	if !hasDesktopChange(state.Changes, app.WorkingTree, "note.txt") || !hasDesktopChange(state.Changes, app.Untracked, "new.txt") {
+		t.Fatalf("Unstage All groups = %+v", state.Changes)
+	}
+	if got := desktopGit(t, root, "show", ":note.txt"); got != base.String() {
+		t.Fatalf("Unstage All index = %q, want %q", got, base.String())
+	}
+	if got := desktopGit(t, root, "ls-files", "--", "new.txt"); got != "" {
+		t.Fatalf("Unstage All left new.txt in index: %q", got)
+	}
+	if contents, err := os.ReadFile(notePath); err != nil || string(contents) != modified {
+		t.Fatalf("Unstage All changed working bytes %q, %v", contents, err)
+	}
+}
+
+func TestSourceControlStagesAndUnstagesSelectedLines(t *testing.T) {
+	root := t.TempDir()
+	runDesktopGit(t, root, "init")
+	runDesktopGit(t, root, "config", "user.name", "bygit tests")
+	runDesktopGit(t, root, "config", "user.email", "tests@example.invalid")
+	base := "one\ntwo\nthree\n"
+	path := filepath.Join(root, "note.txt")
+	if err := os.WriteFile(path, []byte(base), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runDesktopGit(t, root, "add", ".")
+	runDesktopGit(t, root, "commit", "-m", "base")
+	if err := os.WriteFile(path, []byte("one\nTWO\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 1 })
+	tt.Frame()
+	if err := tt.Click("note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.DiffLoading && s.Diff != nil })
+	tt.Frame()
+	shell.diff.SetSelectedLines(editor.DiffLineRange{Side: editor.DiffNew, Start: 1, End: 1}, true)
+	tt.Frame()
+	if err := tt.Click("Stage Lines"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool {
+		return !s.DiffLoading && s.Selected != nil && s.Selected.Area == app.Staged
+	})
+	if got := desktopGit(t, root, "show", ":note.txt"); got != "one\nTWO\nthree\n" {
+		t.Fatalf("Stage Lines index = %q", got)
+	}
+	tt.Frame()
+	shell.diff.SetSelectedLines(editor.DiffLineRange{Side: editor.DiffNew, Start: 1, End: 1}, true)
+	tt.Frame()
+	if err := tt.Click("Unstage Lines"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool {
+		return !s.DiffLoading && s.Selected != nil && s.Selected.Area == app.WorkingTree
+	})
+	if got := desktopGit(t, root, "show", ":note.txt"); got != base {
+		t.Fatalf("Unstage Lines index = %q", got)
+	}
+	if contents, err := os.ReadFile(path); err != nil || string(contents) != "one\nTWO\nthree\n" {
+		t.Fatalf("line operations changed working bytes %q, %v", contents, err)
+	}
+}
+
+func hasDesktopChange(changes []app.Change, area app.ChangeArea, path string) bool {
+	for _, change := range changes {
+		if change.Area == area && change.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
 func waitDesktopState(t *testing.T, controller *app.Controller, predicate func(app.State) bool) app.State {
 	t.Helper()
 	deadline := time.NewTimer(10 * time.Second)
