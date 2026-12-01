@@ -77,9 +77,6 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				})
 			}
 		}
-		if state.Loading {
-			ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
-		}
 		if !state.Loading && !state.IsRepository {
 			ui.Text(c, "This Project is not a Git repository.").TextColor(t.TextMuted)
 		}
@@ -121,6 +118,9 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				}
 			}
 		})
+		if state.Loading {
+			ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
+		}
 		if len(state.Stashes) > 0 {
 			ui.Text(c, "Stashes").FontSize(11).Bold().Padding(4, 2)
 			for _, stash := range state.Stashes {
