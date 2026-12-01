@@ -81,6 +81,7 @@ func cloneEntries(entries []Entry) []Entry {
 func (c *Controller) resetSourceControlLocked() {
 	c.pendingDiscard = nil
 	c.pendingBranchDelete = nil
+	c.pendingWorktreeRemove = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.refreshVersion++
