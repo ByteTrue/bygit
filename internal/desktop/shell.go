@@ -21,6 +21,10 @@ type shell struct {
 	pickProject           func() ([]string, error)
 	confirmDelete         func(string) (bool, error)
 	confirmBranchDelete   func(app.BranchDeleteConfirmation) (bool, error)
+	confirmRebase         func(app.RebaseConfirmation) (bool, error)
+	confirmStashDelete    func(app.StashDeletionConfirmation) (bool, error)
+	confirmForcePush      func(string, string) (bool, error)
+	confirmRemoteChange   func(app.RemoteChange) (bool, error)
 	confirmWorktreeRemove func(app.WorktreeRemoveConfirmation) (bool, error)
 	worktrees             []app.Worktree
 	worktreePath          string
@@ -29,7 +33,15 @@ type shell struct {
 	showWorktrees         bool
 	openProjectWindow     func(string)
 	branchName            string
+	remotesExpanded       bool
+	remoteName            string
+	remoteURL             string
+	remoteBranch          string
+	remoteForceWithLease  bool
+	remoteSetUpstream     bool
 	historyPath           string
+	rebaseTarget          string
+	cherryPickRevision    string
 	historyEditor         *editor.State
 	historyKey            string
 	editor                *editor.State
@@ -60,6 +72,17 @@ type shell struct {
 	commitAmend           bool
 	commitNoVerify        bool
 	commitRunning         bool
+	mergeRevision         string
+	mergeVisible          bool
+	mergeFFOnly           bool
+	mergeNoFF             bool
+	mergeSquash           bool
+	mergeNoVerify         bool
+	mergeRunning          bool
+	stashMessage          string
+	stashStagedOnly       bool
+	stashIncludeUntracked bool
+	stashRunning          bool
 	diagnostics           bool
 	externalDiagnostics   bool
 	page                  app.CommandEffect
@@ -93,6 +116,27 @@ func newShell(controller *app.Controller) *shell {
 		})
 		return result.Button == 1, err
 	}
+	s.confirmForcePush = func(remote, branch string) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Force push with lease?",
+			Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
+			Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
+			Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmRemoteChange = func(change app.RemoteChange) (bool, error) {
+		title := "Change remote configuration?"
+		if change.Kind == app.RemoteChangeRemove {
+			title = "Remove remote?"
+		}
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: title,
+			Message: remoteChangeMessage(change), Detail: change.Impact,
+			Buttons: []string{"Cancel", "Apply"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
 	s.confirmBranchDelete = func(confirmation app.BranchDeleteConfirmation) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete branch?",
@@ -101,8 +145,25 @@ func newShell(controller *app.Controller) *shell {
 		})
 		return result.Button == 1, err
 	}
+	s.confirmRebase = func(confirmation app.RebaseConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Rebase branch?",
+			Message: "Rebase onto " + confirmation.Target + "?", Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Rebase"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
 	s.pickProject = func() ([]string, error) {
 		return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: s.window, Directory: true, Title: "Open Project"})
+	}
+	s.confirmStashDelete = func(confirmation app.StashDeletionConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete stash?",
+			Message: confirmation.Reference, Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0,
+			DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
 	}
 	s.confirmDelete = func(path string) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{

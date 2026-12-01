@@ -1,0 +1,228 @@
+package desktop
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"bygit/internal/app"
+	"github.com/egoist/mygo/ui"
+)
+
+func (s *shell) remoteControls(c *ui.Context, state app.State) {
+	t := c.Theme()
+	current := state.CurrentBranch
+	upstream := currentUpstream(state)
+	if current != "" {
+		if upstream == "" {
+			ui.Text(c, "No upstream for "+current+"; choose a remote and branch, then Publish Branch.").FontSize(10).TextColor(t.TextMuted)
+		} else {
+			ui.Text(c, "Upstream: "+upstream).FontSize(10).TextColor(t.TextMuted)
+		}
+	}
+	if !s.remotesExpanded {
+		return
+	}
+	ui.TextInput(c.Key("remote-name"), &s.remoteName).Label("Remote name").Placeholder("origin").FillWidth()
+	ui.TextInput(c.Key("remote-url"), &s.remoteURL).Label("Remote URL").Placeholder("https://… or ../remote.git").FillWidth()
+	if ui.Button(c, "Add Remote").Clicked() {
+		s.addRemote()
+	}
+	for _, remote := range state.Remotes {
+		remote := remote
+		ui.Text(c, remote.Name).Bold()
+		ui.Text(c, remote.URL).FontSize(10)
+		ui.Row(c).Gap(4).Children(func() {
+			if ui.Button(c, "Fetch "+remote.Name).Clicked() {
+				s.fetchRemote(remote.Name)
+			}
+			if ui.Button(c, "Set URL "+remote.Name).Clicked() {
+				s.setRemoteURL(remote.Name)
+			}
+		})
+		ui.Row(c).Gap(4).Children(func() {
+			if ui.Button(c, "Rename "+remote.Name).Clicked() {
+				s.renameRemote(remote.Name)
+			}
+			if ui.Button(c, "Remove "+remote.Name).Clicked() {
+				s.removeRemote(remote.Name)
+			}
+		})
+	}
+	ui.TextInput(c.Key("remote-branch"), &s.remoteBranch).Label("Remote branch").Placeholder("Current branch").FillWidth()
+	ui.Checkbox(c, &s.remoteSetUpstream, "Set upstream")
+	ui.Checkbox(c, &s.remoteForceWithLease, "Force with lease")
+	ui.Row(c).Gap(6).Children(func() {
+		if ui.Button(c, "Pull").Clicked() {
+			s.pullRemote()
+		}
+		if ui.Button(c, "Push").Clicked() {
+			s.pushRemote()
+		}
+		if ui.Button(c, "Sync").Clicked() {
+			s.syncRemote()
+		}
+	})
+	if upstream == "" {
+		if ui.Button(c, "Publish Branch").Clicked() {
+			s.publishBranch()
+		}
+	}
+	if state.RemoteOperation != nil && state.RemoteOperation.Running {
+		ui.Text(c, state.RemoteOperation.Progress)
+		if ui.Button(c, "Cancel Remote Operation").Clicked() {
+			s.controller.CancelRemoteOperation()
+		}
+	}
+}
+
+func currentUpstream(state app.State) string {
+	for _, branch := range state.Branches {
+		if branch.Name == state.CurrentBranch {
+			return branch.Upstream
+		}
+	}
+	return ""
+}
+
+func remoteChangeMessage(change app.RemoteChange) string {
+	switch change.Kind {
+	case app.RemoteChangeSetURL:
+		return fmt.Sprintf("Change %s URL?", change.Name)
+	case app.RemoteChangeRename:
+		return fmt.Sprintf("Rename %s to %s?", change.Name, change.NewName)
+	case app.RemoteChangeRemove:
+		return fmt.Sprintf("Remove %s?", change.Name)
+	default:
+		return "Change remote configuration?"
+	}
+}
+
+func (s *shell) addRemote() {
+	name, url := s.remoteName, s.remoteURL
+	s.run(func() {
+		if err := s.controller.AddRemote(context.Background(), name, url); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() { s.remoteName, s.remoteURL = "", "" })
+	})
+}
+
+func (s *shell) applyRemoteChange(kind app.RemoteChangeKind, name, newName, url string) {
+	s.run(func() {
+		change, err := s.controller.RequestRemoteChange(context.Background(), kind, name, newName, url)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		confirmed, err := s.confirmRemoteChange(change)
+		if err != nil {
+			s.controller.CancelRemoteChange()
+			s.setError(err)
+			return
+		}
+		if !confirmed {
+			s.controller.CancelRemoteChange()
+			return
+		}
+		if err := s.controller.ConfirmRemoteChange(context.Background(), change); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) setRemoteURL(name string) {
+	s.applyRemoteChange(app.RemoteChangeSetURL, name, "", s.remoteURL)
+}
+
+func (s *shell) renameRemote(name string) {
+	s.applyRemoteChange(app.RemoteChangeRename, name, s.remoteName, "")
+}
+
+func (s *shell) removeRemote(name string) {
+	s.applyRemoteChange(app.RemoteChangeRemove, name, "", "")
+}
+
+func (s *shell) fetchRemote(name string) {
+	s.run(func() {
+		if err := s.controller.Fetch(context.Background(), name); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) pullRemote() {
+	s.run(func() {
+		if err := s.controller.Pull(context.Background()); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) syncRemote() {
+	s.run(func() {
+		if err := s.controller.Sync(context.Background()); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) publishBranch() {
+	options := app.PushOptions{Remote: s.remoteName, Branch: s.remoteBranch, SetUpstream: true}
+	s.run(func() {
+		if err := s.controller.Push(context.Background(), options); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() { s.remoteSetUpstream = false })
+	})
+}
+
+func (s *shell) pushRemote() {
+	options := app.PushOptions{
+		Remote: s.remoteName, Branch: s.remoteBranch,
+		SetUpstream: s.remoteSetUpstream, ForceWithLease: s.remoteForceWithLease,
+	}
+	s.run(func() {
+		if options.ForceWithLease {
+			remote, branch := options.Remote, options.Branch
+			state := s.controller.Snapshot()
+			if branch == "" {
+				branch = state.CurrentBranch
+			}
+			if remote == "" {
+				for _, candidate := range state.Branches {
+					if candidate.Name == state.CurrentBranch {
+						remote = candidate.UpstreamRemote
+						if remote == "" {
+							remote, _, _ = strings.Cut(candidate.Upstream, "/")
+						}
+					}
+				}
+			}
+			confirmed, err := s.confirmForcePush(remote, branch)
+			if err != nil {
+				s.setError(err)
+				return
+			}
+			if !confirmed {
+				s.update(func() {})
+				return
+			}
+		}
+		if err := s.controller.Push(context.Background(), options); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() { s.remoteForceWithLease = false })
+	})
+}

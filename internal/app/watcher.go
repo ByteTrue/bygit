@@ -88,6 +88,10 @@ func (w *fsnotifyProjectWatcher) forward() {
 				events = nil
 				continue
 			}
+			// macOS reports reads as CHMOD because they update file metadata.
+			if event.Op == fsnotify.Chmod {
+				continue
+			}
 			if event.Op.Has(fsnotify.Create) {
 				if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
 					if err := w.addDirectories(event.Name); err != nil {

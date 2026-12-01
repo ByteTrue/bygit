@@ -116,9 +116,15 @@ type State struct {
 	IsRepository               bool
 	Loading                    bool
 	Changes                    []Change
+	Stashes                    []Stash
+	SelectedStash              *Stash
+	StashChanges               []Change
 	Branches                   []Branch
+	Remotes                    []Remote
 	CurrentBranch              string
+	Merge                      MergeState
 	History                    []HistoryCommit
+	Operation                  *HistoryOperation
 	HistoryPath                string
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
@@ -126,6 +132,7 @@ type State struct {
 	Diff                       *DiffView
 	DiffLoading                bool
 	Notification               *Notification
+	RemoteOperation            *RemoteOperation
 	ExternalChangeNotification *Notification
 	Watching                   bool
 }
@@ -147,8 +154,13 @@ type Controller struct {
 	savedTexts            map[string]string
 	drafts                map[documentKey]documentDraft
 	pendingDiscard        *DiscardConfirmation
+	pendingStashDeletion  *StashDeletionConfirmation
 	pendingBranchDelete   *BranchDeleteConfirmation
 	branchDeleteNonce     uint64
+	pendingRebase         *RebaseConfirmation
+	rebaseNonce           uint64
+	pendingRemoteChange   *RemoteChange
+	remoteChangeNonce     uint64
 	pendingWorktreeRemove *WorktreeRemoveConfirmation
 	worktreeRemoveNonce   uint64
 	diffLayout            DiffLayout
@@ -162,6 +174,7 @@ type Controller struct {
 	searchQuery           string
 	searchAfter           int
 	searchCancel          context.CancelFunc
+	remoteCancel          context.CancelFunc
 	markdownRoot          string
 	watcherFactory        ProjectWatcherFactory
 	watcher               ProjectWatcher
@@ -169,7 +182,9 @@ type Controller struct {
 	browser               Browser
 	closed                bool
 	statusVersion         uint64
+	notificationSource    notificationSource
 	diffVersion           uint64
+	stashVersion          uint64
 	refreshVersion        uint64
 	updates               chan struct{}
 	ctx                   context.Context
