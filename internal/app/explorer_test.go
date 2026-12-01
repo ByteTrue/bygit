@@ -402,7 +402,7 @@ func TestCreateDirectoryAddsDirectoryToExplorer(t *testing.T) {
 func openExplorerProject(t *testing.T) (*app.Controller, string) {
 	t.Helper()
 	root := t.TempDir()
-	controller := app.NewController()
+	controller := app.NewControllerWithStateDir(t.TempDir())
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatalf("open Project: %v", err)
 	}

@@ -99,9 +99,13 @@ func (c *Controller) ReplaceNext(query, replacement string) (bool, error) {
 		return false, nil
 	}
 	index += c.searchAfter
-	document.Text = document.Text[:index] + replacement + document.Text[index+len(query):]
-	document.Dirty = document.Text != c.savedText
-	c.searchAfter = index + len(replacement)
+	updated := document.Text[:index] + replacement + document.Text[index+len(query):]
+	next := index + len(replacement)
+	if err := c.editDocumentLocked(updated); err != nil {
+		return false, err
+	}
+	c.searchQuery = query
+	c.searchAfter = next
 	return true, nil
 }
 
@@ -120,9 +124,10 @@ func (c *Controller) ReplaceAll(query, replacement string) (int, error) {
 	if count == 0 {
 		return 0, nil
 	}
-	document.Text = strings.ReplaceAll(document.Text, query, replacement)
-	document.Dirty = document.Text != c.savedText
-	c.resetSearchCursor()
+	updated := strings.ReplaceAll(document.Text, query, replacement)
+	if err := c.editDocumentLocked(updated); err != nil {
+		return 0, err
+	}
 	return count, nil
 }
 
@@ -141,9 +146,9 @@ func (c *Controller) SearchProject(query string) (<-chan ProjectSearchResult, fu
 	ctx, cancel := context.WithCancel(context.Background())
 	c.searchCancel = cancel
 	root := c.state.Project.Root
-	openDocuments := make(map[string]string, 1)
-	if c.state.Document.Path != "" {
-		openDocuments[c.state.Document.Path] = c.state.Document.Text
+	openDocuments := make(map[string]string, len(c.state.Documents))
+	for _, document := range c.state.Documents {
+		openDocuments[document.Path] = document.Text
 	}
 	c.mu.Unlock()
 
@@ -275,11 +280,16 @@ func (c *Controller) ReplaceProject(query, replacement string) (ProjectReplaceRe
 			result.Failed = append(result.Failed, FileFailure{Path: relative, Err: err})
 			return nil
 		}
-		document := &c.state.Document
-		open := document.Path == relative
+		openIndex := -1
+		for index := range c.state.Documents {
+			if c.state.Documents[index].Path == relative {
+				openIndex = index
+				break
+			}
+		}
 		text := ""
-		if open {
-			text = document.Text
+		if openIndex >= 0 {
+			text = c.state.Documents[openIndex].Text
 		} else {
 			if info.Size() > maxTextBytes {
 				result.Skipped = append(result.Skipped, SkippedFile{Path: relative, Reason: fmt.Sprintf("file exceeds %d-byte text protection limit", maxTextBytes)})
@@ -301,27 +311,29 @@ func (c *Controller) ReplaceProject(query, replacement string) (ProjectReplaceRe
 			return nil
 		}
 		updated := strings.ReplaceAll(text, query, replacement)
-		if open && document.Dirty {
-			document.Text = updated
-			document.Dirty = updated != c.savedText
-			c.resetSearchCursor()
+		if openIndex >= 0 && c.state.Documents[openIndex].Dirty {
+			if err := c.updateOpenDocumentLocked(relative, updated, false); err != nil {
+				result.Failed = append(result.Failed, FileFailure{Path: relative, Err: err})
+				return nil
+			}
 			result.Files = append(result.Files, ProjectFileReplacement{Path: relative, Replacements: count})
 			return nil
 		}
 		if err := os.WriteFile(path, []byte(updated), info.Mode().Perm()); err != nil {
-			if open {
-				document.Text = updated
-				document.Dirty = true
-				c.resetSearchCursor()
+			if openIndex >= 0 {
+				if updateErr := c.updateOpenDocumentLocked(relative, updated, false); updateErr != nil {
+					result.Failed = append(result.Failed, FileFailure{Path: relative, Err: updateErr})
+					return nil
+				}
 			}
 			result.Failed = append(result.Failed, FileFailure{Path: relative, Err: err})
 			return nil
 		}
-		if open {
-			document.Text = updated
-			document.Dirty = false
-			c.savedText = updated
-			c.resetSearchCursor()
+		if openIndex >= 0 {
+			if err := c.updateOpenDocumentLocked(relative, updated, true); err != nil {
+				result.Failed = append(result.Failed, FileFailure{Path: relative, Err: err})
+				return nil
+			}
 		}
 		result.Files = append(result.Files, ProjectFileReplacement{Path: relative, Replacements: count, Saved: true})
 		return nil
@@ -330,6 +342,42 @@ func (c *Controller) ReplaceProject(query, replacement string) (ProjectReplaceRe
 		return result, fmt.Errorf("replace Project: %w", err)
 	}
 	return result, nil
+}
+
+func (c *Controller) updateOpenDocumentLocked(relative, text string, saved bool) error {
+	if c.state.Document.Path == relative && !saved {
+		return c.editDocumentLocked(text)
+	}
+	dirty := text != c.savedTexts[relative]
+	if saved {
+		dirty = false
+		c.savedTexts[relative] = text
+	}
+	var err error
+	if dirty {
+		err = c.saveRecoveryLocked(c.state.Project.Root, relative, text)
+	} else {
+		err = c.removeRecoveryLocked(c.state.Project.Root, relative)
+	}
+	if err != nil {
+		return err
+	}
+	for index := range c.state.Documents {
+		if c.state.Documents[index].Path != relative {
+			continue
+		}
+		c.state.Documents[index].Text = text
+		c.state.Documents[index].Dirty = dirty
+		if c.state.Document.Path == relative {
+			c.state.Document = c.state.Documents[index]
+			c.resetSearchCursor()
+			if c.markdown.document != nil {
+				c.refreshMarkdownLocked()
+			}
+		}
+		return nil
+	}
+	return nil
 }
 
 func findMatches(path, text, query string) []Match {

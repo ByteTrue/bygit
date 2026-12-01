@@ -15,6 +15,7 @@ import (
 type shell struct {
 	controller           *app.Controller
 	window               *mygo.Window
+	allowWindowClose     bool
 	run                  func(func())
 	update               func(func())
 	pickProject          func() ([]string, error)
@@ -23,6 +24,8 @@ type shell struct {
 	editorPath           string
 	editorSyncPaused     bool
 	expanded             map[string]bool
+	restoredProject      string
+	closeDialogOpen      bool
 	pathInput            string
 	quickOpenQuery       string
 	quickOpenResults     []string
@@ -87,6 +90,21 @@ func (s *shell) View(c *ui.Context) {
 func (s *shell) AttachWindow(window *mygo.Window) {
 	s.window = window
 	s.update = window.Update
+	window.OnClose(func(event *mygo.CloseEvent) {
+		if s.allowWindowClose {
+			s.allowWindowClose = false
+			return
+		}
+		event.PreventDefault()
+		s.requestWindowClose()
+	})
+	window.OnResize(s.recordWindowState)
+	window.OnMove(s.recordWindowState)
+	window.OnMaximize(s.recordWindowState)
+	window.OnUnmaximize(s.recordWindowState)
+	window.OnEnterFullScreen(s.recordWindowState)
+	window.OnLeaveFullScreen(s.recordWindowState)
+	s.restoreWindow()
 	go func() {
 		for range s.controller.Updates() {
 			window.Update(func() {})
@@ -107,7 +125,7 @@ func (s *shell) Save() {
 }
 
 func (s *shell) ShowSearch() {
-	s.controller.ShowExplorer()
+	s.setSidebar(app.SidebarExplorer)
 	s.showSearch = true
 }
 
@@ -160,17 +178,17 @@ func (s *shell) view(c *ui.Context) {
 			}
 		}
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).Width(54).FillHeight().PaddingY(10).AlignItems(ui.Center).Background(t.Surface).Children(func() {
+			ui.Column(c).Width(54).FillHeight().PaddingY(10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 				if ui.Button(c, "Files").Label(state.Messages.Explorer).FontSize(11).Clicked() {
 					s.showSearch = false
-					s.controller.ShowExplorer()
+					s.setSidebar(app.SidebarExplorer)
 				}
 				if ui.Button(c, "Search").Label("Search").FontSize(11).Clicked() {
 					s.ShowSearch()
 				}
 				if ui.Button(c, "Source Control").FontSize(11).Clicked() {
 					s.showSearch = false
-					s.controller.ShowSourceControl()
+					s.setSidebar(app.SidebarSourceControl)
 					s.controller.RefreshSourceControl()
 				}
 			})
@@ -236,8 +254,11 @@ func (s *shell) view(c *ui.Context) {
 				}
 			})
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
+				s.tabs(c, state.Documents, state.Document.Path)
 				s.documentHeader(c, state.Document, state.Messages)
-				if s.editor != nil {
+				if len(state.Recoveries) > 0 {
+					s.recoveryComparison(c, state.Recoveries[0])
+				} else if s.editor != nil {
 					s.documentContent(c)
 				} else {
 					ui.Column(c).Grow(1).Center().Children(func() {
@@ -247,6 +268,7 @@ func (s *shell) view(c *ui.Context) {
 				}
 			})
 		})
+		s.closeConfirmation(c, state.CloseRequest)
 	})
 }
 
@@ -285,6 +307,81 @@ func (s *shell) entry(c *ui.Context, entry app.Entry, selected string) {
 	}
 }
 
+func (s *shell) tabs(c *ui.Context, documents []app.Document, active string) {
+	if len(documents) == 0 {
+		return
+	}
+	selected := 0
+	labels := make([]string, len(documents))
+	for i, document := range documents {
+		labels[i] = document.Name
+		if document.Dirty {
+			labels[i] += " •"
+		}
+		if document.Path == active {
+			selected = i
+		}
+	}
+	previous := selected
+	ui.Row(c).Height(42).Padding(4, 8).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Tabs(c, &selected, labels...).Grow(1)
+		if ui.Button(c, "Close Tab").Disabled(active == "").Clicked() {
+			s.closeActiveDocument()
+		}
+	})
+	if selected != previous && selected >= 0 && selected < len(documents) {
+		s.selectDocument(documents[selected].Path)
+	}
+}
+
+func (s *shell) closeConfirmation(c *ui.Context, request *app.CloseRequest) {
+	if request == nil {
+		return
+	}
+	open := s.closeDialogOpen
+	saveLabel := "Save"
+	if request.Scope == app.CloseWindowScope {
+		saveLabel = "Save All"
+	}
+	message := "Your changes will be lost if you don't save them."
+	switch ui.AlertDialog(c, &open, "Unsaved Changes", message, "Don't Save", saveLabel, "Cancel") {
+	case 0:
+		s.resolveClose(app.CloseDiscard)
+	case 1:
+		s.resolveClose(app.CloseSave)
+	case 2, ui.AlertDismissed:
+		s.resolveClose(app.CloseCancel)
+	}
+	s.closeDialogOpen = open
+}
+
+func (s *shell) recoveryComparison(c *ui.Context, recovery app.Recovery) {
+	t := c.Theme()
+	ui.Column(c).Grow(1).FillWidth().Padding(16).Gap(12).Children(func() {
+		ui.Text(c, "Recovery Available").FontSize(18).Bold()
+		ui.Text(c, recovery.Path).TextColor(t.TextMuted)
+		ui.Text(c, "Compare the recovered changes with the original on disk. Nothing is written until you Save.")
+		ui.Row(c).Grow(1).FillWidth().Gap(12).Children(func() {
+			ui.Column(c).Grow(1).FillHeight().Gap(6).Children(func() {
+				ui.Text(c, "Original on Disk").Bold()
+				ui.Text(c, recovery.OriginalText).Grow(1).FillWidth()
+			})
+			ui.Column(c).Grow(1).FillHeight().Gap(6).Children(func() {
+				ui.Text(c, "Recovered Changes").Bold()
+				ui.Text(c, recovery.RecoveredText).Grow(1).FillWidth()
+			})
+		})
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.PrimaryButton(c, "Restore to Editor").Clicked() {
+				s.restoreRecovery(recovery.Path)
+			}
+			if ui.Button(c, "Discard Recovery").Clicked() {
+				s.discardRecovery(recovery.Path)
+			}
+		})
+	})
+}
+
 func (s *shell) documentHeader(c *ui.Context, document app.Document, messages app.Messages) {
 	t := c.Theme()
 	ui.Row(c).Height(46).Padding(6, 12).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
@@ -319,8 +416,7 @@ func (s *shell) syncEditor(document app.Document, preferences app.Preferences) {
 	buffer.SetLanguage(editor.LanguageFor(document.Path))
 	s.editor = &editor.State{
 		Buffer: buffer, SoftWrap: true,
-		Font:       ui.Font{Size: float32(preferences.EditorFontSize)},
-		LineHeight: float32(preferences.EditorLineHeight),
+		Font: ui.Font{Size: float32(preferences.EditorFontSize)}, LineHeight: float32(preferences.EditorLineHeight),
 	}
 	if !document.Dirty {
 		buffer.MarkSaved()
@@ -342,7 +438,10 @@ func (s *shell) chooseProject() {
 			s.setError(err)
 			return
 		}
-		s.update(func() { s.resetSearchView() })
+		s.update(func() {
+			s.resetSearchView()
+			s.restoreWindow()
+		})
 	})
 }
 
@@ -352,7 +451,10 @@ func (s *shell) openProject(path string) {
 			s.setError(err)
 			return
 		}
-		s.update(func() { s.resetSearchView() })
+		s.update(func() {
+			s.resetSearchView()
+			s.restoreWindow()
+		})
 	})
 }
 
@@ -394,6 +496,155 @@ func (s *shell) reveal() {
 			return
 		}
 		s.update(func() {})
+	})
+}
+
+func (s *shell) restoreWindow() {
+	if s.window == nil {
+		return
+	}
+	state := s.controller.Snapshot()
+	if state.Project.Root == "" || s.restoredProject == state.Project.Root {
+		return
+	}
+	s.restoredProject = state.Project.Root
+	window := state.Window
+	if window.Width > 0 && window.Height > 0 {
+		s.window.SetBounds(mygo.Rectangle{X: window.X, Y: window.Y, Width: window.Width, Height: window.Height})
+	}
+	if window.Maximized {
+		s.window.Maximize()
+	}
+	if window.FullScreen {
+		s.window.SetFullScreen(true)
+	}
+}
+
+func (s *shell) recordWindowState() {
+	if s.window == nil || s.controller.Snapshot().Project.Root == "" {
+		return
+	}
+	bounds := s.window.Bounds()
+	state := app.WindowState{
+		X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: bounds.Height,
+		Maximized: s.window.IsMaximized(), FullScreen: s.window.IsFullScreen(),
+	}
+	s.run(func() {
+		if err := s.controller.UpdateWindowState(state); err != nil {
+			s.setError(err)
+		}
+	})
+}
+
+func (s *shell) requestWindowClose() {
+	document := s.controller.Snapshot().Document
+	text := ""
+	flushEditor := s.editor != nil && s.editorPath == document.Path
+	if flushEditor {
+		text = s.editor.Buffer.String()
+	}
+	s.run(func() {
+		if flushEditor {
+			if err := s.controller.EditDocument(text); err != nil {
+				s.setError(err)
+				return
+			}
+		}
+		closed, err := s.controller.RequestCloseWindow()
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			if closed {
+				s.allowWindowClose = true
+				s.window.Close()
+			} else {
+				s.closeDialogOpen = true
+			}
+		})
+	})
+}
+
+func (s *shell) setSidebar(sidebar app.Sidebar) {
+	s.run(func() {
+		if err := s.controller.SetSidebar(sidebar); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) selectDocument(path string) {
+	s.run(func() {
+		if err := s.controller.SelectDocument(path); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) closeActiveDocument() {
+	path := s.controller.Snapshot().Document.Path
+	if path == "" {
+		return
+	}
+	s.run(func() {
+		closed, err := s.controller.RequestCloseDocument(path)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			if !closed {
+				s.closeDialogOpen = true
+			}
+		})
+	})
+}
+
+func (s *shell) resolveClose(action app.CloseAction) {
+	scope := app.CloseTabScope
+	if request := s.controller.Snapshot().CloseRequest; request != nil {
+		scope = request.Scope
+	}
+	s.run(func() {
+		if err := s.controller.ResolveClose(action); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			s.closeDialogOpen = false
+			if scope == app.CloseWindowScope && action != app.CloseCancel && s.window != nil {
+				s.allowWindowClose = true
+				s.window.Close()
+			}
+		})
+	})
+}
+
+func (s *shell) discardRecovery(path string) {
+	s.run(func() {
+		if err := s.controller.DiscardRecovery(path); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) restoreRecovery(path string) {
+	s.run(func() {
+		if err := s.controller.RestoreRecovery(path); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			s.editor = nil
+			s.editorPath = ""
+		})
 	})
 }
 

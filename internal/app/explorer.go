@@ -119,20 +119,29 @@ func (c *Controller) Delete(ctx context.Context, relative string, confirmed bool
 	if err := os.RemoveAll(path); err != nil {
 		return fmt.Errorf("delete %s: %w", relative, err)
 	}
-	c.closeDeletedDocument(relative)
+	if err := c.closeDeletedDocument(relative); err != nil {
+		return err
+	}
 	return c.refreshExplorer(ctx)
 }
 
-func (c *Controller) closeDeletedDocument(deletedPath string) {
+func (c *Controller) closeDeletedDocument(deletedPath string) error {
 	deletedPath = filepath.ToSlash(filepath.Clean(filepath.FromSlash(deletedPath)))
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	path := c.state.Document.Path
-	if path == deletedPath || strings.HasPrefix(path, deletedPath+"/") {
-		c.state.Document = Document{}
-		c.savedText = ""
-		c.markdown = markdownView{}
+	var paths []string
+	for _, document := range c.state.Documents {
+		if document.Path == deletedPath || strings.HasPrefix(document.Path, deletedPath+"/") {
+			paths = append(paths, document.Path)
+		}
 	}
+	for _, path := range paths {
+		if err := c.removeRecoveryLocked(c.state.Project.Root, path); err != nil {
+			return err
+		}
+		c.closeDocumentLocked(path)
+	}
+	return c.saveSessionLocked()
 }
 
 func (c *Controller) Move(ctx context.Context, relative, destinationPath string) error {
@@ -154,7 +163,9 @@ func (c *Controller) Move(ctx context.Context, relative, destinationPath string)
 	if err := os.Rename(source, destination); err != nil {
 		return fmt.Errorf("move %s to %s: %w", relative, destinationPath, err)
 	}
-	c.retargetDocument(relative, destinationPath)
+	if err := c.retargetDocument(relative, destinationPath); err != nil {
+		return err
+	}
 	return c.refreshExplorer(ctx)
 }
 
@@ -178,27 +189,47 @@ func (c *Controller) Rename(ctx context.Context, relative, newName string) error
 		return fmt.Errorf("rename %s to %s: %w", relative, newName, err)
 	}
 	destinationPath := filepath.ToSlash(filepath.Join(filepath.Dir(relative), newName))
-	c.retargetDocument(relative, destinationPath)
+	if err := c.retargetDocument(relative, destinationPath); err != nil {
+		return err
+	}
 	return c.refreshExplorer(ctx)
 }
 
-func (c *Controller) retargetDocument(sourcePath, destinationPath string) {
+func (c *Controller) retargetDocument(sourcePath, destinationPath string) error {
 	sourcePath = filepath.ToSlash(filepath.Clean(filepath.FromSlash(sourcePath)))
 	destinationPath = filepath.ToSlash(filepath.Clean(filepath.FromSlash(destinationPath)))
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	path := c.state.Document.Path
-	if path == sourcePath {
-		c.state.Document.Path = destinationPath
-		c.state.Document.Name = filepath.Base(destinationPath)
-	} else if strings.HasPrefix(path, sourcePath+"/") {
-		c.state.Document.Path = destinationPath + strings.TrimPrefix(path, sourcePath)
-	} else {
-		return
+	activePath := c.state.Document.Path
+	for index := range c.state.Documents {
+		path := c.state.Documents[index].Path
+		if path != sourcePath && !strings.HasPrefix(path, sourcePath+"/") {
+			continue
+		}
+		newPath := destinationPath + strings.TrimPrefix(path, sourcePath)
+		c.state.Documents[index].Path = newPath
+		c.state.Documents[index].Name = filepath.Base(newPath)
+		c.savedTexts[newPath] = c.savedTexts[path]
+		delete(c.savedTexts, path)
+		if c.state.Documents[index].Dirty {
+			if err := c.saveRecoveryLocked(c.state.Project.Root, newPath, c.state.Documents[index].Text); err != nil {
+				return err
+			}
+		}
+		if err := c.removeRecoveryLocked(c.state.Project.Root, path); err != nil {
+			return err
+		}
+		if path == activePath {
+			activePath = newPath
+		}
 	}
-	if c.markdown.document != nil {
-		c.refreshMarkdownLocked()
+	for _, document := range c.state.Documents {
+		if document.Path == activePath {
+			c.setActiveDocumentLocked(document)
+			break
+		}
 	}
+	return c.saveSessionLocked()
 }
 
 func (c *Controller) CreateDirectory(ctx context.Context, relative string) error {
