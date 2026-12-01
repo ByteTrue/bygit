@@ -27,9 +27,11 @@ func (s *shell) markdownModeControls(c *ui.Context) {
 }
 
 func (s *shell) documentContent(c *ui.Context) {
-	if s.editorPath != s.controller.Snapshot().Document.Path {
+	snapshot := s.controller.Snapshot()
+	if s.editorPath != snapshot.Document.Path {
 		return
 	}
+	s.syncInlineBlame(snapshot)
 	state := s.controller.MarkdownState()
 	if state.Document == nil {
 		editor.View(c, s.editor).Grow(1).FillWidth().AutoFocus()

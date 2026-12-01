@@ -70,7 +70,7 @@ func TestFetchAllReportsFailingRemoteAndStillFetchesHealthyRemotes(t *testing.T)
 	if state.Notification == nil || state.Notification.Success || state.Notification.Summary != "Could not fetch all remotes" {
 		t.Fatalf("fetch all failure notification = %+v", state.Notification)
 	}
-	if !strings.Contains(state.Notification.Detail, "broken") || !strings.Contains(state.Notification.Detail, "does not appear to be a git repository") {
+	if !strings.Contains(state.Notification.Detail, "broken: ") || !strings.Contains(state.Notification.Detail, "does not appear to be a git repository") {
 		t.Fatalf("fetch all diagnostics = %q", state.Notification.Detail)
 	}
 	if got := remoteRef(t, fixture.root, "refs/remotes/origin/main"); got != want {
@@ -514,6 +514,30 @@ func TestForcePushRejectsStaleOrCanceledConfirmations(t *testing.T) {
 		}
 		if err := fixture.controller.ConfirmForcePush(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "no longer pending") {
 			t.Fatalf("replayed ConfirmForcePush error = %v", err)
+		}
+	})
+	t.Run("upstream changed", func(t *testing.T) {
+		fixture := newRemoteFixture(t)
+		backup := filepath.Join(filepath.Dir(fixture.remote), "backup.git")
+		git(t, filepath.Dir(fixture.remote), "init", "--bare", backup)
+		git(t, fixture.root, "remote", "add", "backup", backup)
+		git(t, fixture.root, "push", "backup", "main")
+		originBefore := remoteRef(t, fixture.remote, "refs/heads/main")
+		backupBefore := remoteRef(t, backup, "refs/heads/main")
+		fixture.commitAs(fixture.root, "local\n", "local")
+		confirmation, err := fixture.controller.RequestForcePush(context.Background(), "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		git(t, fixture.root, "branch", "--set-upstream-to=backup/main")
+		if err := fixture.controller.ConfirmForcePush(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "branch or upstream changed since confirmation") {
+			t.Fatalf("upstream-changed ConfirmForcePush error = %v", err)
+		}
+		if got := remoteRef(t, fixture.remote, "refs/heads/main"); got != originBefore {
+			t.Fatalf("origin/main changed to %s, want %s", got, originBefore)
+		}
+		if got := remoteRef(t, backup, "refs/heads/main"); got != backupBefore {
+			t.Fatalf("backup/main changed to %s, want %s", got, backupBefore)
 		}
 	})
 }

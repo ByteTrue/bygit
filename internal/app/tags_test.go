@@ -2,7 +2,9 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -200,5 +202,261 @@ func TestInvalidTagReferencesAreDiagnosed(t *testing.T) {
 	notification := controller.Snapshot().Notification
 	if notification == nil || notification.Success || strings.TrimSpace(notification.Detail) == "" {
 		t.Fatalf("invalid tag push diagnostic = %+v", notification)
+	}
+}
+
+func TestPushAllTagsPushesEveryLocalTagAndKeepsResultThroughRefresh(t *testing.T) {
+	parent := t.TempDir()
+	remote := filepath.Join(parent, "remote.git")
+	root := filepath.Join(parent, "work")
+	git(t, parent, "init", "--bare", remote)
+	git(t, parent, "clone", remote, root)
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	git(t, root, "push", "-u", "origin", "HEAD")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	head := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	if err := controller.CreateTag(context.Background(), "v1.0.0", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.CreateTag(context.Background(), "v2.0.0", head, "Release"); err != nil {
+		t.Fatal(err)
+	}
+
+	confirmation, err := controller.RequestPushAllTags(context.Background(), "origin")
+	if err != nil {
+		t.Fatalf("request all-tags push: %v", err)
+	}
+	if confirmation.Remote != "origin" || !slices.Equal(confirmation.Tags, []string{"v1.0.0", "v2.0.0"}) {
+		t.Fatalf("push-all scope = %+v", confirmation)
+	}
+	for _, want := range []string{"origin", "v1.0.0", "v2.0.0", "Cancel"} {
+		if !strings.Contains(confirmation.Impact, want) {
+			t.Fatalf("impact %q does not mention %q", confirmation.Impact, want)
+		}
+	}
+	tampered := confirmation
+	tampered.Remote = "elsewhere"
+	if err := controller.ConfirmPushAllTags(context.Background(), tampered); err == nil {
+		t.Fatal("tampered push-all confirmation was accepted")
+	}
+	controller.CancelPushAllTags()
+	if err := controller.ConfirmPushAllTags(context.Background(), confirmation); err == nil {
+		t.Fatal("canceled push-all confirmation was accepted")
+	}
+	if got := strings.TrimSpace(git(t, remote, "tag", "--list")); got != "" {
+		t.Fatalf("canceled push-all published tags: %q", got)
+	}
+
+	confirmation, err = controller.RequestPushAllTags(context.Background(), "origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ConfirmPushAllTags(context.Background(), confirmation); err != nil {
+		t.Fatalf("confirmed all-tags push: %v", err)
+	}
+	if err := controller.ConfirmPushAllTags(context.Background(), confirmation); err == nil {
+		t.Fatal("push-all confirmation was reusable")
+	}
+	if got := strings.Fields(git(t, remote, "tag", "--list")); !slices.Equal(got, []string{"v1.0.0", "v2.0.0"}) {
+		t.Fatalf("remote tags = %v", got)
+	}
+	if got := strings.TrimSpace(git(t, remote, "cat-file", "-t", "refs/tags/v1.0.0")); got != "commit" {
+		t.Fatalf("remote lightweight tag object type = %q", got)
+	}
+	if got := strings.TrimSpace(git(t, remote, "cat-file", "-t", "refs/tags/v2.0.0")); got != "tag" {
+		t.Fatalf("remote annotated tag object type = %q", got)
+	}
+	if got := strings.TrimSpace(git(t, remote, "rev-parse", "refs/tags/v2.0.0^{}")); got != head {
+		t.Fatalf("remote annotated tag target = %q, want %q", got, head)
+	}
+	git(t, root, "rev-parse", "--verify", "refs/tags/v1.0.0")
+
+	state := controller.SourceControlState()
+	if state.Notification == nil || !state.Notification.Success || state.Notification.Summary != "Pushed all tags to origin" || strings.TrimSpace(state.Notification.Detail) == "" {
+		t.Fatalf("push-all notification = %+v", state.Notification)
+	}
+	controller.RefreshSourceControl()
+	refreshed := waitForSourceControl(t, controller, func(state app.SourceControlState) bool { return !state.Loading })
+	if refreshed.Notification == nil || !refreshed.Notification.Success || refreshed.Notification.Summary != "Pushed all tags to origin" {
+		t.Fatalf("Source Control refresh erased the all-tags result: %+v", refreshed.Notification)
+	}
+}
+
+func TestPushAllTagsReportsNoTagsWithoutContactingRemote(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	confirmation, err := controller.RequestPushAllTags(context.Background(), "origin")
+	if !errors.Is(err, app.ErrNoTagsToPush) {
+		t.Fatalf("no-tags error = %v, want ErrNoTagsToPush", err)
+	}
+	if len(confirmation.Tags) != 0 || confirmation.Remote != "" {
+		t.Fatalf("no-tags confirmation = %+v", confirmation)
+	}
+	state := controller.Snapshot()
+	if state.Notification == nil || !state.Notification.Success || !strings.Contains(state.Notification.Summary, "No tags to push to origin") {
+		t.Fatalf("no-tags notification = %+v", state.Notification)
+	}
+	if !strings.Contains(strings.ToLower(state.Notification.Detail), "no local tags") {
+		t.Fatalf("no-tags detail = %q", state.Notification.Detail)
+	}
+	if err := controller.ConfirmPushAllTags(context.Background(), confirmation); err == nil {
+		t.Fatal("empty confirmation was accepted")
+	}
+}
+
+func TestPushAllTagsReportsRemoteTagConflictWithoutMovingLocalTag(t *testing.T) {
+	parent := t.TempDir()
+	remote := filepath.Join(parent, "remote.git")
+	root := filepath.Join(parent, "work")
+	git(t, parent, "init", "--bare", remote)
+	git(t, parent, "clone", remote, root)
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	git(t, root, "push", "-u", "origin", "HEAD")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	localTarget := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	if err := controller.CreateTag(context.Background(), "v1.0.0", localTarget, "Release"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.PushTag(context.Background(), "origin", "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, root, "note.txt", "divergent\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "divergent")
+	divergent := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	git(t, root, "push", "origin", "HEAD")
+	git(t, remote, "tag", "--force", "v1.0.0", divergent)
+
+	confirmation, err := controller.RequestPushAllTags(context.Background(), "origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ConfirmPushAllTags(context.Background(), confirmation); err == nil {
+		t.Fatal("conflicting remote tag was overwritten")
+	}
+	if got := strings.TrimSpace(git(t, remote, "rev-parse", "refs/tags/v1.0.0^{}")); got != divergent {
+		t.Fatalf("failed all-tags push moved remote tag to %q, want %q", got, divergent)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "refs/tags/v1.0.0^{}")); got != localTarget {
+		t.Fatalf("failed all-tags push moved local tag to %q, want %q", got, localTarget)
+	}
+	notification := controller.SourceControlState().Notification
+	if notification == nil || notification.Success || notification.Summary != "Could not push tags to origin" {
+		t.Fatalf("conflict notification = %+v", notification)
+	}
+	if !strings.Contains(notification.Detail, "already exists") && !strings.Contains(notification.Detail, "rejected") {
+		t.Fatalf("conflict diagnostics = %q", notification.Detail)
+	}
+}
+
+func TestPushAllTagsTargetsOnlyTheConfirmedRemote(t *testing.T) {
+	parent := t.TempDir()
+	origin := filepath.Join(parent, "origin.git")
+	backup := filepath.Join(parent, "backup.git")
+	root := filepath.Join(parent, "work")
+	git(t, parent, "init", "--bare", origin)
+	git(t, parent, "init", "--bare", backup)
+	git(t, parent, "clone", origin, root)
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	git(t, root, "push", "-u", "origin", "HEAD")
+	git(t, root, "remote", "add", "backup", backup)
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	if err := controller.CreateTag(context.Background(), "v1.0.0", "", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	confirmation, err := controller.RequestPushAllTags(context.Background(), "backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirmation.Remote != "backup" || !slices.Equal(confirmation.Tags, []string{"v1.0.0"}) {
+		t.Fatalf("backup push-all scope = %+v", confirmation)
+	}
+	if err := controller.ConfirmPushAllTags(context.Background(), confirmation); err != nil {
+		t.Fatalf("confirmed backup all-tags push: %v", err)
+	}
+	if got := strings.TrimSpace(git(t, origin, "tag", "--list")); got != "" {
+		t.Fatalf("confirmed backup push wrote origin tags: %q", got)
+	}
+	if got := strings.TrimSpace(git(t, backup, "tag", "--list")); got != "v1.0.0" {
+		t.Fatalf("backup tags = %q, want v1.0.0", got)
+	}
+	notification := controller.SourceControlState().Notification
+	if notification == nil || !notification.Success || notification.Summary != "Pushed all tags to backup" {
+		t.Fatalf("backup push notification = %+v", notification)
+	}
+}
+
+func TestPushAllTagsRejectsScopeChangedAfterRequest(t *testing.T) {
+	parent := t.TempDir()
+	remote := filepath.Join(parent, "remote.git")
+	root := filepath.Join(parent, "work")
+	git(t, parent, "init", "--bare", remote)
+	git(t, parent, "clone", remote, root)
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	git(t, root, "push", "-u", "origin", "HEAD")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	if err := controller.CreateTag(context.Background(), "v1.0.0", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	confirmation, err := controller.RequestPushAllTags(context.Background(), "origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.CreateTag(context.Background(), "v2.0.0", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ConfirmPushAllTags(context.Background(), confirmation); err == nil {
+		t.Fatal("push-all confirmed after the tag set changed")
+	}
+	if got := strings.TrimSpace(git(t, remote, "tag", "--list")); got != "" {
+		t.Fatalf("scope change still pushed tags: %q", got)
+	}
+	if got := strings.TrimSpace(git(t, root, "tag", "--list")); got != "v1.0.0\nv2.0.0" {
+		t.Fatalf("local tags changed: %q", got)
 	}
 }

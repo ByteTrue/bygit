@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -583,5 +584,50 @@ func TestRenamedRemoteIsUsedByFetchPullPush(t *testing.T) {
 	state = fixture.controller.SourceControlState()
 	if state.Notification == nil || !state.Notification.Success || state.Notification.Summary != "Pushed main to backup" {
 		t.Fatalf("push notification = %+v", state.Notification)
+	}
+}
+
+func TestPushFollowTagsPublishesOnlyReachableAnnotatedTags(t *testing.T) {
+	fixture := newRemoteFixture(t)
+	fixture.commitAs(fixture.root, "local\n", "local")
+	mainHead := strings.TrimSpace(git(t, fixture.root, "rev-parse", "HEAD"))
+	git(t, fixture.root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-a", "release", "-m", "release")
+	git(t, fixture.root, "tag", "lightweight")
+	git(t, fixture.root, "switch", "-c", "side")
+	fixture.commitAs(fixture.root, "side\n", "side")
+	git(t, fixture.root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-a", "side-release", "-m", "side release")
+	git(t, fixture.root, "switch", "main")
+
+	if err := fixture.controller.Push(context.Background(), app.PushOptions{FollowTags: true}); err != nil {
+		t.Fatalf("Push with follow-tags: %v", err)
+	}
+	if got := strings.TrimSpace(git(t, fixture.remote, "rev-parse", "refs/heads/main")); got != mainHead {
+		t.Fatalf("remote main = %q, want %q", got, mainHead)
+	}
+	if got := strings.Fields(git(t, fixture.remote, "tag", "--list")); !slices.Equal(got, []string{"release"}) {
+		t.Fatalf("remote tags after follow-tags push = %v, want [release]", got)
+	}
+	if got := strings.TrimSpace(git(t, fixture.remote, "cat-file", "-t", "refs/tags/release")); got != "tag" {
+		t.Fatalf("followed tag object type = %q, want tag", got)
+	}
+	if got := strings.TrimSpace(git(t, fixture.remote, "rev-parse", "refs/tags/release^{}")); got != mainHead {
+		t.Fatalf("followed tag target = %q, want %q", got, mainHead)
+	}
+	state := fixture.controller.SourceControlState()
+	if state.Notification == nil || !state.Notification.Success || state.Notification.Summary != "Pushed main to origin" {
+		t.Fatalf("follow-tags notification = %+v", state.Notification)
+	}
+}
+
+func TestPushWithoutFollowTagsLeavesReachableAnnotatedTagsLocal(t *testing.T) {
+	fixture := newRemoteFixture(t)
+	fixture.commitAs(fixture.root, "local\n", "local")
+	git(t, fixture.root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-a", "release", "-m", "release")
+
+	if err := fixture.controller.Push(context.Background(), app.PushOptions{}); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if got := strings.TrimSpace(git(t, fixture.remote, "tag", "--list")); got != "" {
+		t.Fatalf("default push published tags: %q", got)
 	}
 }

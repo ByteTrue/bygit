@@ -134,6 +134,7 @@ type State struct {
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
 	Blame                      *BlameView
+	InlineBlame                *BlameView
 	MultiDiff                  *MultiDiff
 	Selected                   *Change
 	Diff                       *DiffView
@@ -174,6 +175,8 @@ type Controller struct {
 	tagDeleteNonce            uint64
 	pendingRemoteTagDelete    *RemoteTagDeleteConfirmation
 	remoteTagDeleteNonce      uint64
+	pendingPushAllTags        *PushAllTagsConfirmation
+	pushAllTagsNonce          uint64
 	pendingRebase             *RebaseConfirmation
 	rebaseNonce               uint64
 	pendingRemoteChange       *RemoteChange
@@ -183,6 +186,8 @@ type Controller struct {
 	pendingWorktreeRemove     *WorktreeRemoveConfirmation
 	worktreeRemoveNonce       uint64
 	diffLayout                DiffLayout
+	diffViewportWidth         int
+	diffExpandUnchanged       bool
 	diffIgnoreWhitespace      bool
 	diffContextLines          int
 	git                       systemGit

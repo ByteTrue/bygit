@@ -123,6 +123,11 @@ func cloneState(state State) State {
 		blame.Lines = slices.Clone(state.Blame.Lines)
 		state.Blame = &blame
 	}
+	if state.InlineBlame != nil {
+		blame := *state.InlineBlame
+		blame.Lines = slices.Clone(state.InlineBlame.Lines)
+		state.InlineBlame = &blame
+	}
 	state.Diff = cloneDiff(state.Diff)
 	if state.MergeEditor != nil {
 		editor := *state.MergeEditor
@@ -190,6 +195,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Version = nil
 	c.state.CommitDiff = nil
 	c.state.Blame = nil
+	c.state.InlineBlame = nil
 	c.state.MultiDiff = nil
 	c.state.Selected = nil
 	c.state.Diff = nil
@@ -454,7 +460,7 @@ func (c *Controller) startDiffLoadLocked(ignoreWhitespace bool, contextLines int
 		if err != nil {
 			c.publishNotificationLocked(&Notification{Summary: fmt.Sprintf("Could not load diff for %s", change.Path), Detail: err.Error()}, notificationOperation)
 		} else {
-			diff.Layout = c.diffLayout
+			c.prepareDiffViewLocked(diff)
 			c.state.Diff = diff
 			if diff.Editable {
 				c.activateDocumentLocked(diff.Path, diff.Area, diff.CurrentText)
@@ -484,18 +490,126 @@ func (c *Controller) ExpandDiffContext() {
 		return
 	}
 	c.diffContextLines = 1_000_000
+	c.diffExpandUnchanged = true
 	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.signalLocked()
 }
 
+// effectiveDiffLayoutLocked resolves Automatic against the last pane width the
+// desktop reported. c.mu must be held.
+func (c *Controller) effectiveDiffLayoutLocked() DiffLayout {
+	if c.diffLayout != Automatic {
+		return c.diffLayout
+	}
+	if c.diffViewportWidth > 0 && c.diffViewportWidth < DiffAutoSplitMinWidth {
+		return Inline
+	}
+	return Split
+}
+
+// prepareDiffViewLocked applies presentation preferences without changing the
+// Git-derived text, hunks, or Snapshot. c.mu must be held.
+func (c *Controller) prepareDiffViewLocked(diff *DiffView) {
+	if diff == nil {
+		return
+	}
+	c.applyDiffLayoutLocked(diff)
+	diff.ExpandUnchanged = c.diffExpandUnchanged
+}
+
+// applyDiffLayoutLocked resolves the current preference on one diff and reports
+// whether its presentation changed.
+func (c *Controller) applyDiffLayoutLocked(diff *DiffView) bool {
+	if diff == nil {
+		return false
+	}
+	layout := c.effectiveDiffLayoutLocked()
+	automatic := c.diffLayout == Automatic
+	if diff.Layout == layout && diff.LayoutAutomatic == automatic {
+		return false
+	}
+	diff.Layout = layout
+	diff.LayoutAutomatic = automatic
+	return true
+}
+
+// applyDiffLayoutToAllLocked refreshes every loaded diff, including read-only
+// commit and multi-diff views, after a preference or width change.
+func (c *Controller) applyDiffLayoutToAllLocked() bool {
+	changed := c.applyDiffLayoutLocked(c.state.Diff)
+	if c.state.CommitDiff != nil {
+		for i := range c.state.CommitDiff.Files {
+			if c.applyDiffLayoutLocked(c.state.CommitDiff.Files[i].Diff) {
+				changed = true
+			}
+		}
+	}
+	if c.state.MultiDiff != nil {
+		for i := range c.state.MultiDiff.Files {
+			if c.applyDiffLayoutLocked(c.state.MultiDiff.Files[i].Diff) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+// SetDiffLayout records an explicit Split or Inline choice, or restores Automatic.
 func (c *Controller) SetDiffLayout(layout DiffLayout) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.state.Diff == nil || layout > Automatic {
+		return
+	}
+	c.diffLayout = layout
+	c.applyDiffLayoutToAllLocked()
+	c.signalLocked()
+}
+
+// SetDiffViewportWidth records the rendered diff pane width. It only changes the
+// view when the user has left layout on Automatic; width changes never reload Git.
+func (c *Controller) SetDiffViewportWidth(width int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || width <= 0 || c.diffViewportWidth == width {
+		return
+	}
+	c.diffViewportWidth = width
+	if c.diffLayout != Automatic {
+		return
+	}
+	if c.applyDiffLayoutToAllLocked() {
+		c.signalLocked()
+	}
+}
+
+// SetDiffExpandUnchanged presents or collapses unchanged regions. The full file
+// text and parsed hunks stay loaded, so editing and staging are unaffected.
+func (c *Controller) SetDiffExpandUnchanged(expand bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || c.state.Diff == nil {
 		return
 	}
+	c.diffExpandUnchanged = expand
+	c.state.Diff.ExpandUnchanged = expand
+	c.signalLocked()
+}
+
+// SetCommitDiffLayout switches a read-only commit or comparison diff between
+// split and inline without re-reading Git objects.
+func (c *Controller) SetCommitDiffLayout(layout DiffLayout) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.state.CommitDiff == nil {
+		return
+	}
 	c.diffLayout = layout
-	c.state.Diff.Layout = layout
+	for i := range c.state.CommitDiff.Files {
+		if c.state.CommitDiff.Files[i].Diff != nil {
+			c.state.CommitDiff.Files[i].Diff.Layout = layout
+		}
+	}
 	c.signalLocked()
 }
 

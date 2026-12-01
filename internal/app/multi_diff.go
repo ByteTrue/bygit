@@ -47,6 +47,9 @@ func (c *Controller) ShowMultiDiff(ctx context.Context) error {
 		c.mu.Unlock()
 		return fmt.Errorf("open multi-diff: Project changed")
 	}
+	for i := range result.Files {
+		c.prepareDiffViewLocked(result.Files[i].Diff)
+	}
 	c.diffVersion++
 	c.state.Changes = changes
 	c.state.IsRepository = true

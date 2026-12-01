@@ -72,7 +72,7 @@ func (c *Controller) FetchAll(ctx context.Context) error {
 	if len(failures) > 0 {
 		_ = c.refreshBranches(context.Background(), root)
 		_ = c.refreshRemotes(context.Background(), root)
-		return c.publishGitError("Could not fetch all remotes", result, errors.New(strings.Join(failures, "\n")))
+		return c.publishRemoteFailures("Could not fetch all remotes", failures)
 	}
 	if err := c.refreshBranches(ctx, root); err != nil {
 		return err
@@ -117,6 +117,16 @@ func (c *Controller) fetch(ctx context.Context, remote string, prune bool) error
 	}
 	c.publishRemoteSuccess(summary, result)
 	return nil
+}
+
+// publishRemoteFailures keeps each remote's failure attributed in the notification and returned error.
+func (c *Controller) publishRemoteFailures(summary string, failures []string) error {
+	detail := redactCredentialText(strings.Join(failures, "\n"))
+	c.mu.Lock()
+	c.publishNotificationLocked(&Notification{Summary: summary, Detail: detail}, notificationOperation)
+	c.mu.Unlock()
+	c.signal()
+	return fmt.Errorf("%s: %s", summary, detail)
 }
 
 func combineRemoteResults(results []gitResult) gitResult {
@@ -225,6 +235,7 @@ type PushOptions struct {
 	Branch         string
 	SetUpstream    bool
 	ForceWithLease bool
+	FollowTags     bool
 	force          bool
 }
 
@@ -337,6 +348,9 @@ func (c *Controller) pushLocked(ctx context.Context, options PushOptions) (gitRe
 	}
 	if options.SetUpstream {
 		args = append(args, "--set-upstream")
+	}
+	if options.FollowTags {
+		args = append(args, "--follow-tags")
 	}
 	args = append(args, "--")
 	if options.Remote != "" {
