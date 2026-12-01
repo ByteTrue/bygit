@@ -88,6 +88,10 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 		t.Fatalf("multi-diff editable selection = %+v", state)
 	}
 
+	if err := tt.Click("Tags"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Tag name"); err != nil {
 		t.Fatal(err)
 	}

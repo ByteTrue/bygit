@@ -21,6 +21,7 @@ type shell struct {
 	pickProject            func() ([]string, error)
 	confirmDelete          func(string) (bool, error)
 	confirmBranchDelete    func(app.BranchDeleteConfirmation) (bool, error)
+	confirmStashDelete     func(app.StashDeletionConfirmation) (bool, error)
 	confirmTagDelete       func(app.LocalTagDeleteConfirmation) (bool, error)
 	confirmRemoteTagDelete func(app.RemoteTagDeleteConfirmation) (bool, error)
 	branchName             string
@@ -29,6 +30,7 @@ type shell struct {
 	tagTarget              string
 	tagMessage             string
 	remoteName             string
+	showTags               bool
 	historyEditor          *editor.State
 	historyKey             string
 	editor                 *editor.State
@@ -59,6 +61,10 @@ type shell struct {
 	commitAmend            bool
 	commitNoVerify         bool
 	commitRunning          bool
+	stashMessage           string
+	stashStagedOnly        bool
+	stashIncludeUntracked  bool
+	stashRunning           bool
 	diagnostics            bool
 	externalDiagnostics    bool
 	page                   app.CommandEffect
@@ -111,6 +117,15 @@ func newShell(controller *app.Controller) *shell {
 	}
 	s.pickProject = func() ([]string, error) {
 		return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: s.window, Directory: true, Title: "Open Project"})
+	}
+	s.confirmStashDelete = func(confirmation app.StashDeletionConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete stash?",
+			Message: confirmation.Reference, Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0,
+			DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
 	}
 	s.confirmDelete = func(path string) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
