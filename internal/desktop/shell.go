@@ -78,6 +78,9 @@ type shell struct {
 	markdown                  markdown.Options
 	diff                      *editor.DiffState
 	diffKey                   string
+	announcedDiffKey          string
+	announcedDiffHunk         int
+	announcedDiffInside       bool
 	diffStates                map[string]*editor.DiffState
 	diffTexts                 map[string]string
 	mergeBase                 *editor.State
@@ -355,6 +358,10 @@ func (s *shell) view(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyK, openCommands)
 	c.OnShortcut(0, ui.KeyEscape, func() { s.page = "" })
 	state := s.controller.Snapshot()
+	if state.Diff != nil && !state.Diff.Binary {
+		c.OnShortcut(0, ui.KeyF7, func() { s.navigateDiffChange(1) })
+		c.OnShortcut(ui.Shift, ui.KeyF7, func() { s.navigateDiffChange(-1) })
+	}
 	if s.page != "" {
 		ui.Column(c).Padding(24).Fill().Children(func() {
 			switch s.page {

@@ -18,7 +18,15 @@ type DiffLayout uint8
 const (
 	Split DiffLayout = iota
 	Inline
+	// Automatic follows the available diff width unless the user explicitly
+	// chooses Split or Inline.
+	Automatic
 )
+
+// DiffAutoSplitMinWidth is the diff pane width below which Automatic uses the
+// inline layout. The desktop reports the rendered pane width; app tests set it
+// directly so they do not depend on a particular window chrome.
+const DiffAutoSplitMinWidth = 720
 
 // DiffLineKind identifies a line's role in a unified diff hunk.
 type DiffLineKind uint8
@@ -48,24 +56,81 @@ type DiffHunk struct {
 
 // DiffView is the selected file's review data, independent of any UI toolkit.
 type DiffView struct {
-	Path             string
-	OldPath          string
-	Area             ChangeArea
-	Layout           DiffLayout
+	Path    string
+	OldPath string
+	Area    ChangeArea
+	Layout  DiffLayout
+	// LayoutAutomatic records that Layout follows the available width instead of
+	// an explicit Split or Inline choice.
+	LayoutAutomatic  bool
 	IgnoreWhitespace bool
 	ContextLines     int
 	Binary           bool
-	Editable         bool
-	Dirty            bool
-	OldText          string
-	TheirsText       string
-	CurrentText      string
-	Hunks            []DiffHunk
-	rawHunks         [][][]byte
+	// ExpandUnchanged presents unchanged regions instead of collapsing them into
+	// expandable separators. It is presentation-only and does not reload Git.
+	ExpandUnchanged bool
+	Editable        bool
+	Dirty           bool
+	OldText         string
+	TheirsText      string
+	CurrentText     string
+	Hunks           []DiffHunk
+	rawHunks        [][][]byte
 	// Snapshot fingerprints the exact base, worktree/index text, and parsed hunks
 	// that a partial operation was selected from. Git must be re-read before a
 	// hunk or line operation; a different fingerprint rejects the stale selection.
 	Snapshot string
+}
+
+// ChangeSummary describes one hunk for a screen reader. It names the changed
+// lines rather than the hunk's context, so navigation announces the edit rather
+// than several lines the reader did not need to hear.
+func (d *DiffView) ChangeSummary(i int) string {
+	if d == nil || i < 0 || i >= len(d.Hunks) {
+		return ""
+	}
+	hunk := d.Hunks[i]
+	oldStart, oldEnd, oldCount := 0, 0, 0
+	newStart, newEnd, newCount := 0, 0, 0
+	for _, line := range hunk.Lines {
+		switch line.Kind {
+		case DeletedLine:
+			if oldCount == 0 {
+				oldStart = line.OldNumber
+			}
+			oldEnd = line.OldNumber
+			oldCount++
+		case AddedLine:
+			if newCount == 0 {
+				newStart = line.NewNumber
+			}
+			newEnd = line.NewNumber
+			newCount++
+		}
+	}
+	var action string
+	switch {
+	case oldCount > 0 && newCount > 0:
+		action = fmt.Sprintf("replaced %s with %s", describeDiffLines("old", oldStart, oldEnd, oldCount), describeDiffLines("new", newStart, newEnd, newCount))
+	case newCount > 0:
+		action = "added " + describeDiffLines("new", newStart, newEnd, newCount)
+	case oldCount > 0:
+		action = "deleted " + describeDiffLines("old", oldStart, oldEnd, oldCount)
+	default:
+		action = "changed lines"
+	}
+	summary := fmt.Sprintf("Change %d of %d: %s", i+1, len(d.Hunks), action)
+	if hunk.Section != "" {
+		summary += ", " + hunk.Section
+	}
+	return summary + "."
+}
+
+func describeDiffLines(side string, start, end, count int) string {
+	if count == 1 {
+		return fmt.Sprintf("%s line %d", side, start)
+	}
+	return fmt.Sprintf("%s lines %d to %d", side, start, end)
 }
 
 func loadDiff(ctx context.Context, root string, change Change, ignoreWhitespace bool, contextLines int) (*DiffView, error) {
