@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"unicode/utf8"
 )
 
 var (
@@ -66,12 +65,18 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	documents := make([]Document, 0, len(session.Paths))
 	savedTexts := make(map[string]string)
 	for _, relative := range session.Paths {
-		contents, err := readProjectFile(root, canonicalRoot, relative)
+		path, err := projectFilePath(root, canonicalRoot, relative)
 		if err != nil {
 			return fmt.Errorf("restore document %s: %w", relative, err)
 		}
-		documents = append(documents, Document{Path: relative, Name: filepath.Base(relative), Text: string(contents)})
-		savedTexts[relative] = string(contents)
+		document, err := readDocument(path, relative, true)
+		if err != nil {
+			return fmt.Errorf("restore document %s: %w", relative, err)
+		}
+		documents = append(documents, document)
+		if document.IsText() {
+			savedTexts[relative] = document.Text
+		}
 	}
 	recoveries, err := c.loadRecoveries(root, canonicalRoot)
 	if err != nil {
@@ -100,6 +105,7 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.state.CloseRequest = nil
 	c.savedTexts = savedTexts
 	c.savedText = ""
+	c.pendingLargeDocument = nil
 	c.drafts = make(map[documentKey]documentDraft)
 	c.diffLayout = Split
 	c.diffExpandUnchanged = false
@@ -217,7 +223,6 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	defer c.opMu.Unlock()
 	canonical := filepath.ToSlash(filepath.Clean(filepath.FromSlash(relative)))
 	c.mu.RLock()
-	resolvedRoot := c.resolvedRoot
 	for _, document := range c.state.Documents {
 		if document.Path == canonical {
 			c.mu.RUnlock()
@@ -225,50 +230,182 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 		}
 	}
 	c.mu.RUnlock()
-	path, err := c.projectPath(relative)
+	_, path, err := c.documentPath(relative)
 	if err != nil {
 		return fmt.Errorf("open document %s: %w", relative, err)
 	}
-	resolvedPath, err := filepath.EvalSymlinks(path)
+	document, err := readDocument(path, canonical, false)
 	if err != nil {
-		return fmt.Errorf("open document %s: %w", relative, err)
-	}
-	if !pathWithin(resolvedRoot, resolvedPath) {
-		return fmt.Errorf("open document %s: path resolves outside the Project", relative)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
+		var tooLarge *TextTooLargeError
+		if errors.As(err, &tooLarge) {
+			return tooLarge
+		}
 		return fmt.Errorf("open document %s: %w", canonical, err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("open document %s: not a regular file", canonical)
-	}
-	if info.Size() > maxTextBytes {
-		return &TextTooLargeError{Path: canonical, Size: info.Size(), Limit: maxTextBytes}
-	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("open document %s: %w", canonical, err)
-	}
-	if !utf8.Valid(contents) {
-		return fmt.Errorf("open document %s: binary or non-UTF-8 file", canonical)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	document := Document{
-		Path: canonical,
-		Name: filepath.Base(canonical),
-		Text: string(contents),
+	c.adoptDocumentLocked(document)
+	return c.saveSessionLocked()
+}
+
+// documentPath resolves a Project-relative document and verifies that its
+// symlinks stay inside the Project.
+func (c *Controller) documentPath(relative string) (string, string, error) {
+	canonical := filepath.ToSlash(filepath.Clean(filepath.FromSlash(relative)))
+	c.mu.RLock()
+	resolvedRoot := c.resolvedRoot
+	c.mu.RUnlock()
+	path, err := c.projectPath(relative)
+	if err != nil {
+		return canonical, "", err
 	}
+	resolvedPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return canonical, "", err
+	}
+	if !pathWithin(resolvedRoot, resolvedPath) {
+		return canonical, "", fmt.Errorf("path resolves outside the Project")
+	}
+	return canonical, path, nil
+}
+
+func (c *Controller) adoptDocumentLocked(document Document) {
 	c.preserveActiveDraftLocked()
 	c.setActiveDocumentLocked(document)
 	c.state.Documents = append(c.state.Documents, c.state.Document)
-	c.savedTexts[c.state.Document.Path] = string(contents)
-	c.savedText = string(contents)
+	if document.IsText() {
+		c.savedTexts[document.Path] = document.Text
+		c.savedText = document.Text
+		return
+	}
+	delete(c.savedTexts, document.Path)
+	c.savedText = ""
+}
+
+// LargeDocumentConfirmation is a one-shot approval to open a text file beyond
+// the normal protection limit.
+type LargeDocumentConfirmation struct {
+	Path   string
+	Size   int64
+	Limit  int64
+	Impact string
+	nonce  uint64
+}
+
+// RequestOpenLargeDocument verifies the file and asks for an explicit one-shot
+// confirmation without loading its contents.
+func (c *Controller) RequestOpenLargeDocument(relative string) (LargeDocumentConfirmation, error) {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	canonical, path, err := c.documentPath(relative)
+	if err != nil {
+		return LargeDocumentConfirmation{}, fmt.Errorf("open document %s: %w", relative, err)
+	}
+	header, err := inspectDocument(path)
+	if err != nil {
+		return LargeDocumentConfirmation{}, fmt.Errorf("open document %s: %w", canonical, err)
+	}
+	if header.NonText {
+		return LargeDocumentConfirmation{}, fmt.Errorf("open document %s: file is not a text document", canonical)
+	}
+	if header.Size <= maxTextBytes {
+		return LargeDocumentConfirmation{}, fmt.Errorf("open document %s: file does not need a large-file confirmation", canonical)
+	}
+	c.mu.Lock()
+	c.largeDocumentNonce++
+	confirmation := LargeDocumentConfirmation{
+		Path:  canonical,
+		Size:  header.Size,
+		Limit: maxTextBytes,
+		Impact: fmt.Sprintf(
+			"This text file is %s (%d bytes), larger than the %s (%d bytes) text protection limit. Opening loads the entire file into the editor for this one open only.",
+			humanSize(header.Size), header.Size, humanSize(maxTextBytes), maxTextBytes,
+		),
+		nonce: c.largeDocumentNonce,
+	}
+	c.pendingLargeDocument = &confirmation
+	c.mu.Unlock()
+	return confirmation, nil
+}
+
+// CancelOpenLargeDocument discards a pending large-file confirmation.
+func (c *Controller) CancelOpenLargeDocument() {
+	c.mu.Lock()
+	c.pendingLargeDocument = nil
+	c.mu.Unlock()
+}
+
+// ConfirmOpenLargeDocument consumes the pending confirmation and opens the
+// exact path and size that were confirmed. A changed size requires a new request.
+func (c *Controller) ConfirmOpenLargeDocument(ctx context.Context, confirmation LargeDocumentConfirmation) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	c.mu.Lock()
+	pending := c.pendingLargeDocument
+	if pending == nil {
+		c.mu.Unlock()
+		return fmt.Errorf("open large document: no confirmation is pending")
+	}
+	if pending.nonce != confirmation.nonce || pending.Path != confirmation.Path || pending.Size != confirmation.Size {
+		c.mu.Unlock()
+		return fmt.Errorf("open large document: confirmation does not match the pending request")
+	}
+	c.pendingLargeDocument = nil
+	c.mu.Unlock()
+
+	canonical, path, err := c.documentPath(confirmation.Path)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", confirmation.Path, err)
+	}
+	header, err := inspectDocument(path)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", canonical, err)
+	}
+	if header.NonText {
+		return fmt.Errorf("open document %s: file is no longer a text document; request confirmation again", canonical)
+	}
+	if header.Size != confirmation.Size {
+		return fmt.Errorf("open document %s: file size changed from %d to %d bytes; request confirmation again", canonical, confirmation.Size, header.Size)
+	}
+	document, err := readDocument(path, canonical, true)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", canonical, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.adoptDocumentLocked(document)
 	return c.saveSessionLocked()
+}
+
+// OpenDocumentExternally hands a resolved Project file to the system default
+// application. Native application behavior is outside this seam.
+func (c *Controller) OpenDocumentExternally(ctx context.Context, relative string) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	canonical, path, err := c.documentPath(relative)
+	if err != nil {
+		return fmt.Errorf("open document externally %s: %w", relative, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("open document externally %s: %w", canonical, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("open document externally %s: not a regular file", canonical)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := c.platform.OpenFile(ctx, path); err != nil {
+		return fmt.Errorf("open document externally %s: %w", canonical, err)
+	}
+	return nil
 }
 
 func (c *Controller) EditDocument(text string) error {
@@ -280,6 +417,9 @@ func (c *Controller) EditDocument(text string) error {
 func (c *Controller) editDocumentLocked(text string) error {
 	if c.state.Document.Path == "" {
 		return fmt.Errorf("edit document: no document is open")
+	}
+	if !c.state.Document.IsText() {
+		return fmt.Errorf("edit document: %s is not a text document", c.state.Document.Path)
 	}
 	if text == c.state.Document.Text {
 		return nil
@@ -323,6 +463,9 @@ func (c *Controller) SaveDocument(ctx context.Context) error {
 	c.mu.RUnlock()
 	if document.Path == "" {
 		return fmt.Errorf("save document: no document is open")
+	}
+	if !document.IsText() {
+		return fmt.Errorf("save document %s: not a text document", document.Path)
 	}
 	if err := ctx.Err(); err != nil {
 		return err

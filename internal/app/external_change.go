@@ -94,10 +94,13 @@ func (c *Controller) RefreshProject() {
 	paths := make([]string, 0, len(c.state.Documents)+1)
 	seen := make(map[string]bool, len(c.state.Documents)+1)
 	for _, document := range c.state.Documents {
+		if !document.IsText() {
+			continue
+		}
 		paths = append(paths, document.Path)
 		seen[document.Path] = true
 	}
-	if active := c.state.Document; active.Path != "" && active.Area == WorkingTree && !seen[active.Path] {
+	if active := c.state.Document; active.IsText() && active.Path != "" && active.Area == WorkingTree && !seen[active.Path] {
 		paths = append(paths, active.Path)
 	}
 	ctx := c.ctx
@@ -143,6 +146,9 @@ func (c *Controller) RefreshProject() {
 		var conflicts []string
 		activeRefreshed := false
 		for i, document := range c.state.Documents {
+			if !document.IsText() {
+				continue
+			}
 			text, ok := contents[document.Path]
 			if !ok || text == c.savedTexts[document.Path] {
 				continue
@@ -170,7 +176,7 @@ func (c *Controller) RefreshProject() {
 				}
 			}
 		}
-		if active := c.state.Document; !activeRefreshed && active.Path != "" && active.Area == WorkingTree {
+		if active := c.state.Document; !activeRefreshed && active.IsText() && active.Path != "" && active.Area == WorkingTree {
 			text, ok := contents[active.Path]
 			if ok && text != c.savedTexts[active.Path] {
 				c.savedTexts[active.Path] = text

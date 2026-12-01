@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -216,7 +215,13 @@ func (c *Controller) documentsAfterBranchSwitchLocked(root, canonicalRoot string
 	documents := make([]Document, 0, len(c.state.Documents))
 	var reloadErrors []string
 	for _, document := range c.state.Documents {
-		contents, err := readProjectFile(root, canonicalRoot, document.Path)
+		path, err := projectFilePath(root, canonicalRoot, document.Path)
+		if err != nil {
+			delete(c.savedTexts, document.Path)
+			reloadErrors = append(reloadErrors, fmt.Sprintf("%s: %v", document.Path, err))
+			continue
+		}
+		loaded, err := readDocument(path, document.Path, true)
 		if errors.Is(err, os.ErrNotExist) {
 			delete(c.savedTexts, document.Path)
 			continue
@@ -226,13 +231,20 @@ func (c *Controller) documentsAfterBranchSwitchLocked(root, canonicalRoot string
 			reloadErrors = append(reloadErrors, fmt.Sprintf("%s: %v", document.Path, err))
 			continue
 		}
-		document.Text = string(contents)
-		document.Name = filepath.Base(document.Path)
+		document.Text = loaded.Text
+		document.Kind = loaded.Kind
+		document.MediaType = loaded.MediaType
+		document.Size = loaded.Size
+		document.Name = loaded.Name
 		document.Area = WorkingTree
 		document.Dirty = false
 		document.ExternalChangePending = false
 		documents = append(documents, document)
-		c.savedTexts[document.Path] = document.Text
+		if document.IsText() {
+			c.savedTexts[document.Path] = document.Text
+		} else {
+			delete(c.savedTexts, document.Path)
+		}
 	}
 	c.state.Documents = documents
 	active := Document{}
