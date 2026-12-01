@@ -753,24 +753,26 @@ func (c *Controller) RefreshSystem() {
 
 // Messages contains the user-visible strings in the current language.
 type Messages struct {
-	Preferences        string
-	Commands           string
-	SearchCommands     string
-	NoCommands         string
-	EditorTypography   string
-	EditorFontSize     string
-	EditorLineHeight   string
-	Save               string
-	Cancel             string
-	Close              string
-	InvalidPreferences string
-	File               string
-	OpenProject        string
-	Welcome            string
-	Explorer           string
-	NoFileSelected     string
-	SelectFile         string
-	FileOpenHint       string
+	Preferences            string
+	Commands               string
+	SearchCommands         string
+	NoCommands             string
+	EditorTypography       string
+	EditorFontSize         string
+	EditorLineHeight       string
+	Save                   string
+	Cancel                 string
+	Close                  string
+	InvalidPreferences     string
+	File                   string
+	OpenProject            string
+	NewWindow              string
+	OpenProjectInNewWindow string
+	Welcome                string
+	Explorer               string
+	NoFileSelected         string
+	SelectFile             string
+	FileOpenHint           string
 }
 
 func messagesFor(language Language) Messages {
@@ -779,7 +781,8 @@ func messagesFor(language Language) Messages {
 			Preferences: "偏好设置", Commands: "命令", SearchCommands: "搜索命令", NoCommands: "没有匹配的命令",
 			EditorTypography: "编辑器排版", EditorFontSize: "编辑器字体大小", EditorLineHeight: "编辑器行高",
 			Save: "存储", Cancel: "取消", Close: "关闭", InvalidPreferences: "字体大小须为 10–32 点，行高须为 1.2–2.0。",
-			File: "文件", OpenProject: "打开项目…", Welcome: "打开文件夹以浏览和编辑文件。", Explorer: "资源管理器",
+			File: "文件", OpenProject: "打开项目…", NewWindow: "新建窗口", OpenProjectInNewWindow: "在新窗口中打开项目…",
+			Welcome: "打开文件夹以浏览和编辑文件。", Explorer: "资源管理器",
 			NoFileSelected: "未选择文件", SelectFile: "在资源管理器中选择文本文件", FileOpenHint: "文件将在这里打开以供编辑。",
 		}
 	}
@@ -787,7 +790,8 @@ func messagesFor(language Language) Messages {
 		Preferences: "Preferences", Commands: "Commands", SearchCommands: "Search commands", NoCommands: "No matching commands",
 		EditorTypography: "Editor typography", EditorFontSize: "Editor font size", EditorLineHeight: "Editor line height",
 		Save: "Save", Cancel: "Cancel", Close: "Close", InvalidPreferences: "Font size must be 10–32 points; line height must be 1.2–2.0.",
-		File: "File", OpenProject: "Open Project…", Welcome: "Open a folder to browse and edit its files.", Explorer: "Explorer",
+		File: "File", OpenProject: "Open Project…", NewWindow: "New Window", OpenProjectInNewWindow: "Open Project in New Window…",
+		Welcome: "Open a folder to browse and edit its files.", Explorer: "Explorer",
 		NoFileSelected: "No file selected", SelectFile: "Select a text file in Explorer", FileOpenHint: "The file will open here for editing.",
 	}
 }

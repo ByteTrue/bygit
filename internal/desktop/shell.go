@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"bygit/internal/app"
 	"github.com/egoist/mygo"
@@ -16,6 +17,11 @@ import (
 type shell struct {
 	controller                      *app.Controller
 	window                          *mygo.Window
+	host                            WindowHost
+	closed                          chan struct{}
+	closeOnce                       sync.Once
+	onClosed                        func()
+	onFocus                         func()
 	allowWindowClose                bool
 	run                             func(func())
 	update                          func(func())
@@ -217,6 +223,7 @@ func largeDocumentDialog(parent *mygo.Window, confirmation app.LargeDocumentConf
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
 		controller:      controller,
+		closed:          make(chan struct{}),
 		run:             func(fn func()) { go fn() },
 		update:          func(fn func()) { fn() },
 		cloneSubmodules: true,
@@ -374,10 +381,18 @@ func (s *shell) View(c *ui.Context) {
 	s.view(c)
 }
 
+// AttachWindow attaches a native mygo window to the Shell.
 func (s *shell) AttachWindow(window *mygo.Window) {
-	s.window = window
-	s.update = window.Update
-	window.OnClose(func(event *mygo.CloseEvent) {
+	s.attachHost(window)
+}
+
+func (s *shell) attachHost(host WindowHost) {
+	s.host = host
+	if window, ok := host.(*mygo.Window); ok {
+		s.window = window
+	}
+	s.update = host.Update
+	host.OnClose(func(event *mygo.CloseEvent) {
 		if s.allowWindowClose {
 			s.allowWindowClose = false
 			return
@@ -385,18 +400,44 @@ func (s *shell) AttachWindow(window *mygo.Window) {
 		event.PreventDefault()
 		s.requestWindowClose()
 	})
-	window.OnResize(s.recordWindowState)
-	window.OnMove(s.recordWindowState)
-	window.OnMaximize(s.recordWindowState)
-	window.OnUnmaximize(s.recordWindowState)
-	window.OnEnterFullScreen(s.recordWindowState)
-	window.OnLeaveFullScreen(s.recordWindowState)
+	host.OnClosed(func() {
+		s.detach()
+		if s.onClosed != nil {
+			s.onClosed()
+		}
+	})
+	host.OnFocus(func() {
+		if s.onFocus != nil {
+			s.onFocus()
+		}
+	})
+	host.OnResize(s.recordWindowState)
+	host.OnMove(s.recordWindowState)
+	host.OnMaximize(s.recordWindowState)
+	host.OnUnmaximize(s.recordWindowState)
+	host.OnEnterFullScreen(s.recordWindowState)
+	host.OnLeaveFullScreen(s.recordWindowState)
 	s.restoreWindow()
 	go func() {
-		for range s.controller.Updates() {
-			window.Update(func() {})
+		for {
+			select {
+			case <-s.closed:
+				return
+			case _, ok := <-s.controller.Updates():
+				if !ok {
+					return
+				}
+				host.Update(func() {})
+			}
 		}
 	}()
+}
+
+// detach stops the Shell from updating and closing a host that is going away.
+func (s *shell) detach() {
+	s.closeOnce.Do(func() { close(s.closed) })
+	s.host = nil
+	s.window = nil
 }
 
 func (s *shell) ChooseProject() {
@@ -1021,7 +1062,9 @@ func (s *shell) requestWindowClose() {
 		s.update(func() {
 			if closed {
 				s.allowWindowClose = true
-				s.window.Close()
+				if s.host != nil {
+					s.host.Close()
+				}
 			} else {
 				s.closeDialogOpen = true
 			}
@@ -1080,9 +1123,9 @@ func (s *shell) resolveClose(action app.CloseAction) {
 		}
 		s.update(func() {
 			s.closeDialogOpen = false
-			if scope == app.CloseWindowScope && action != app.CloseCancel && s.window != nil {
+			if scope == app.CloseWindowScope && action != app.CloseCancel && s.host != nil {
 				s.allowWindowClose = true
-				s.window.Close()
+				s.host.Close()
 			}
 		})
 	})
