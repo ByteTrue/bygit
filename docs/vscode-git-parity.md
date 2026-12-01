@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 123 |
-| Difference | 18 |
+| Match, including Match (superset) | 128 |
+| Difference | 13 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -167,16 +167,16 @@ documentation. The explicit Create only option preserves HEAD when a user wants 
 | G3 | Rename a remote | Built-in Git has no rename-remote command in package.json | RenameRemote updates real configuration and sorted state with a confirmation | internal/app/remotes_test.go:99 TestRenameRemoteUpdatesRealConfigurationAndSortedState | Match (superset): bygit adds rename |
 | G4 | Remove a remote | repos-remotes, remove remote; commands.ts:735 removeRemote | RemoveRemote deletes real configuration and refreshes deleted upstream state | internal/app/remotes_test.go:45 TestRemoveRemoteDeletesRealConfigurationAndState; internal/app/remote_operations_test.go:491 TestRemoveRemoteRefreshesDeletedUpstream | Match |
 | G5 | Fetch one explicit remote | repos-remotes, fetch; package.json:611 | Fetch updates remote-tracking refs without changing the worktree | internal/app/remote_operations_test.go:57 TestFetchUpdatesRemoteTrackingWithoutChangingWorktree | Match |
-| G6 | Fetch all remotes | repos-remotes, Fetch All; package.json fetch-all command | Fetch takes one remote; no fetch-all command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:57 proves single-remote fetch | Difference: not implemented |
-| G7 | Fetch with prune | repos-remotes:193, Fetch (Prune) | Fetch does not accept a prune option | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:57 | Difference: not implemented |
+| G6 | Fetch all remotes | repos-remotes, Fetch All; package.json fetch-all command | FetchAll fetches every configured remote, continues after a failing remote, and reports each failure in the diagnostic | internal/app/remote_sync_parity_test.go:30 TestFetchAllUpdatesEveryRemote; internal/app/remote_sync_parity_test.go:57 TestFetchAllReportsFailingRemoteAndStillFetchesHealthyRemotes; internal/desktop/remotes_test.go:269 TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController | Match |
+| G7 | Fetch with prune | repos-remotes:193, Fetch (Prune) | FetchPrune runs git fetch --prune for one remote and removes tracking refs deleted there while keeping live refs | internal/app/remote_sync_parity_test.go:100 TestFetchPruneRemovesDeletedRemoteBranches; internal/desktop/remotes_test.go:269 TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController | Match |
 | G8 | Pull with merge | repos-remotes, Pull; explicit merge integration | Pull runs git pull --no-edit --no-rebase and reloads clean documents | internal/app/remote_operations_test.go:85 TestPullMergesUpstreamAndReloadsCleanOpenDocuments | Match |
-| G9 | Pull with rebase | repos-remotes, Pull with rebase; package.json:643 | Pull hardcodes --no-rebase; no pull-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:85 proves merge pull | Difference: not implemented |
+| G9 | Pull with rebase | repos-remotes, Pull with rebase; package.json:643 | PullRebase runs git pull --rebase; conflicts enter the existing rebase operation with Continue, Skip, and Abort; unsaved documents are refused first | internal/app/remote_sync_parity_test.go:228 TestPullRebaseReplaysLocalCommitsOnUpstream; internal/app/remote_sync_parity_test.go:262 TestPullRebaseRejectsUnsavedEditorsBeforeContactingRemote; internal/app/remote_sync_parity_test.go:316 TestPullRebaseConflictContinuesThroughExistingFlow; internal/app/remote_sync_parity_test.go:337 TestPullRebaseConflictSkipsThroughExistingFlow; internal/app/remote_sync_parity_test.go:353 TestPullRebaseConflictAbortsThroughExistingFlow; internal/desktop/remotes_test.go:497 TestSourceControlPullRebaseConflictUsesExistingOperationControls | Match |
 | G10 | Push to the configured upstream | repos-remotes, Push | Push uses the configured upstream by default | internal/app/remote_operations_test.go:181 TestPushUsesConfiguredUpstreamByDefault | Match |
 | G11 | Publish a branch and set upstream | repos-remotes, Publish Branch | Push with SetUpstream publishes and records the upstream | internal/app/remote_operations_test.go:229 TestPushCanExplicitlyPublishAndSetUpstream | Match |
 | G12 | Force-with-lease push | commands.ts:4078-4106 force-push modes; bygit exposes the lease mode | Push supports --force-with-lease only when explicitly requested | internal/app/remote_operations_test.go:274 TestExplicitForceWithLeasePushesAfterFetchRefreshesLease; internal/app/remote_operations_test.go:251 TestForceWithLeaseDoesNotOverwriteUnknownRemoteCommit | Match |
-| G13 | Plain force push | commands.ts:4084 can select Force in addition to lease modes | Push has no plain force option; it never overwrites without a lease | No executable test: source audit of PushOptions; internal/app/remote_operations_test.go:251 proves the lease guard | Difference: bygit is deliberately lease-only |
+| G13 | Plain force push | commands.ts:4084 can select Force in addition to lease modes | Plain force push runs only after RequestForcePush and ConfirmForcePush; the single-use confirmation states that remote history is overwritten and defaults to Cancel; ordinary Push never forces and force-with-lease remains available | internal/app/remote_sync_parity_test.go:417 TestForcePushRequiresExplicitConfirmationAndOverwritesRemoteHistory; internal/app/remote_sync_parity_test.go:462 TestForcePushRejectsStaleOrCanceledConfirmations; internal/desktop/remotes_test.go:406 TestSourceControlForcePushRequiresConfirmationAndOverwritesRemote; internal/desktop/shell_test.go:51 TestForcePushDialogsUseCancelAsDefault | Match |
 | G14 | Sync: pull then push | repos-remotes, Sync | Sync performs the merge pull and then pushes, stopping on pull failure | internal/app/remote_operations_test.go:509 TestSyncPullsRemoteChangesAndPushesLocalCommits | Match |
-| G15 | Sync with rebase | repos-remotes, sync rebase command; package.json:747 | Sync always uses the merge pull; no sync-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:509 | Difference: not implemented |
+| G15 | Sync with rebase | repos-remotes, sync rebase command; package.json:747 | SyncRebase pulls with rebase, stops on a pull failure, then pushes the configured upstream | internal/app/remote_sync_parity_test.go:372 TestSyncRebaseRebasesThenPushes; internal/app/remote_sync_parity_test.go:398 TestSyncRebaseConflictStopsBeforePush; internal/desktop/remotes_test.go:269 TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController | Match |
 | G16 | Redact credentials from state and diagnostics | Built-in Git must not expose remote credentials in SCM state | Remote URLs and credential-bearing change impacts are redacted | internal/app/remotes_test.go:147 TestRemoteCredentialsAreRedactedFromStateAndDiagnostics; internal/app/remotes_test.go:286 TestRemoteCredentialURLsAreRedactedInChangeImpact | Match |
 | G17 | Stream remote progress and allow cancellation | Built-in Git reports remote progress; bygit also exposes explicit cancellation | Remote operations stream progress and CancelRemoteOperation stops partial work with diagnostics | internal/app/remote_operations_test.go:335 TestPushStreamsRemoteProgressAndKeepsDiagnostics; internal/app/remote_operations_test.go:384 TestCancelRemoteOperationStopsPushAndReportsPartialDiagnostics | Match (superset): cancellation is explicit |
 | G18 | Push all tags or follow tags | package.json:686 git.pushTags; commands.ts:4240 pushTags | PushTag pushes exactly one named tag; no push-all or follow-tags command exists | internal/app/tags_test.go:113 TestRemoteTagOperationsAreExplicitAndConfirmed; internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Difference: single-tag push only |
@@ -304,10 +304,9 @@ products that are not part of VS Code's built-in Git.
 
 ## Fixed gaps
 
-Two acceptance gaps were closed in the ticket that produced the main record. They are
-the only production changes and new evidence tests from that pass. The five gaps that
-follow were closed later by follow-up ticket 25 and are held to the same executable
-standard.
+Two acceptance gaps were closed in the ticket that produced the main record. The five
+gaps after them were closed by follow-up ticket 25. Ticket 28's remote-sync gaps are
+recorded last. All are held to the same executable standard.
 
 1. Undoing the repository's first commit. The Controller previously ran reset --soft HEAD~1
    and failed on a root commit. It now inspects rev-list --parents and, for a root commit,
@@ -368,8 +367,35 @@ standard.
    TestUnstageAllRejectsConflictPathsWithoutResettingThem; internal/desktop/shell_test.go
    TestSourceControlStagesHunkThenAllAndUnstagesAll.
 
+8. Remote-sync command gaps (G6, G7, G9, G13, G15). FetchAll iterates
+every configured remote instead of relying on git fetch --all, because a real local
+experiment showed that fetch --all exits successfully even when one remote fails; the
+per-remote loop preserves the failing diagnostic while healthy remotes still update.
+FetchPrune runs the explicit prune fetch. PullRebase and SyncRebase enter the existing
+rebase operation on conflict, including its Continue, Skip, and Abort controls. Plain
+force push is reachable only through a single-use RequestForcePush/ConfirmForcePush
+confirmation with a Cancel default; ordinary Push remains non-forcing and
+force-with-lease is unchanged. Evidence:
+internal/app/remote_sync_parity_test.go TestFetchAllUpdatesEveryRemote,
+TestFetchAllReportsFailingRemoteAndStillFetchesHealthyRemotes,
+TestFetchPruneRemovesDeletedRemoteBranches, TestPullRebaseReplaysLocalCommitsOnUpstream,
+TestPullRebaseConflictContinuesThroughExistingFlow,
+TestPullRebaseConflictSkipsThroughExistingFlow,
+TestPullRebaseConflictAbortsThroughExistingFlow, TestSyncRebaseRebasesThenPushes,
+TestForcePushRequiresExplicitConfirmationAndOverwritesRemoteHistory,
+TestForcePushRejectsStaleOrCanceledConfirmations, and
+TestRemoteCredentialFailureIsDiagnosedWithoutPrompting;
+internal/desktop/remotes_test.go
+TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController,
+TestSourceControlForcePushRequiresConfirmationAndOverwritesRemote,
+TestSourceControlPullRebaseConflictUsesExistingOperationControls, and
+internal/desktop/shell_test.go TestForcePushDialogsUseCancelAsDefault. Source:
+internal/app/remote_operations.go, internal/desktop/remotes.go, and
+internal/desktop/shell.go.
+
 No other production behavior was changed by the ticket 25 acceptance pass. Ticket 26's
-commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. The
+commit-option and merge-undo work is recorded in D8-D11 rather than repeated here.
+Ticket 28 limited its changes to the remote-sync commands and their desktop controls. The
 remaining gaps below are deliberately recorded rather than hidden or silently dropped.
 
 ## Documented differences and rationale
@@ -388,11 +414,13 @@ rather than force, a safety decision consistent with bygit's confirmation-and-sa
 rule. Remote branch deletion is explicit, explains the collaborator impact, defaults to
 Cancel, and never fetches implicitly.
 
-The pull path deliberately forces a merge and does not consult pull.rebase. This avoids
-surprising history rewrites, but it means Pull with rebase and Sync with rebase are absent.
-The push path is force-with-lease only; plain force push is absent by design. Fetch is
-single-remote and has no prune or fetch-all. Push-all-tags and follow-tags are absent;
-tag push is always one explicit tag.
+Pull still defaults to a merge and does not consult pull.rebase; Pull with rebase and
+Sync with rebase are explicit separate commands, so neither rewrites history implicitly.
+Plain force push is available only after a single-use confirmation that states the remote
+history overwrite and defaults to Cancel; ordinary Push never forces, and
+force-with-lease remains the safer explicit force mode. Fetch supports one remote, an
+explicit prune, and all configured remotes with per-remote diagnostics. Push-all-tags and
+follow-tags are absent; tag push is always one explicit tag.
 
 Undoing a merge commit asks for a separate destructive confirmation that states the merge
 result will be removed; the confirmed action resets to the first parent and keeps the
@@ -411,14 +439,13 @@ differences and are listed individually above rather than folded into a general 
 
 Every remaining Difference row is owned by one of the follow-up tickets below. None is a
 catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Tickets 25 and 26 converted C5-C9 and D8-D11 to
-Match, so their rows were removed rather than left as stale owners.
+documented bygit-specific decision. Tickets 25, 26, and 28 converted C5-C9, D8-D11, and
+G6/G7/G9/G13/G15 to Match, so their rows were removed rather than left as stale owners.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
 | 26: 提交选项补全 | D8, D9, D10, D11 |
 | 27: 分支操作补全 | F2, F3, F6, F8 |
-| 28: 远程同步补全 | G6, G7, G9, G13, G15 |
 | 29: Tag 推送补全 | G18, J4, J7 |
 | 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |
 | 31: 历史比较与内联 Blame | K9, K10, K11 |
@@ -434,6 +461,7 @@ The acceptance gate was run on 2026-12-01 against the pinned environment above:
 - The root-undo and deleted/renamed evidence was also run directly with -run before the full suite.
 - The D8-D11 commit-option and desktop merge-undo evidence was also run directly with -run.
 - The C5-C9 hunk, selected-line, and batch evidence was also run directly with -run.
+- The ticket 28 remote-sync evidence was run directly with -run, then the full race suite and vet gate were rerun before merge.
 
 No timeout was raised and no assertion was loosened to obtain these results.
 
@@ -446,7 +474,11 @@ No timeout was raised and no assertion was loosened to obtain these results.
   other Git versions, or other macOS versions were tested.
 - Remote tests use real local bare repositories and file remotes. They do not prove
   behavior against GitHub, GitLab, SSH servers, credential managers, proxies, or hosting
-  provider protections.
+  provider protections. The credential-failure test uses a local HTTP server that returns
+  401, not a real hosting provider.
+- Force-push safety is asserted from the confirmation dialog options (Cancel default,
+  destructive second button, overwrite wording) and from the headless shell; no manual
+  native confirmation click was performed.
 - No large-repository performance, memory, filesystem-watcher, LFS, GPG-signing, or
   cross-platform hook test was performed. No test timeout or assertion was relaxed.
 - Match means the cited executable evidence supports the stated semantics. It does not

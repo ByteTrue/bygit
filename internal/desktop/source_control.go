@@ -179,6 +179,8 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					if ui.Button(c, "Skip "+name).Clicked() {
 						s.skipHistoryOperation(operation.Kind)
 					}
+				})
+				ui.Row(c).Gap(4).Children(func() {
 					if ui.Button(c, "Abort "+name).Clicked() {
 						s.abortHistoryOperation(operation.Kind)
 					}

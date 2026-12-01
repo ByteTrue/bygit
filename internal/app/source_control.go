@@ -162,6 +162,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.pendingRemoteBranchDelete = nil
 	c.pendingRebase = nil
 	c.pendingRemoteChange = nil
+	c.pendingForcePush = nil
 	c.pendingWorktreeRemove = nil
 	c.pendingUndoCommit = nil
 	c.statusVersion++
