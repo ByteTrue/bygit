@@ -30,10 +30,14 @@ func (s *shell) documentContent(c *ui.Context) {
 	state := s.controller.MarkdownState()
 	if state.Document == nil {
 		editor.View(c, s.editor).Grow(1).FillWidth().AutoFocus()
-		_ = s.controller.EditDocument(s.editor.Buffer.String())
+		if !s.editorSyncPaused {
+			_ = s.controller.EditDocument(s.editor.Buffer.String())
+		}
 		return
 	}
-	_ = s.controller.EditMarkdown(s.editor.Buffer.String())
+	if !s.editorSyncPaused {
+		_ = s.controller.EditMarkdown(s.editor.Buffer.String())
+	}
 	state = s.controller.MarkdownState()
 	switch state.Mode {
 	case app.MarkdownPreview:

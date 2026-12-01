@@ -83,6 +83,9 @@ type Controller struct {
 	savedText     string
 	resolvedRoot  string
 	platform      Platform
+	searchQuery   string
+	searchAfter   int
+	searchCancel  context.CancelFunc
 	markdownRoot  string
 	markdown      markdownView
 	browser       Browser

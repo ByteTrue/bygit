@@ -21,6 +21,7 @@ type shell struct {
 	confirmDelete        func(string) (bool, error)
 	editor               *editor.State
 	editorPath           string
+	editorSyncPaused     bool
 	expanded             map[string]bool
 	pathInput            string
 	quickOpenQuery       string
@@ -36,6 +37,13 @@ type shell struct {
 	diagnostics          bool
 	page                 app.CommandEffect
 	query                string
+	showSearch           bool
+	searchQuery          string
+	searchReplacement    string
+	searchResult         app.ProjectSearchResult
+	searchStatus         string
+	searchCancel         func()
+	searchGeneration     uint64
 	fontSize             string
 	lineHeight           string
 	problem              string
@@ -98,9 +106,15 @@ func (s *shell) Save() {
 	s.save()
 }
 
+func (s *shell) ShowSearch() {
+	s.controller.ShowExplorer()
+	s.showSearch = true
+}
+
 func (s *shell) view(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyO, s.chooseProject)
 	c.OnShortcut(ui.Cmd, ui.KeyS, s.save)
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyF, func() { s.ShowSearch() })
 	c.OnShortcut(ui.Cmd, ui.KeyComma, func() { s.execute(app.CommandPreferences) })
 	openCommands := func() { s.execute(app.CommandShowAll) }
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyP, openCommands)
@@ -148,67 +162,78 @@ func (s *shell) view(c *ui.Context) {
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 				if ui.Button(c, "Files").Label(state.Messages.Explorer).FontSize(11).Clicked() {
+					s.showSearch = false
 					s.controller.ShowExplorer()
 				}
+				if ui.Button(c, "Search").Label("Search").FontSize(11).Clicked() {
+					s.ShowSearch()
+				}
 				if ui.Button(c, "Source Control").FontSize(11).Clicked() {
+					s.showSearch = false
 					s.controller.ShowSourceControl()
 					s.controller.RefreshSourceControl()
 				}
 			})
-			if state.Sidebar == app.SidebarSourceControl {
+			if state.Sidebar == app.SidebarSourceControl && !s.showSearch {
 				s.sourceControl(c, state)
 				return
 			}
-			ui.Column(c).Width(250).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
-				ui.Text(c, state.Messages.Explorer).FontSize(12).Bold()
+			ui.Column(c).Width(310).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
+				if s.showSearch {
+					s.searchPanel(c)
+				} else {
+					ui.Text(c, state.Messages.Explorer).FontSize(12).Bold()
+				}
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
-				if ui.TextInput(c.Key("quick-open"), &s.quickOpenQuery).Label("Quick open").Placeholder("Search by Project-relative path").FillWidth().Changed() {
-					s.quickOpen()
-				}
-				if strings.TrimSpace(s.quickOpenQuery) != "" {
-					ui.Scroll(c).Height(160).FillWidth().Children(func() {
-						ui.Column(c).Gap(2).Children(func() {
-							for _, path := range s.quickOpenResults {
-								if ui.Button(c.Key("quick-open-result-"+path), path).FillWidth().Clicked() {
-									s.openDocument(path)
+				if !s.showSearch {
+					if ui.TextInput(c.Key("quick-open"), &s.quickOpenQuery).Label("Quick open").Placeholder("Search by Project-relative path").FillWidth().Changed() {
+						s.quickOpen()
+					}
+					if strings.TrimSpace(s.quickOpenQuery) != "" {
+						ui.Scroll(c).Height(160).FillWidth().Children(func() {
+							ui.Column(c).Gap(2).Children(func() {
+								for _, path := range s.quickOpenResults {
+									if ui.Button(c.Key("quick-open-result-"+path), path).FillWidth().Clicked() {
+										s.openDocument(path)
+									}
 								}
-							}
+							})
 						})
+					}
+					ui.TextInput(c.Key("file-operation-path"), &s.pathInput).Label("File operation path").Placeholder("Path or new name").FillWidth()
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "Rename").Disabled(s.selectedPath == "").Clicked() {
+							s.rename()
+						}
+						if ui.Button(c, "Move").Disabled(s.selectedPath == "").Clicked() {
+							s.move()
+						}
+						if ui.Button(c, "Delete").Disabled(s.selectedPath == "").Clicked() {
+							s.delete()
+						}
 					})
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "Copy Path").Disabled(s.selectedPath == "").Clicked() {
+							s.copyPath()
+						}
+						if ui.Button(c, "Reveal").Disabled(s.selectedPath == "").Clicked() {
+							s.reveal()
+						}
+					})
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "New File").Clicked() {
+							s.createFile()
+						}
+						if ui.Button(c, "New Folder").Clicked() {
+							s.createDirectory()
+						}
+					})
+					ui.Tree(c, func() {
+						for _, entry := range state.Entries {
+							s.entry(c, entry, s.selectedPath)
+						}
+					}).Grow(1).FillWidth()
 				}
-				ui.TextInput(c.Key("file-operation-path"), &s.pathInput).Label("File operation path").Placeholder("Path or new name").FillWidth()
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, "Rename").Disabled(s.selectedPath == "").Clicked() {
-						s.rename()
-					}
-					if ui.Button(c, "Move").Disabled(s.selectedPath == "").Clicked() {
-						s.move()
-					}
-					if ui.Button(c, "Delete").Disabled(s.selectedPath == "").Clicked() {
-						s.delete()
-					}
-				})
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, "Copy Path").Disabled(s.selectedPath == "").Clicked() {
-						s.copyPath()
-					}
-					if ui.Button(c, "Reveal").Disabled(s.selectedPath == "").Clicked() {
-						s.reveal()
-					}
-				})
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, "New File").Clicked() {
-						s.createFile()
-					}
-					if ui.Button(c, "New Folder").Clicked() {
-						s.createDirectory()
-					}
-				})
-				ui.Tree(c, func() {
-					for _, entry := range state.Entries {
-						s.entry(c, entry, s.selectedPath)
-					}
-				}).Grow(1).FillWidth()
 			})
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.documentHeader(c, state.Document, state.Messages)
@@ -297,6 +322,9 @@ func (s *shell) syncEditor(document app.Document, preferences app.Preferences) {
 		Font:       ui.Font{Size: float32(preferences.EditorFontSize)},
 		LineHeight: float32(preferences.EditorLineHeight),
 	}
+	if !document.Dirty {
+		buffer.MarkSaved()
+	}
 	s.editorPath = document.Path
 }
 
@@ -314,7 +342,7 @@ func (s *shell) chooseProject() {
 			s.setError(err)
 			return
 		}
-		s.update(func() {})
+		s.update(func() { s.resetSearchView() })
 	})
 }
 
@@ -324,7 +352,7 @@ func (s *shell) openProject(path string) {
 			s.setError(err)
 			return
 		}
-		s.update(func() {})
+		s.update(func() { s.resetSearchView() })
 	})
 }
 
@@ -453,7 +481,7 @@ func (s *shell) save() {
 	if s.editor == nil {
 		return
 	}
-	_ = s.controller.EditDocument(s.editor.Buffer.String())
+	s.flushEditor()
 	s.run(func() {
 		if err := s.controller.SaveDocument(context.Background()); err != nil {
 			s.setError(err)
