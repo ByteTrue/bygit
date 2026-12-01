@@ -31,6 +31,87 @@ func (c *Controller) InitializeProject(ctx context.Context, path string) error {
 	return c.OpenProject(ctx, root)
 }
 
+func (c *Controller) OpenProject(ctx context.Context, path string) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	root, err := existingDirectory(path)
+	if err != nil {
+		return err
+	}
+	canonicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("open project: %w", err)
+	}
+	entries, err := scanDirectory(ctx, root, "")
+	if err != nil {
+		return err
+	}
+	project := Project{Root: root, Name: filepath.Base(root)}
+	repositoryRoot, err := c.git.repositoryRoot(ctx, root)
+	if err == nil {
+		project.RepositoryRoot = repositoryRoot
+		if sameDirectory(root, repositoryRoot) {
+			project.RepositoryRoot = root
+		}
+	} else if !errors.Is(err, errNotGitRepository) {
+		return err
+	}
+	if c.configErr != nil {
+		return fmt.Errorf("locate bygit state: %w", c.configErr)
+	}
+	session, err := c.loadSession(root)
+	if err != nil {
+		return err
+	}
+	documents := make([]Document, 0, len(session.Paths))
+	savedTexts := make(map[string]string)
+	for _, relative := range session.Paths {
+		contents, err := readProjectFile(root, canonicalRoot, relative)
+		if err != nil {
+			return fmt.Errorf("restore document %s: %w", relative, err)
+		}
+		documents = append(documents, Document{Path: relative, Name: filepath.Base(relative), Text: string(contents)})
+		savedTexts[relative] = string(contents)
+	}
+	recoveries, err := c.loadRecoveries(root, canonicalRoot)
+	if err != nil {
+		return err
+	}
+	active := Document{}
+	for _, document := range documents {
+		if document.Path == session.Active {
+			active = document
+		}
+	}
+	if active.Path == "" && len(documents) > 0 {
+		active = documents[len(documents)-1]
+	}
+	if session.Sidebar == "" {
+		session.Sidebar = SidebarExplorer
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.state.Project = project
+	c.state.Sidebar = session.Sidebar
+	c.state.Entries = entries
+	c.state.Documents = documents
+	c.state.Document = active
+	c.state.Window = session.Window
+	c.state.Recoveries = recoveries
+	c.state.CloseRequest = nil
+	c.savedTexts = savedTexts
+	c.resetSourceControlLocked()
+	c.resolvedRoot = canonicalRoot
+	c.markdownRoot = canonicalRoot
+	c.setActiveDocumentLocked(active)
+	c.resetSearchCursor()
+	if c.searchCancel != nil {
+		c.searchCancel()
+		c.searchCancel = nil
+	}
+	return c.saveSessionLocked()
+}
+
 // CloneProject clones the explicitly requested source and opens the new Project.
 func (c *Controller) CloneProject(ctx context.Context, source, destination string) error {
 	if source == "" {
@@ -91,28 +172,28 @@ func existingDirectory(path string) (string, error) {
 	return filepath.Clean(root), nil
 }
 func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
-	c.mu.RLock()
-	root := c.state.Project.Root
-	markdownRoot := c.markdownRoot
-	current := c.state.Document
-	c.mu.RUnlock()
-	if root == "" {
-		return fmt.Errorf("open document: no project is open")
-	}
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
 	canonical := filepath.ToSlash(filepath.Clean(filepath.FromSlash(relative)))
-	if current.Path == canonical && current.Dirty {
-		return nil
-	}
-	path, canonical, err := resolveDocumentPath(root, relative)
-	if err != nil {
-		return err
-	}
-	if isMarkdownDocument(canonical) {
-		resolved, resolveErr := resolveMarkdownPath(markdownRoot, filepath.Join(markdownRoot, "_"), canonical)
-		if resolveErr != nil {
-			return fmt.Errorf("open document %s: %w", canonical, resolveErr)
+	c.mu.RLock()
+	resolvedRoot := c.resolvedRoot
+	for _, document := range c.state.Documents {
+		if document.Path == canonical {
+			c.mu.RUnlock()
+			return c.SelectDocument(canonical)
 		}
-		path = resolved
+	}
+	c.mu.RUnlock()
+	path, err := c.projectPath(relative)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", relative, err)
+	}
+	resolvedPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", relative, err)
+	}
+	if !pathWithin(resolvedRoot, resolvedPath) {
+		return fmt.Errorf("open document %s: path resolves outside the Project", relative)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -136,32 +217,52 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.state.Document = Document{
+	document := Document{
 		Path: canonical,
 		Name: filepath.Base(canonical),
 		Text: string(contents),
 	}
-	c.savedText = string(contents)
-	c.resetSearchCursor()
-	if isMarkdownDocument(canonical) {
-		c.markdown = newMarkdownView(markdownRoot, path, string(contents))
-	} else {
-		c.markdown = markdownView{}
-	}
-	return nil
+	c.setActiveDocumentLocked(document)
+	c.state.Documents = append(c.state.Documents, c.state.Document)
+	c.savedTexts[c.state.Document.Path] = string(contents)
+	return c.saveSessionLocked()
 }
 
 func (c *Controller) EditDocument(text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.editDocumentLocked(text)
+}
+
+func (c *Controller) editDocumentLocked(text string) error {
 	if c.state.Document.Path == "" {
 		return fmt.Errorf("edit document: no document is open")
 	}
-	if c.state.Document.Text == text {
+	if text == c.state.Document.Text {
 		return nil
 	}
+	for _, recovery := range c.state.Recoveries {
+		if recovery.Path == c.state.Document.Path {
+			return fmt.Errorf("edit document: resolve recovery for %s first", recovery.Path)
+		}
+	}
+	dirty := text != c.savedTexts[c.state.Document.Path]
+	var err error
+	if dirty {
+		err = c.saveRecoveryLocked(c.state.Project.Root, c.state.Document.Path, text)
+	} else {
+		err = c.removeRecoveryLocked(c.state.Project.Root, c.state.Document.Path)
+	}
+	if err != nil {
+		return err
+	}
 	c.state.Document.Text = text
-	c.state.Document.Dirty = text != c.savedText
+	c.state.Document.Dirty = dirty
+	for i := range c.state.Documents {
+		if c.state.Documents[i].Path == c.state.Document.Path {
+			c.state.Documents[i] = c.state.Document
+		}
+	}
 	c.resetSearchCursor()
 	if c.markdown.document != nil {
 		c.refreshMarkdownLocked()
@@ -170,6 +271,8 @@ func (c *Controller) EditDocument(text string) error {
 }
 
 func (c *Controller) SaveDocument(ctx context.Context) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
 	c.mu.RLock()
 	root := c.state.Project.Root
 	document := c.state.Document
@@ -187,8 +290,16 @@ func (c *Controller) SaveDocument(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Document.Path == document.Path {
-		c.savedText = document.Text
+		c.savedTexts[document.Path] = document.Text
 		c.state.Document.Dirty = c.state.Document.Text != document.Text
+		for i := range c.state.Documents {
+			if c.state.Documents[i].Path == document.Path {
+				c.state.Documents[i] = c.state.Document
+			}
+		}
+		if err := c.removeRecoveryLocked(c.state.Project.Root, document.Path); err != nil {
+			return err
+		}
 	}
 	return nil
 }

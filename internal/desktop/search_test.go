@@ -22,7 +22,7 @@ func newSearchTestShell(t *testing.T, files map[string]string) (*shell, *app.Con
 			t.Fatal(err)
 		}
 	}
-	controller := app.NewController()
+	controller := app.NewControllerWithStateDir(t.TempDir())
 	shell := newShell(controller)
 	shell.run = func(fn func()) { fn() }
 	shell.update = func(fn func()) { fn() }

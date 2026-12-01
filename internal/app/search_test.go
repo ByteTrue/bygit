@@ -16,7 +16,7 @@ import (
 
 func openSearchController(t *testing.T, root string) *app.Controller {
 	t.Helper()
-	controller := app.NewController()
+	controller := app.NewControllerWithStateDir(t.TempDir())
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}

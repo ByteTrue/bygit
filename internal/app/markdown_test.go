@@ -38,7 +38,7 @@ func TestMarkdownLocalLinksOutsideProjectAreBlockedAndReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser := &recordingBrowser{}
-	controller := app.NewController(browser)
+	controller := app.NewControllerWithStateDir(t.TempDir(), browser)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestMarkdownLocalLinkOpensDocumentInsideProject(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "OTHER.md"), []byte("# Other\n\n## Details\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController(nil)
+	controller := app.NewControllerWithStateDir(t.TempDir(), nil)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestMarkdownDangerousLinksAreBlockedAndReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser := &recordingBrowser{}
-	controller := app.NewController(browser)
+	controller := app.NewControllerWithStateDir(t.TempDir(), browser)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestMarkdownExternalLinksOpenOnlyOnExplicitCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser := &recordingBrowser{}
-	controller := app.NewController(browser)
+	controller := app.NewControllerWithStateDir(t.TempDir(), browser)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestMarkdownImagesRejectActiveAndFileSchemes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# Untrusted\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController(nil)
+	controller := app.NewControllerWithStateDir(t.TempDir(), nil)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestMarkdownSymlinkEscapeIsBlocked(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("![secret](assets/secret.png)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController(nil)
+	controller := app.NewControllerWithStateDir(t.TempDir(), nil)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestMarkdownNestedRemoteImageIsBlockedAndReported(t *testing.T) {
 	if err := os.WriteFile(path, []byte("> - ![remote]("+beacon.URL+"/beacon.png)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController()
+	controller := app.NewControllerWithStateDir(t.TempDir())
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestMarkdownParentEscapeIsBlockedAndReported(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "docs", "guide.md"), []byte("![secret]("+destination+")\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController(nil)
+	controller := app.NewControllerWithStateDir(t.TempDir(), nil)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestMarkdownRemoteImageIsBlockedWithoutBeaconRequest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController(nil)
+	controller := app.NewControllerWithStateDir(t.TempDir(), nil)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestMarkdownLocalImagesLoadOnlyInsideProject(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "docs", "guide.md"), []byte("![pixel](../assets/pixel%20name.png)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController()
+	controller := app.NewControllerWithStateDir(t.TempDir())
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestMarkdownEncodedAndAbsoluteEscapesAreBlockedAndReported(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "docs", "guide.md"), []byte("![secret]("+destination+")\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			controller := app.NewController()
+			controller := app.NewControllerWithStateDir(t.TempDir())
 			if err := controller.OpenProject(context.Background(), root); err != nil {
 				t.Fatal(err)
 			}
@@ -382,7 +382,7 @@ func TestMarkdownRawHTMLRemainsInertNativeContent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController(nil)
+	controller := app.NewControllerWithStateDir(t.TempDir(), nil)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestMarkdownPreviewParsesCommonMarkAndGFMDocument(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "GUIDE.md"), []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	controller := app.NewController(nil)
+	controller := app.NewControllerWithStateDir(t.TempDir(), nil)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +466,7 @@ func TestMarkdownSourceIsEditableAndSharedAcrossViewModes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	controller := app.NewController(nil)
+	controller := app.NewControllerWithStateDir(t.TempDir(), nil)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatalf("OpenProject: %v", err)
 	}
