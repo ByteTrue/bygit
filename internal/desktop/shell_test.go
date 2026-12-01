@@ -63,6 +63,83 @@ func TestExplorerEditorAndSaveShareControllerCommands(t *testing.T) {
 	}
 }
 
+func TestExternalChangeReloadsExistingNativeEditor(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "note.txt")
+	if err := os.WriteFile(path, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	tt.Click("note.txt")
+	tt.Frame()
+	if got := shell.editor.Buffer.String(); got != "original" {
+		t.Fatalf("initial editor = %q", got)
+	}
+
+	if err := os.WriteFile(path, []byte("external edit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller.RefreshProject()
+	waitDesktopState(t, controller, func(state app.State) bool {
+		return state.Document.Text == "external edit"
+	})
+	tt.Frame()
+	if got := shell.editor.Buffer.String(); got != "external edit" {
+		t.Fatalf("same-path native editor retained %q after External Change", got)
+	}
+	if shell.editor.Buffer.Modified() {
+		t.Fatal("externally reloaded native editor became dirty")
+	}
+}
+
+func TestExternalChangeWarningPreservesNativeEditor(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "note.txt")
+	if err := os.WriteFile(path, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	tt.Click("note.txt")
+	tt.Frame()
+	tt.ClickAt(500, 150)
+	tt.Type("local draft ")
+	tt.Frame()
+	local := shell.editor.Buffer.String()
+
+	if err := os.WriteFile(path, []byte("external edit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller.RefreshProject()
+	waitDesktopState(t, controller, func(state app.State) bool {
+		return state.Document.ExternalChangePending
+	})
+	tt.Frame()
+	if got := shell.editor.Buffer.String(); got != local {
+		t.Fatalf("dirty native editor changed from %q to %q", local, got)
+	}
+	if !tt.HasText("External Change detected; unsaved changes were preserved") {
+		t.Fatalf("External Change warning was not visible: %v", tt.Texts())
+	}
+}
+
 func TestExplorerCreatesFileThroughSharedController(t *testing.T) {
 	root := t.TempDir()
 	controller := app.NewControllerWithStateDir(t.TempDir())

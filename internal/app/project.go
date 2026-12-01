@@ -90,7 +90,6 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 		session.Sidebar = SidebarExplorer
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.state.Project = project
 	c.state.Sidebar = session.Sidebar
 	c.state.Entries = entries
@@ -114,7 +113,12 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 		c.searchCancel()
 		c.searchCancel = nil
 	}
-	return c.saveSessionLocked()
+	err = c.saveSessionLocked()
+	c.mu.Unlock()
+	if err == nil {
+		c.startProjectWatcher(root)
+	}
+	return err
 }
 
 // CloneProject clones the explicitly requested source and opens the new Project.
@@ -357,6 +361,9 @@ func (c *Controller) completeSaveLocked(document Document) {
 	}
 	c.savedText = document.Text
 	c.state.Document.Dirty = c.state.Document.Text != document.Text
+	if document.Area == WorkingTree {
+		c.state.Document.ExternalChangePending = false
+	}
 	if c.state.Diff != nil && c.state.Diff.Path == document.Path && c.state.Diff.Area == document.Area {
 		c.state.Diff.Dirty = c.state.Document.Dirty
 	}
@@ -369,6 +376,14 @@ func (c *Controller) completeSaveLocked(document Document) {
 			c.state.Documents[i] = c.state.Document
 			c.state.Documents[i].Area = WorkingTree
 		}
+	}
+	pending := false
+	for _, open := range c.state.Documents {
+		pending = pending || open.ExternalChangePending
+	}
+	if !pending && c.state.ExternalChangeNotification != nil &&
+		c.state.ExternalChangeNotification.Summary == "External Change detected; unsaved changes were preserved" {
+		c.state.ExternalChangeNotification = nil
 	}
 }
 
