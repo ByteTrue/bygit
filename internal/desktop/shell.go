@@ -27,6 +27,12 @@ type shell struct {
 	confirmRemoteTagDelete func(app.RemoteTagDeleteConfirmation) (bool, error)
 	confirmForcePush       func(string, string) (bool, error)
 	confirmRemoteChange    func(app.RemoteChange) (bool, error)
+	confirmWorktreeRemove  func(app.WorktreeRemoveConfirmation) (bool, error)
+	worktrees              []app.Worktree
+	worktreePath           string
+	worktreeBranch         string
+	selectedWorktree       string
+	showWorktrees          bool
 	branchName             string
 	remotesExpanded        bool
 	remoteName             string
@@ -110,6 +116,14 @@ func newShell(controller *app.Controller) *shell {
 		expanded:        make(map[string]bool),
 		diffStates:      make(map[string]*editor.DiffState),
 		diffTexts:       make(map[string]string),
+	}
+	s.confirmWorktreeRemove = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Remove worktree?",
+			Message: "Remove this worktree?", Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Remove"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
 	}
 	s.confirmForcePush = func(remote, branch string) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -250,6 +264,9 @@ func (s *shell) ShowSearch() {
 	s.showSearch = true
 }
 
+// Messages exposes locale strings for native menus in a multi-window app.
+func (s *shell) Messages() app.Messages { return s.controller.Snapshot().Messages }
+
 func (s *shell) notification(c *ui.Context, notification *app.Notification, external bool) {
 	if notification == nil {
 		return
@@ -331,6 +348,9 @@ func (s *shell) view(c *ui.Context) {
 					s.showSearch = false
 					s.setSidebar(app.SidebarSourceControl)
 					s.controller.RefreshSourceControl()
+					if s.showWorktrees {
+						s.refreshWorktrees()
+					}
 				}
 			})
 			if state.Sidebar == app.SidebarSourceControl && !s.showSearch {
@@ -602,6 +622,7 @@ func (s *shell) chooseProject() {
 		}
 		s.update(func() {
 			s.resetSearchView()
+			s.resetWorktrees()
 			s.restoreWindow()
 		})
 	})
@@ -615,6 +636,7 @@ func (s *shell) openProject(path string) {
 		}
 		s.update(func() {
 			s.resetSearchView()
+			s.resetWorktrees()
 			s.restoreWindow()
 		})
 	})
@@ -626,7 +648,7 @@ func (s *shell) initializeProject(path string) {
 			s.setError(err)
 			return
 		}
-		s.update(func() {})
+		s.update(func() { s.resetWorktrees() })
 	})
 }
 
@@ -641,7 +663,7 @@ func (s *shell) cloneProject(source, destination string) {
 			s.setError(err)
 			return
 		}
-		s.update(func() {})
+		s.update(func() { s.resetWorktrees() })
 	})
 }
 

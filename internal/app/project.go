@@ -177,7 +177,21 @@ func sameDirectory(a, b string) bool {
 	if errA == nil && errB == nil {
 		return resolvedA == resolvedB
 	}
-	return filepath.Clean(a) == filepath.Clean(b)
+	return canonicalPath(a) == canonicalPath(b)
+}
+
+// canonicalPath resolves symlinks in the parent so a path that does not exist
+// (such as a missing worktree) still compares consistently with Git's output.
+func canonicalPath(path string) string {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(absolute))
+	if err != nil {
+		return filepath.Clean(absolute)
+	}
+	return filepath.Join(parent, filepath.Base(absolute))
 }
 
 func existingDirectory(path string) (string, error) {

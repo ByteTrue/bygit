@@ -154,6 +154,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.pendingBranchDelete = nil
 	c.pendingRebase = nil
 	c.pendingRemoteChange = nil
+	c.pendingWorktreeRemove = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.refreshVersion++

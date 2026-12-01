@@ -16,6 +16,12 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 	ui.Column(c).Width(290).FillHeight().Padding(8, 6).Gap(4).Background(t.Surface).Children(func() {
 		ui.Row(c).Children(func() {
 			ui.Text(c, "Source Control").FontSize(12).Bold().Grow(1)
+			if ui.Button(c, "Worktrees").Clicked() {
+				s.showWorktrees = !s.showWorktrees
+				if s.showWorktrees {
+					s.refreshWorktrees()
+				}
+			}
 			if ui.Button(c, "Remotes").Clicked() {
 				s.remotesExpanded = !s.remotesExpanded
 			}
@@ -26,6 +32,10 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)
 		if state.IsRepository {
 			ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
+			if s.showWorktrees {
+				s.worktreeControls(c)
+				return
+			}
 			s.remoteControls(c, state)
 			if len(state.Submodules) > 0 {
 				ui.Text(c, "Submodules").FontSize(11).Bold().Padding(4, 2)
