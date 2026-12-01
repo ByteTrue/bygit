@@ -174,6 +174,8 @@ type Controller struct {
 	tagDeleteNonce            uint64
 	pendingRemoteTagDelete    *RemoteTagDeleteConfirmation
 	remoteTagDeleteNonce      uint64
+	pendingPushAllTags        *PushAllTagsConfirmation
+	pushAllTagsNonce          uint64
 	pendingRebase             *RebaseConfirmation
 	rebaseNonce               uint64
 	pendingRemoteChange       *RemoteChange

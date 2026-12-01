@@ -115,6 +115,7 @@ type PushOptions struct {
 	Branch         string
 	SetUpstream    bool
 	ForceWithLease bool
+	FollowTags     bool
 }
 
 // Sync explicitly pulls and then pushes the configured upstream.
@@ -205,6 +206,9 @@ func (c *Controller) pushLocked(ctx context.Context, options PushOptions) (gitRe
 	}
 	if options.SetUpstream {
 		args = append(args, "--set-upstream")
+	}
+	if options.FollowTags {
+		args = append(args, "--follow-tags")
 	}
 	args = append(args, "--")
 	if options.Remote != "" {
