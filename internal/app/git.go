@@ -83,6 +83,7 @@ type Change struct {
 	Area           ChangeArea
 	Status         ChangeStatus
 	StashUntracked bool
+	Submodule      SubmoduleState
 }
 
 func (c Change) OldPathOrPath() string {

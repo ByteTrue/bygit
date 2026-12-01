@@ -13,100 +13,109 @@ import (
 )
 
 type shell struct {
-	controller            *app.Controller
-	window                *mygo.Window
-	allowWindowClose      bool
-	run                   func(func())
-	update                func(func())
-	pickProject           func() ([]string, error)
-	confirmDelete         func(string) (bool, error)
-	confirmBranchDelete   func(app.BranchDeleteConfirmation) (bool, error)
-	confirmRebase         func(app.RebaseConfirmation) (bool, error)
-	confirmStashDelete    func(app.StashDeletionConfirmation) (bool, error)
-	confirmForcePush      func(string, string) (bool, error)
-	confirmRemoteChange   func(app.RemoteChange) (bool, error)
-	confirmWorktreeRemove func(app.WorktreeRemoveConfirmation) (bool, error)
-	worktrees             []app.Worktree
-	worktreePath          string
-	worktreeBranch        string
-	selectedWorktree      string
-	showWorktrees         bool
-	openProjectWindow     func(string)
-	branchName            string
-	remotesExpanded       bool
-	remoteName            string
-	remoteURL             string
-	remoteBranch          string
-	remoteForceWithLease  bool
-	remoteSetUpstream     bool
-	historyPath           string
-	rebaseTarget          string
-	cherryPickRevision    string
-	historyEditor         *editor.State
-	historyKey            string
-	editor                *editor.State
-	editorPath            string
-	editorText            string
-	editorArea            app.ChangeArea
-	editorSyncPaused      bool
-	expanded              map[string]bool
-	projectPath           string
-	cloneSource           string
-	cloneDestination      string
-	restoredProject       string
-	closeDialogOpen       bool
-	pathInput             string
-	quickOpenQuery        string
-	quickOpenResults      []string
-	selectedPath          string
-	err                   string
-	previewPath           string
-	previewAnchor         string
-	previewAnchorVersion  uint64
-	markdown              markdown.Options
-	diff                  *editor.DiffState
-	diffKey               string
-	diffStates            map[string]*editor.DiffState
-	diffTexts             map[string]string
-	commitMessage         string
-	commitAmend           bool
-	commitNoVerify        bool
-	commitRunning         bool
-	mergeRevision         string
-	mergeVisible          bool
-	mergeFFOnly           bool
-	mergeNoFF             bool
-	mergeSquash           bool
-	mergeNoVerify         bool
-	mergeRunning          bool
-	stashMessage          string
-	stashStagedOnly       bool
-	stashIncludeUntracked bool
-	stashRunning          bool
-	diagnostics           bool
-	externalDiagnostics   bool
-	page                  app.CommandEffect
-	query                 string
-	showSearch            bool
-	searchQuery           string
-	searchReplacement     string
-	searchResult          app.ProjectSearchResult
-	searchStatus          string
-	searchCancel          func()
-	searchGeneration      uint64
-	fontSize              string
-	lineHeight            string
-	problem               string
+	controller             *app.Controller
+	window                 *mygo.Window
+	allowWindowClose       bool
+	run                    func(func())
+	update                 func(func())
+	pickProject            func() ([]string, error)
+	confirmDelete          func(string) (bool, error)
+	confirmBranchDelete    func(app.BranchDeleteConfirmation) (bool, error)
+	confirmRebase          func(app.RebaseConfirmation) (bool, error)
+	confirmStashDelete     func(app.StashDeletionConfirmation) (bool, error)
+	confirmTagDelete       func(app.LocalTagDeleteConfirmation) (bool, error)
+	confirmRemoteTagDelete func(app.RemoteTagDeleteConfirmation) (bool, error)
+	confirmForcePush       func(string, string) (bool, error)
+	confirmRemoteChange    func(app.RemoteChange) (bool, error)
+	confirmWorktreeRemove  func(app.WorktreeRemoveConfirmation) (bool, error)
+	worktrees              []app.Worktree
+	worktreePath           string
+	worktreeBranch         string
+	selectedWorktree       string
+	showWorktrees          bool
+	branchName             string
+	remotesExpanded        bool
+	remoteName             string
+	remoteURL              string
+	remoteBranch           string
+	remoteForceWithLease   bool
+	remoteSetUpstream      bool
+	historyPath            string
+	tagName                string
+	tagTarget              string
+	tagMessage             string
+	showTags               bool
+	rebaseTarget           string
+	cherryPickRevision     string
+	historyEditor          *editor.State
+	historyKey             string
+	historyScroll          ui.ScrollState
+	editor                 *editor.State
+	editorPath             string
+	editorText             string
+	editorArea             app.ChangeArea
+	editorSyncPaused       bool
+	expanded               map[string]bool
+	projectPath            string
+	cloneSource            string
+	cloneDestination       string
+	cloneSubmodules        bool
+	projectWindowOpener    func(string)
+	restoredProject        string
+	closeDialogOpen        bool
+	pathInput              string
+	quickOpenQuery         string
+	quickOpenResults       []string
+	selectedPath           string
+	err                    string
+	previewPath            string
+	previewAnchor          string
+	previewAnchorVersion   uint64
+	markdown               markdown.Options
+	diff                   *editor.DiffState
+	diffKey                string
+	diffStates             map[string]*editor.DiffState
+	diffTexts              map[string]string
+	commitMessage          string
+	commitAmend            bool
+	commitNoVerify         bool
+	commitRunning          bool
+	mergeRevision          string
+	mergeVisible           bool
+	mergeFFOnly            bool
+	mergeNoFF              bool
+	mergeSquash            bool
+	mergeNoVerify          bool
+	mergeRunning           bool
+	stashMessage           string
+	stashStagedOnly        bool
+	stashIncludeUntracked  bool
+	stashRunning           bool
+	diagnostics            bool
+	externalDiagnostics    bool
+	page                   app.CommandEffect
+	query                  string
+	showSearch             bool
+	searchQuery            string
+	searchReplacement      string
+	searchResult           app.ProjectSearchResult
+	searchStatus           string
+	searchCancel           func()
+	searchGeneration       uint64
+	fontSize               string
+	lineHeight             string
+	problem                string
 }
 
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
-		controller: controller,
-		run:        func(fn func()) { go fn() },
-		update:     func(fn func()) { fn() },
-		expanded:   make(map[string]bool),
-		diffStates: make(map[string]*editor.DiffState),
-		diffTexts:  make(map[string]string),
+		controller:      controller,
+		run:             func(fn func()) { go fn() },
+		update:          func(fn func()) { fn() },
+		cloneSubmodules: true,
+		expanded:        make(map[string]bool),
+		diffStates:      make(map[string]*editor.DiffState),
+		diffTexts:       make(map[string]string),
 	}
 	s.confirmWorktreeRemove = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -141,6 +150,22 @@ func newShell(controller *app.Controller) *shell {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete branch?",
 			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmTagDelete = func(confirmation app.LocalTagDeleteConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete local tag?",
+			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmRemoteTagDelete = func(confirmation app.RemoteTagDeleteConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete remote tag?",
+			Message: fmt.Sprintf("Delete %s from %s?", confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
@@ -223,6 +248,13 @@ func (s *shell) OpenProject(path string) {
 	s.openProject(path)
 }
 
+// SetProjectWindowOpener installs the host callback that creates an
+// independent Project window. The shell never opens a submodule inside the
+// parent Project or aggregates their Source Control changes.
+func (s *shell) SetProjectWindowOpener(open func(string)) {
+	s.projectWindowOpener = open
+}
+
 func (s *shell) Save() {
 	s.save()
 }
@@ -234,9 +266,6 @@ func (s *shell) ShowSearch() {
 
 // Messages exposes locale strings for native menus in a multi-window app.
 func (s *shell) Messages() app.Messages { return s.controller.Snapshot().Messages }
-
-// SetOpenProjectWindow wires worktree rows to independent Project windows.
-func (s *shell) SetOpenProjectWindow(open func(string)) { s.openProjectWindow = open }
 
 func (s *shell) notification(c *ui.Context, notification *app.Notification, external bool) {
 	if notification == nil {
@@ -419,6 +448,7 @@ func (s *shell) welcome(c *ui.Context, messages app.Messages) {
 		ui.Text(c, "Clone a repository").Bold()
 		ui.TextInput(c.Key("clone-source"), &s.cloneSource).Label("Clone source").Placeholder("Repository URL or local path").Width(420)
 		ui.TextInput(c.Key("clone-destination"), &s.cloneDestination).Label("Clone destination").Placeholder("/path/to/new-project").Width(420)
+		ui.Checkbox(c, &s.cloneSubmodules, "Include submodules")
 		if ui.Button(c, "Clone and Open").Disabled(s.cloneSource == "" || s.cloneDestination == "").Clicked() {
 			s.cloneProject(s.cloneSource, s.cloneDestination)
 		}
@@ -624,11 +654,33 @@ func (s *shell) initializeProject(path string) {
 
 func (s *shell) cloneProject(source, destination string) {
 	s.run(func() {
-		if err := s.controller.CloneProject(context.Background(), source, destination); err != nil {
+		err := s.controller.CloneProjectWithOptions(context.Background(), app.CloneOptions{
+			Source:            source,
+			Destination:       destination,
+			RecurseSubmodules: s.cloneSubmodules,
+		})
+		if err != nil {
 			s.setError(err)
 			return
 		}
 		s.update(func() { s.resetWorktrees() })
+	})
+}
+
+func (s *shell) openSubmoduleProject(relative string) {
+	s.run(func() {
+		root, err := s.controller.SubmoduleProjectRoot(context.Background(), relative)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			if s.projectWindowOpener == nil {
+				s.err = fmt.Sprint(fmt.Errorf("opening %s in a new window is unavailable", relative))
+				return
+			}
+			s.projectWindowOpener(root)
+		})
 	})
 }
 

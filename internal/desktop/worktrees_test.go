@@ -35,7 +35,7 @@ func TestWorktreesPanelAddsOpensAndRemovesRealWorktree(t *testing.T) {
 	shell.run = func(fn func()) { fn() }
 	shell.update = func(fn func()) { fn() }
 	var opened []string
-	shell.SetOpenProjectWindow(func(path string) { opened = append(opened, path) })
+	shell.SetProjectWindowOpener(func(path string) { opened = append(opened, path) })
 	removeConfirmed := false
 	shell.confirmWorktreeRemove = func(app.WorktreeRemoveConfirmation) (bool, error) { return removeConfirmed, nil }
 

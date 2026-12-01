@@ -294,10 +294,188 @@ func TestWorktreesReportMissingCheckoutAndProtectIt(t *testing.T) {
 			missing = worktree
 		}
 	}
-	if !missing.Missing || !missing.Prunable {
+	if !missing.Missing || !missing.Prunable || !strings.Contains(missing.PruneReason, "non-existent") {
 		t.Fatalf("missing worktree = %+v", missing)
 	}
 	if _, err := controller.RequestRemoveWorktree(context.Background(), featurePath); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("missing worktree error = %v", err)
+	}
+}
+
+func TestWorktreesListDetachedAndStatusErrorCheckouts(t *testing.T) {
+	parent, root := initWorktreeRepo(t)
+	git(t, root, "branch", "feature")
+	featurePath := filepath.Join(parent, "feature-wt")
+	git(t, root, "worktree", "add", featurePath, "feature")
+	detachedPath := filepath.Join(parent, "detached-wt")
+	git(t, root, "worktree", "add", "--detach", detachedPath)
+	if err := os.WriteFile(filepath.Join(featurePath, ".git"), []byte("not a gitfile\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	worktrees, err := controller.ListWorktrees(context.Background())
+	if err != nil {
+		t.Fatalf("ListWorktrees: %v", err)
+	}
+	var feature, detached app.Worktree
+	for _, worktree := range worktrees {
+		switch {
+		case samePath(worktree.Path, featurePath):
+			feature = worktree
+		case samePath(worktree.Path, detachedPath):
+			detached = worktree
+		}
+	}
+	if !detached.Detached || detached.Branch != "" || detached.Main || detached.Current || detached.Missing || detached.Dirty || detached.StatusError != "" {
+		t.Fatalf("detached worktree = %+v", detached)
+	}
+	if feature.StatusError == "" || feature.Dirty || feature.Missing || feature.Prunable || feature.Detached {
+		t.Fatalf("status error worktree = %+v", feature)
+	}
+	if _, err := controller.RequestRemoveWorktree(context.Background(), featurePath); err == nil || !strings.Contains(err.Error(), "could not inspect") {
+		t.Fatalf("status error removal = %v", err)
+	}
+	confirmation, err := controller.RequestRemoveWorktree(context.Background(), detachedPath)
+	if err != nil {
+		t.Fatalf("detached RequestRemoveWorktree: %v", err)
+	}
+	if !strings.Contains(confirmation.Impact, "(detached HEAD)") {
+		t.Fatalf("detached confirmation = %+v", confirmation)
+	}
+	controller.CancelRemoveWorktree()
+}
+
+func TestAddWorktreeRejectsInvalidBranchNames(t *testing.T) {
+	parent, root := initWorktreeRepo(t)
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	for _, branch := range []string{"refs/tags/nope", "-bad"} {
+		t.Run(branch, func(t *testing.T) {
+			_, err := controller.AddWorktree(context.Background(), filepath.Join(parent, "invalid-wt"), branch)
+			if err == nil || !strings.Contains(err.Error(), "not a local branch name") {
+				t.Fatalf("AddWorktree(branch %q) error = %v", branch, err)
+			}
+		})
+	}
+	t.Run("refs/heads/..", func(t *testing.T) {
+		_, err := controller.AddWorktree(context.Background(), filepath.Join(parent, "invalid-wt"), "refs/heads/..")
+		if err == nil || !strings.Contains(err.Error(), "does not exist") {
+			t.Fatalf("AddWorktree(branch %q) error = %v", "refs/heads/..", err)
+		}
+	})
+	worktrees, err := controller.ListWorktrees(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(worktrees) != 1 {
+		t.Fatalf("worktrees = %+v, want only the main worktree after rejected adds", worktrees)
+	}
+}
+
+func TestConfirmRemoveWorktreeRechecksDirtyAndKeepsBranchCommit(t *testing.T) {
+	parent, root := initWorktreeRepo(t)
+	git(t, root, "branch", "feature")
+	featurePath := filepath.Join(parent, "feature-wt")
+	git(t, root, "worktree", "add", featurePath, "feature")
+	featureRevision := strings.TrimSpace(git(t, root, "rev-parse", "feature"))
+
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	confirmation, err := controller.RequestRemoveWorktree(context.Background(), featurePath)
+	if err != nil {
+		t.Fatalf("RequestRemoveWorktree: %v", err)
+	}
+	writeFile(t, featurePath, "late-change.txt", "do not lose me\n")
+	if err := controller.ConfirmRemoveWorktree(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+		t.Fatalf("confirm after dirtying = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(featurePath, "late-change.txt")); err != nil {
+		t.Fatalf("dirty worktree was removed: %v", err)
+	}
+	if err := os.Remove(filepath.Join(featurePath, "late-change.txt")); err != nil {
+		t.Fatal(err)
+	}
+	confirmation, err = controller.RequestRemoveWorktree(context.Background(), featurePath)
+	if err != nil {
+		t.Fatalf("RequestRemoveWorktree after clean: %v", err)
+	}
+	if err := controller.ConfirmRemoveWorktree(context.Background(), confirmation); err != nil {
+		t.Fatalf("ConfirmRemoveWorktree: %v", err)
+	}
+	if _, err := os.Stat(featurePath); !os.IsNotExist(err) {
+		t.Fatalf("worktree still exists after removal: %v", err)
+	}
+	if revision := strings.TrimSpace(git(t, root, "rev-parse", "feature")); revision != featureRevision {
+		t.Fatalf("feature revision = %q, want %q", revision, featureRevision)
+	}
+	if subject := strings.TrimSpace(git(t, root, "log", "-1", "--format=%s", "feature")); subject != "base" {
+		t.Fatalf("feature commit = %q, want base", subject)
+	}
+}
+
+func TestWorktreeWindowsDoNotAggregateChanges(t *testing.T) {
+	parent, root := initWorktreeRepo(t)
+	git(t, root, "branch", "feature")
+	featurePath := filepath.Join(parent, "feature-wt")
+	git(t, root, "worktree", "add", featurePath, "feature")
+	writeFile(t, root, "note.txt", "main change\n")
+	writeFile(t, featurePath, "note.txt", "feature change\n")
+
+	mainController := app.NewControllerWithStateDir(t.TempDir())
+	defer mainController.Close()
+	if err := mainController.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	featureController := app.NewControllerWithStateDir(t.TempDir())
+	defer featureController.Close()
+	if err := featureController.OpenProject(context.Background(), featurePath); err != nil {
+		t.Fatal(err)
+	}
+	mainController.RefreshSourceControl()
+	featureController.RefreshSourceControl()
+	mainState := waitForSourceControl(t, mainController, func(state app.SourceControlState) bool {
+		return !state.Loading && state.CurrentBranch != ""
+	})
+	featureState := waitForSourceControl(t, featureController, func(state app.SourceControlState) bool {
+		return !state.Loading && state.CurrentBranch != ""
+	})
+	if !samePath(mainState.Project.Root, root) || !samePath(featureState.Project.Root, featurePath) {
+		t.Fatalf("window roots = %q / %q", mainState.Project.Root, featureState.Project.Root)
+	}
+	if len(mainState.Changes) != 1 || mainState.Changes[0].Path != "note.txt" {
+		t.Fatalf("main window changes = %+v", mainState.Changes)
+	}
+	if len(featureState.Changes) != 1 || featureState.Changes[0].Path != "note.txt" {
+		t.Fatalf("feature window changes = %+v", featureState.Changes)
+	}
+	if err := mainController.OpenDocument(context.Background(), "note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := featureController.OpenDocument(context.Background(), "note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if text := mainController.Snapshot().Document.Text; text != "main change\n" {
+		t.Fatalf("main window document = %q", text)
+	}
+	if text := featureController.Snapshot().Document.Text; text != "feature change\n" {
+		t.Fatalf("feature window document = %q", text)
+	}
+	worktrees, err := mainController.ListWorktrees(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(worktrees) != 2 {
+		t.Fatalf("worktree metadata = %+v, want main and feature", worktrees)
 	}
 }

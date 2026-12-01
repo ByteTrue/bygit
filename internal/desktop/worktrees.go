@@ -136,11 +136,11 @@ func (s *shell) addWorktree() {
 			s.worktreePath = ""
 			s.worktreeBranch = ""
 			s.selectedWorktree = worktree.Path
-			if s.openProjectWindow == nil {
+			if s.projectWindowOpener == nil {
 				s.err = "Open worktree: Project window support is unavailable"
 				return
 			}
-			s.openProjectWindow(worktree.Path)
+			s.projectWindowOpener(worktree.Path)
 		})
 		s.refreshWorktrees()
 	})
@@ -150,11 +150,11 @@ func (s *shell) openSelectedWorktree() {
 	if s.selectedWorktree == "" {
 		return
 	}
-	if s.openProjectWindow == nil {
+	if s.projectWindowOpener == nil {
 		s.setError(fmt.Errorf("open worktree: Project window support is unavailable"))
 		return
 	}
-	s.openProjectWindow(s.selectedWorktree)
+	s.projectWindowOpener(s.selectedWorktree)
 }
 
 func (s *shell) removeWorktree() {

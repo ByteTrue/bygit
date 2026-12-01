@@ -18,19 +18,6 @@ func (systemBrowser) OpenURL(url string) error {
 	return mygo.Shell.OpenExternal(url)
 }
 
-// windowShell is the part of a Project window the application menu drives.
-// Every window owns one Controller and therefore exactly one root Project.
-type windowShell interface {
-	ChooseProject()
-	OpenProject(string)
-	Save()
-	ShowSearch()
-	ExecuteCommand(app.CommandID)
-	RefreshSystem()
-	SetOpenProjectWindow(func(string))
-	Messages() app.Messages
-}
-
 func main() {
 	mygo.App.SetLanguages("en", "zh-Hans")
 	mygo.App.WhenReady(func() {
@@ -46,106 +33,76 @@ func main() {
 			System:    desktop.System{},
 			Browser:   systemBrowser{},
 		}
-
-		windows := make(map[*mygo.Window]windowShell)
-		var active windowShell
-		var lastMessages app.Messages
-
-		installMenus := func() {
-			messages := lastMessages
-			if active != nil {
-				messages = active.Messages()
-				lastMessages = messages
-			}
-			withShell := func(run func(windowShell)) func(*mygo.MenuItem, *mygo.Window) {
-				return func(_ *mygo.MenuItem, window *mygo.Window) {
-					shell := windows[window]
-					if shell == nil {
-						shell = active
-					}
-					if shell != nil {
-						run(shell)
-					}
-				}
-			}
-			menu := mygo.NewMenu([]*mygo.MenuItem{
-				{Role: mygo.RoleAppMenu},
-				{Label: messages.File, Submenu: []*mygo.MenuItem{
-					{Label: messages.OpenProject, Accelerator: "CmdOrCtrl+O", Click: withShell(func(shell windowShell) { shell.ChooseProject() })},
-					{Label: messages.Save, Accelerator: "CmdOrCtrl+S", Click: withShell(func(shell windowShell) { shell.Save() })},
-					{Label: messages.Preferences, Accelerator: "CmdOrCtrl+,", Click: withShell(func(shell windowShell) { shell.ExecuteCommand(app.CommandPreferences) })},
-					{Role: mygo.RoleQuit},
-				}},
-				{Role: mygo.RoleEditMenu},
-				{Label: "Search", Submenu: []*mygo.MenuItem{
-					{Label: "Find in Project…", Accelerator: "CmdOrCtrl+Shift+F", Click: withShell(func(shell windowShell) { shell.ShowSearch() })},
-				}},
-				{Label: messages.Commands, Submenu: []*mygo.MenuItem{
-					{Label: messages.Commands, Accelerator: "CmdOrCtrl+Shift+P", Click: withShell(func(shell windowShell) { shell.ExecuteCommand(app.CommandShowAll) })},
-				}},
-				{Role: mygo.RoleWindowMenu},
-			})
-			mygo.App.SetMenu(menu)
-			for window := range windows {
-				window.SetMenu(menu)
-			}
-		}
-
+		refreshShells := make([]func(), 0, 2)
+		installMenus := make([]func(), 0, 2)
 		var openWindow func(string)
-		openWindow = func(path string) {
+		openWindow = func(projectPath string) {
 			controller, err := app.NewControllerWithOptions(options)
 			if err != nil {
 				log.Printf("load application preferences: %v", err)
-				if len(windows) == 0 {
+				if projectPath == "" {
 					mygo.App.Quit()
 				}
 				return
 			}
 			shell := desktop.NewShell(controller)
-			window := mygo.NewWindow(mygo.WindowOptions{
+			shell.SetProjectWindowOpener(openWindow)
+			var window *mygo.Window
+			installMenu := func() {
+				messages := controller.Snapshot().Messages
+				menu := mygo.NewMenu([]*mygo.MenuItem{
+					{Role: mygo.RoleAppMenu},
+					{Label: messages.File, Submenu: []*mygo.MenuItem{
+						{Label: messages.OpenProject, Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ChooseProject() }},
+						{Label: messages.Save, Accelerator: "CmdOrCtrl+S", Click: func(*mygo.MenuItem, *mygo.Window) { shell.Save() }},
+						{Label: messages.Preferences, Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ExecuteCommand(app.CommandPreferences) }},
+						{Role: mygo.RoleQuit},
+					}},
+					{Role: mygo.RoleEditMenu},
+					{Label: "Search", Submenu: []*mygo.MenuItem{
+						{Label: "Find in Project…", Accelerator: "CmdOrCtrl+Shift+F", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ShowSearch() }},
+					}},
+					{Label: messages.Commands, Submenu: []*mygo.MenuItem{
+						{Label: messages.Commands, Accelerator: "CmdOrCtrl+Shift+P", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ExecuteCommand(app.CommandShowAll) }},
+					}},
+					{Role: mygo.RoleWindowMenu},
+				})
+				mygo.App.SetMenu(menu)
+				if window != nil {
+					window.SetMenu(menu)
+				}
+			}
+			refreshShells = append(refreshShells, shell.RefreshSystem)
+			installMenus = append(installMenus, installMenu)
+			installMenu()
+			window = mygo.NewWindow(mygo.WindowOptions{
 				Title: "bygit", Width: 1200, Height: 800,
 				Content: ui.View(shell.View),
 			})
 			shell.AttachWindow(window)
-			shell.SetOpenProjectWindow(openWindow)
-			windows[window] = shell
-			active = shell
-			window.OnFocus(func() {
-				active = shell
-				installMenus()
-			})
-			window.OnClosed(func() {
-				delete(windows, window)
-				if active == shell {
-					active = nil
-				}
-				if err := controller.Close(); err != nil {
-					log.Printf("close Project: %v", err)
-				}
-				installMenus()
-			})
-			installMenus()
-			if path != "" {
-				shell.OpenProject(path)
+			installMenu()
+			if projectPath != "" {
+				shell.OpenProject(projectPath)
 			}
 		}
-
 		mygo.App.OnLocaleChanged(func(string) {
-			for _, shell := range windows {
-				shell.RefreshSystem()
+			for _, refresh := range refreshShells {
+				refresh()
 			}
-			installMenus()
+			for _, install := range installMenus {
+				install()
+			}
 		})
 		mygo.Theme.OnUpdated(func() {
-			for _, shell := range windows {
-				shell.RefreshSystem()
+			for _, refresh := range refreshShells {
+				refresh()
 			}
 		})
+		projectPath := ""
 		if len(os.Args) > 1 {
-			openWindow(os.Args[1])
-		} else {
-			openWindow("")
+			projectPath = os.Args[1]
 		}
+		openWindow(projectPath)
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
