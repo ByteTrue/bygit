@@ -370,6 +370,7 @@ func newDesktopControllerWithPlatform(t *testing.T, platform app.Platform) *app.
 type desktopPlatform struct {
 	copied   string
 	revealed string
+	openFile string
 }
 
 func (p *desktopPlatform) CopyText(_ context.Context, text string) error {
@@ -379,6 +380,11 @@ func (p *desktopPlatform) CopyText(_ context.Context, text string) error {
 
 func (p *desktopPlatform) Reveal(_ context.Context, path string) error {
 	p.revealed = path
+	return nil
+}
+
+func (p *desktopPlatform) OpenFile(_ context.Context, path string) error {
+	p.openFile = path
 	return nil
 }
 

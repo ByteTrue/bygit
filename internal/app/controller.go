@@ -68,6 +68,9 @@ type Document struct {
 	Path                  string
 	Name                  string
 	Text                  string
+	Kind                  DocumentKind
+	MediaType             string
+	Size                  int64
 	Dirty                 bool
 	Area                  ChangeArea
 	ExternalChangePending bool
@@ -187,6 +190,8 @@ type Controller struct {
 	remoteChangeNonce         uint64
 	pendingForcePush          *ForcePushConfirmation
 	forcePushNonce            uint64
+	pendingLargeDocument      *LargeDocumentConfirmation
+	largeDocumentNonce        uint64
 	pendingWorktreeRemove     *WorktreeRemoveConfirmation
 	worktreeRemoveNonce       uint64
 	pendingWorktreeMigration  *WorktreeMigrationConfirmation
@@ -306,7 +311,7 @@ func (c *Controller) setActiveDocumentLocked(document Document) {
 	c.state.Document = document
 	c.resetSearchCursor()
 	c.markdown = markdownView{}
-	if document.Path != "" && isMarkdownDocument(document.Path) {
+	if document.Path != "" && document.IsText() && isMarkdownDocument(document.Path) {
 		path := filepath.Join(c.markdownRoot, filepath.FromSlash(document.Path))
 		c.markdown = newMarkdownView(c.markdownRoot, path, document.Text)
 	}
@@ -692,18 +697,26 @@ func (c *Controller) saveSessionLocked() error {
 	return nil
 }
 
-func readProjectFile(root, canonicalRoot, relative string) ([]byte, error) {
+func projectFilePath(root, canonicalRoot, relative string) (string, error) {
 	clean := filepath.Clean(filepath.FromSlash(relative))
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return nil, fmt.Errorf("path %q is outside the Project root", relative)
+		return "", fmt.Errorf("path %q is outside the Project root", relative)
 	}
 	path := filepath.Join(root, clean)
 	if isMarkdownDocument(relative) {
 		resolved, err := resolveMarkdownPath(canonicalRoot, filepath.Join(canonicalRoot, "_"), filepath.ToSlash(clean))
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		path = resolved
+	}
+	return path, nil
+}
+
+func readProjectFile(root, canonicalRoot, relative string) ([]byte, error) {
+	path, err := projectFilePath(root, canonicalRoot, relative)
+	if err != nil {
+		return nil, err
 	}
 	return os.ReadFile(path)
 }

@@ -82,6 +82,7 @@ func newExplorerControllerWithPlatform(t *testing.T, platform app.Platform) *app
 type recordingPlatform struct {
 	copied   string
 	revealed string
+	opened   string
 }
 
 func (p *recordingPlatform) CopyText(_ context.Context, text string) error {
@@ -91,6 +92,11 @@ func (p *recordingPlatform) CopyText(_ context.Context, text string) error {
 
 func (p *recordingPlatform) Reveal(_ context.Context, path string) error {
 	p.revealed = path
+	return nil
+}
+
+func (p *recordingPlatform) OpenFile(_ context.Context, path string) error {
+	p.opened = path
 	return nil
 }
 

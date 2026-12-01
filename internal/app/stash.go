@@ -301,6 +301,9 @@ func (c *Controller) reloadDocumentsAfterStash(ctx context.Context, root string)
 	canonicalRoot := c.resolvedRoot
 	paths := make([]string, 0, len(c.state.Documents))
 	for _, document := range c.state.Documents {
+		if !document.IsText() {
+			continue
+		}
 		paths = append(paths, document.Path)
 	}
 	c.mu.RUnlock()
@@ -325,6 +328,9 @@ func (c *Controller) reloadDocumentsAfterStash(ctx context.Context, root string)
 		return fmt.Errorf("reload documents after stash: Project changed")
 	}
 	for i, document := range c.state.Documents {
+		if !document.IsText() {
+			continue
+		}
 		text, ok := contents[document.Path]
 		if !ok {
 			continue

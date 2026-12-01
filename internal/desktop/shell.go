@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -29,6 +30,7 @@ type shell struct {
 	confirmTagDelete                func(app.LocalTagDeleteConfirmation) (bool, error)
 	confirmRemoteTagDelete          func(app.RemoteTagDeleteConfirmation) (bool, error)
 	confirmPushAllTags              func(app.PushAllTagsConfirmation) (bool, error)
+	confirmOpenLarge                func(app.LargeDocumentConfirmation) (bool, error)
 	confirmForcePush                func(string, string) (bool, error)
 	confirmPlainForcePush           func(app.ForcePushConfirmation) (bool, error)
 	confirmRemoteChange             func(app.RemoteChange) (bool, error)
@@ -204,6 +206,14 @@ func forcePushDialog(parent *mygo.Window, confirmation app.ForcePushConfirmation
 	}
 }
 
+func largeDocumentDialog(parent *mygo.Window, confirmation app.LargeDocumentConfirmation) mygo.MessageOptions {
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Open large text file?",
+		Message: fmt.Sprintf("Open %s?", confirmation.Path), Detail: confirmation.Impact,
+		Buttons: []string{"Cancel", "Open"}, DefaultButton: 0, CancelButton: 0,
+	}
+}
+
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
 		controller:      controller,
@@ -213,6 +223,10 @@ func newShell(controller *app.Controller) *shell {
 		expanded:        make(map[string]bool),
 		diffStates:      make(map[string]*editor.DiffState),
 		diffTexts:       make(map[string]string),
+	}
+	s.confirmOpenLarge = func(confirmation app.LargeDocumentConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(largeDocumentDialog(s.window, confirmation))
+		return result.Button == 1, err
 	}
 	s.confirmWorktreeRemove = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -574,6 +588,8 @@ func (s *shell) view(c *ui.Context) {
 				s.documentHeader(c, state, state.Messages)
 				if len(state.Recoveries) > 0 {
 					s.recoveryComparison(c, state.Recoveries[0])
+				} else if state.Document.Path != "" && !state.Document.IsText() {
+					s.documentDescriptor(c, state.Document)
 				} else if s.editor != nil {
 					s.documentContent(c)
 				} else {
@@ -725,8 +741,10 @@ func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Mess
 		}
 		ui.Text(c, name).Grow(1)
 		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
-		s.markdownModeControls(c)
-		if document.Path != "" {
+		if document.IsText() {
+			s.markdownModeControls(c)
+		}
+		if document.IsText() && document.Path != "" {
 			label := "Inline Blame"
 			if state.InlineBlame != nil && state.InlineBlame.Path == document.Path {
 				label = "Hide Blame"
@@ -735,17 +753,18 @@ func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Mess
 				s.toggleInlineBlame(document.Path)
 			}
 		}
-		if ui.Button(c, messages.Save).Disabled(document.Path == "" || !document.Dirty).Clicked() {
+		if ui.Button(c, messages.Save).Disabled(document.Path == "" || !document.IsText() || !document.Dirty).Clicked() {
 			s.save()
 		}
 	})
 }
 
 func (s *shell) syncEditor(document app.Document, preferences app.Preferences) {
-	if document.Path == "" {
+	if document.Path == "" || !document.IsText() {
 		s.editor = nil
 		s.editorPath = ""
 		s.editorText = ""
+		s.editorArea = 0
 		return
 	}
 	if s.editor != nil && s.editorPath == document.Path && s.editorArea == document.Area {
@@ -855,10 +874,60 @@ func (s *shell) openSubmoduleProject(relative string) {
 func (s *shell) openDocument(path string) {
 	s.run(func() {
 		if err := s.controller.OpenDocument(context.Background(), path); err != nil {
+			var tooLarge *app.TextTooLargeError
+			if errors.As(err, &tooLarge) {
+				s.confirmOpenLargeDocument(path)
+				return
+			}
 			s.setError(err)
 			return
 		}
 		s.update(func() { s.selectedPath = path })
+	})
+}
+
+func (s *shell) confirmOpenLargeDocument(path string) {
+	confirmation, err := s.controller.RequestOpenLargeDocument(path)
+	if err != nil {
+		s.setError(err)
+		return
+	}
+	if s.confirmOpenLarge == nil {
+		s.controller.CancelOpenLargeDocument()
+		s.setError(fmt.Errorf("open document %s: large-file confirmation is unavailable", path))
+		return
+	}
+	confirmed, err := s.confirmOpenLarge(confirmation)
+	if err != nil {
+		s.controller.CancelOpenLargeDocument()
+		s.setError(err)
+		return
+	}
+	if !confirmed {
+		s.controller.CancelOpenLargeDocument()
+		return
+	}
+	if err := s.controller.ConfirmOpenLargeDocument(context.Background(), confirmation); err != nil {
+		s.setError(err)
+		return
+	}
+	s.update(func() { s.selectedPath = path })
+}
+
+func (s *shell) documentDescriptor(c *ui.Context, document app.Document) {
+	t := c.Theme()
+	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(8).Children(func() {
+		ui.Text(c, document.MediaLabel()).FontSize(22).Bold()
+		ui.Text(c, document.SizeLabel()).FontSize(15).TextColor(t.TextMuted)
+		ui.Text(c, "This file is not text, so it is not loaded into the editor.").TextColor(t.TextMuted)
+		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
+		if ui.Button(c, "Open with Default App").Clicked() {
+			s.run(func() {
+				if err := s.controller.OpenDocumentExternally(context.Background(), document.Path); err != nil {
+					s.setError(err)
+				}
+			})
+		}
 	})
 }
 
