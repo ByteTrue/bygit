@@ -101,6 +101,8 @@ func (c *Controller) SelectStash(stash Stash) {
 	selected := stash
 	c.state.SelectedStash = &selected
 	c.state.StashChanges = nil
+	c.state.Version = nil
+	c.state.CommitDiff = nil
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = true
@@ -139,6 +141,8 @@ func (c *Controller) SelectStashChange(change Change) {
 		return
 	}
 	selected := change
+	c.state.Version = nil
+	c.state.CommitDiff = nil
 	c.state.Selected = &selected
 	c.state.Notification = nil
 	c.startStashDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)

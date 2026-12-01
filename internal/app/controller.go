@@ -119,6 +119,12 @@ type State struct {
 	Stashes                    []Stash
 	SelectedStash              *Stash
 	StashChanges               []Change
+	Branches                   []Branch
+	CurrentBranch              string
+	History                    []HistoryCommit
+	HistoryPath                string
+	Version                    *FileVersion
+	CommitDiff                 *CommitDiff
 	Selected                   *Change
 	Diff                       *DiffView
 	DiffLoading                bool
@@ -145,6 +151,8 @@ type Controller struct {
 	drafts               map[documentKey]documentDraft
 	pendingDiscard       *DiscardConfirmation
 	pendingStashDeletion *StashDeletionConfirmation
+	pendingBranchDelete  *BranchDeleteConfirmation
+	branchDeleteNonce    uint64
 	diffLayout           DiffLayout
 	diffIgnoreWhitespace bool
 	diffContextLines     int

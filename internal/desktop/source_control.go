@@ -20,6 +20,63 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			}
 		})
 		ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)
+		if state.IsRepository {
+			ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
+			ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
+			ui.Row(c).Gap(6).Children(func() {
+				if ui.Button(c, "New Branch").Clicked() {
+					s.createBranch()
+				}
+				if ui.Button(c, "Rename Current").Disabled(state.CurrentBranch == "").Clicked() {
+					s.renameCurrentBranch()
+				}
+			})
+			ui.Scroll(c).Height(130).FillWidth().Children(func() {
+				ui.Column(c).Gap(3).Children(func() {
+					for _, branch := range state.Branches {
+						branch := branch
+						ui.Row(c).Gap(4).Children(func() {
+							if ui.Button(c.Key("switch-branch-"+branch.Name), branch.Name).Clicked() {
+								s.switchBranch(branch.Name)
+							}
+							if branch.Upstream != "" {
+								ui.Text(c, branch.Upstream).FontSize(10).TextColor(t.TextMuted).Grow(1)
+							}
+							if ui.Button(c.Key("delete-branch-"+branch.Name), "Delete "+branch.Name).Clicked() {
+								s.deleteBranch(branch.Name)
+							}
+						})
+					}
+				})
+			})
+			ui.Row(c).Gap(6).Children(func() {
+				if ui.Button(c, "History").Clicked() {
+					s.showProjectHistory()
+				}
+				if ui.Button(c, "File History").Disabled(s.historyPath == "").Clicked() {
+					s.showFileHistory()
+				}
+			})
+			ui.TextInput(c.Key("history-path"), &s.historyPath).Label("History path").Placeholder("Project-relative file").FillWidth()
+			if len(state.History) > 0 {
+				ui.Scroll(c).Height(150).FillWidth().Children(func() {
+					ui.Column(c).Gap(3).Children(func() {
+						for _, commit := range state.History {
+							commit := commit
+							ui.Text(c, commit.Subject).FontSize(11)
+							ui.Row(c).Gap(4).Children(func() {
+								if ui.Button(c.Key("commit-diff-"+commit.Hash), "Diff "+shortRevision(commit.Hash)).Clicked() {
+									s.openCommitDiff(commit.Hash)
+								}
+								if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), "Version "+shortRevision(commit.Hash)).Clicked() {
+									s.openHistoryVersion(commit.Hash)
+								}
+							})
+						}
+					})
+				})
+			}
+		}
 		if state.Loading {
 			ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
 		}
@@ -86,6 +143,10 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		}
 	})
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
+		if state.Version != nil || state.CommitDiff != nil {
+			s.historyView(c, state)
+			return
+		}
 		if state.Selected == nil {
 			ui.Column(c).Grow(1).Center().Children(func() {
 				if state.SelectedStash != nil && state.DiffLoading {
