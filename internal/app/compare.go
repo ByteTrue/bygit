@@ -36,26 +36,26 @@ func (c *Controller) compareHistoryCommit(ctx context.Context, commit, ref strin
 	}
 	resolvedCommit, err := resolveCommitRevision(ctx, root, commit)
 	if err != nil {
-		return c.publishHistoryError("Could not compare commits", fmt.Errorf("resolve commit %q: %w", commit, err))
+		return c.publishHistoryError(KeyCouldNotCompareCommits, fmt.Errorf("resolve commit %q: %w", commit, err))
 	}
 	resolvedRef, err := resolveCommitRevision(ctx, root, ref)
 	if err != nil {
-		return c.publishHistoryError("Could not compare commits", fmt.Errorf("resolve reference %q: %w", ref, err))
+		return c.publishHistoryError(KeyCouldNotCompareCommits, fmt.Errorf("resolve reference %q: %w", ref, err))
 	}
 	base := resolvedRef
 	if mergeBase {
 		result, mergeErr := runGit(ctx, root, "merge-base", resolvedCommit, resolvedRef)
 		if mergeErr != nil {
-			return c.publishHistoryError("Could not compare commits", fmt.Errorf("find merge base of %q and %q: %w", commit, ref, gitCommandError(result, mergeErr)))
+			return c.publishHistoryError(KeyCouldNotCompareCommits, fmt.Errorf("find merge base of %q and %q: %w", commit, ref, gitCommandError(result, mergeErr)))
 		}
 		base = strings.TrimSpace(result.stdout)
 		if base == "" {
-			return c.publishHistoryError("Could not compare commits", fmt.Errorf("find merge base of %q and %q: Git returned no merge base", commit, ref))
+			return c.publishHistoryError(KeyCouldNotCompareCommits, fmt.Errorf("find merge base of %q and %q: Git returned no merge base", commit, ref))
 		}
 	}
 	result, err := readDiffBetween(ctx, root, resolvedCommit, base, base, path, ref)
 	if err != nil {
-		return c.publishHistoryError("Could not compare commits", fmt.Errorf("compare %q with %q: %w", commit, ref, err))
+		return c.publishHistoryError(KeyCouldNotCompareCommits, fmt.Errorf("compare %q with %q: %w", commit, ref, err))
 	}
 	result.MergeBase = mergeBase
 	c.mu.Lock()

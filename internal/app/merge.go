@@ -62,7 +62,7 @@ func (c *Controller) Merge(ctx context.Context, revision string, options MergeOp
 		if refreshErr := c.refreshSourceControlNow(ctx, nil); refreshErr != nil {
 			return refreshErr
 		}
-		return c.publishGitError("Could not merge "+revision, result, err)
+		return c.publishGitError(KeyCouldNotMerge, result, err, revision)
 	}
 	if err := c.reloadDocumentsAfterBranchSwitch(root, canonicalRoot); err != nil {
 		return err
@@ -75,7 +75,7 @@ func (c *Controller) Merge(ctx context.Context, revision string, options MergeOp
 	}
 	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{
-		Summary: "Merge completed",
+		Summary: c.textLocked(KeyMergeCompleted),
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
 	}, notificationOperation)
@@ -131,7 +131,7 @@ func (c *Controller) RequestContinueMerge() (MergeFinishConfirmation, error) {
 	c.mergeFinishNonce++
 	confirmation := MergeFinishConfirmation{
 		Head:   c.state.Merge.Head,
-		Impact: "Finish the merge and create the merge commit from the staged resolutions.",
+		Impact: c.textLocked(KeyMergeFinishImpact),
 		root:   c.state.Project.Root,
 		nonce:  c.mergeFinishNonce,
 	}
@@ -206,7 +206,7 @@ func (c *Controller) ContinueMerge(ctx context.Context, confirmation MergeFinish
 		if refreshErr := c.refreshSourceControlNow(ctx, nil); refreshErr != nil {
 			return refreshErr
 		}
-		return c.publishGitError("Could not continue merge", result, err)
+		return c.publishGitError(KeyCouldNotContinueMerge, result, err)
 	}
 	if err := c.reloadDocumentsAfterBranchSwitch(root, canonicalRoot); err != nil {
 		return err
@@ -219,7 +219,7 @@ func (c *Controller) ContinueMerge(ctx context.Context, confirmation MergeFinish
 	}
 	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{
-		Summary: "Merge completed",
+		Summary: c.textLocked(KeyMergeCompleted),
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
 	}, notificationOperation)
@@ -245,7 +245,7 @@ func (c *Controller) AbortMerge(ctx context.Context) error {
 		if refreshErr := c.refreshSourceControlNow(ctx, nil); refreshErr != nil {
 			return refreshErr
 		}
-		return c.publishGitError("Could not abort merge", result, err)
+		return c.publishGitError(KeyCouldNotAbortMerge, result, err)
 	}
 	c.CancelContinueMerge()
 	if err := c.reloadDocumentsAfterBranchSwitch(root, canonicalRoot); err != nil {
@@ -259,7 +259,7 @@ func (c *Controller) AbortMerge(ctx context.Context) error {
 	}
 	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{
-		Summary: "Merge aborted",
+		Summary: c.textLocked(KeyMergeAborted),
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
 	}, notificationOperation)

@@ -317,14 +317,11 @@ func (c *Controller) RequestOpenLargeDocument(relative string) (LargeDocumentCon
 	c.mu.Lock()
 	c.largeDocumentNonce++
 	confirmation := LargeDocumentConfirmation{
-		Path:  canonical,
-		Size:  header.Size,
-		Limit: maxTextBytes,
-		Impact: fmt.Sprintf(
-			"This text file is %s (%d bytes), larger than the %s (%d bytes) text protection limit. Opening loads the entire file into the editor for this one open only.",
-			humanSize(header.Size), header.Size, humanSize(maxTextBytes), maxTextBytes,
-		),
-		nonce: c.largeDocumentNonce,
+		Path:   canonical,
+		Size:   header.Size,
+		Limit:  maxTextBytes,
+		Impact: c.textLocked(KeyLargeDocumentImpact, humanSize(header.Size), header.Size, humanSize(maxTextBytes), maxTextBytes),
+		nonce:  c.largeDocumentNonce,
 	}
 	c.pendingLargeDocument = &confirmation
 	c.mu.Unlock()

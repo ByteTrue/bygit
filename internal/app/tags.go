@@ -30,7 +30,7 @@ func (c *Controller) ListTags(ctx context.Context) error {
 	c.mu.RUnlock()
 	tags, err := readTags(ctx, root)
 	if err != nil {
-		return c.publishHistoryError("Could not list tags", err)
+		return c.publishHistoryError(KeyCouldNotListTags, err)
 	}
 	c.mu.Lock()
 	if c.state.Project.Root != root || c.closed {
@@ -56,7 +56,7 @@ func (c *Controller) CreateTag(ctx context.Context, name, target, message string
 		target = "HEAD"
 	}
 	if result, err := runGit(ctx, root, "check-ref-format", "refs/tags/"+name); err != nil {
-		return c.publishGitError("Could not create tag "+name, result, err)
+		return c.publishGitError(KeyCouldNotCreateTag, result, err, name)
 	}
 	args := []string{"tag"}
 	if message != "" {
@@ -65,11 +65,11 @@ func (c *Controller) CreateTag(ctx context.Context, name, target, message string
 	args = append(args, "--", name, target)
 	result, err := runGit(ctx, root, args...)
 	if err != nil {
-		return c.publishGitError("Could not create tag "+name, result, err)
+		return c.publishGitError(KeyCouldNotCreateTag, result, err, name)
 	}
 	tags, err := readTags(ctx, root)
 	if err != nil {
-		return c.publishHistoryError("Tag created but could not refresh tags", err)
+		return c.publishHistoryError(KeyTagCreatedRefreshFailed, err)
 	}
 	c.mu.Lock()
 	if c.state.Project.Root == root && !c.closed {
@@ -88,7 +88,7 @@ func (c *Controller) OpenTag(ctx context.Context, name string) error {
 	c.mu.RUnlock()
 	result, err := runGit(ctx, root, "rev-parse", "--verify", "--end-of-options", "refs/tags/"+name+"^{commit}")
 	if err != nil {
-		return c.publishGitError("Could not open tag "+name, result, err)
+		return c.publishGitError(KeyCouldNotOpenTag, result, err, name)
 	}
 	return c.openCommitDiff(ctx, strings.TrimSpace(result.stdout), "")
 }
@@ -110,7 +110,7 @@ func (c *Controller) RequestDeleteLocalTag(name string) (LocalTagDeleteConfirmat
 	c.tagDeleteNonce++
 	confirmation := LocalTagDeleteConfirmation{
 		Name:   name,
-		Impact: fmt.Sprintf("Delete only the local tag %s. Remote tags are never deleted. Cancel is the safe default.", name),
+		Impact: c.text(KeyDeleteLocalTagImpact, name),
 		nonce:  c.tagDeleteNonce,
 	}
 	c.pendingTagDelete = &confirmation
@@ -139,11 +139,11 @@ func (c *Controller) ConfirmDeleteLocalTag(ctx context.Context, confirmation Loc
 	c.mu.Unlock()
 	result, err := runGit(ctx, root, "tag", "--delete", "--", confirmation.Name)
 	if err != nil {
-		return c.publishGitError("Could not delete local tag "+confirmation.Name, result, err)
+		return c.publishGitError(KeyCouldNotDeleteLocalTag, result, err, confirmation.Name)
 	}
 	tags, err := readTags(ctx, root)
 	if err != nil {
-		return c.publishHistoryError("Tag deleted but could not refresh tags", err)
+		return c.publishHistoryError(KeyTagDeletedRefreshFailed, err)
 	}
 	c.mu.Lock()
 	if c.state.Project.Root == root && !c.closed {
@@ -166,14 +166,14 @@ func (c *Controller) PushTag(ctx context.Context, remote, name string) error {
 		return fmt.Errorf("push tag: remote is required")
 	}
 	if result, err := runGit(ctx, root, "check-ref-format", "refs/tags/"+name); err != nil {
-		return c.publishGitError("Could not push tag "+name, result, err)
+		return c.publishGitError(KeyCouldNotPushTag, result, err, name)
 	}
 	result, err := runGit(ctx, root, "push", "--", remote, "refs/tags/"+name+":refs/tags/"+name)
 	if err != nil {
-		return c.publishGitError("Could not push tag "+name+" to "+remote, result, err)
+		return c.publishGitError(KeyCouldNotPushTagTo, result, err, name, remote)
 	}
 	c.mu.Lock()
-	c.publishNotificationLocked(&Notification{Summary: "Pushed tag " + name + " to " + remote, Success: true}, notificationOperation)
+	c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyPushedTag, name, remote), Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -221,8 +221,8 @@ func (c *Controller) RequestPushAllTags(ctx context.Context, remote string) (Pus
 	}
 	if len(names) == 0 {
 		c.publishNotificationLocked(&Notification{
-			Summary: "No tags to push to " + remote,
-			Detail:  "There are no local tags. Nothing was sent to the remote.",
+			Summary: c.textLocked(KeyNoTagsToPush, remote),
+			Detail:  c.textLocked(KeyNoLocalTagsDetail),
 			Success: true,
 		}, notificationOperation)
 		c.signalLocked()
@@ -232,7 +232,7 @@ func (c *Controller) RequestPushAllTags(ctx context.Context, remote string) (Pus
 	confirmation := PushAllTagsConfirmation{
 		Remote:  remote,
 		Tags:    names,
-		Impact:  fmt.Sprintf("Push %d local tag(s) to remote %s: %s. Existing remote tags are never overwritten: a tag whose remote target differs is rejected and the push fails. Local tags and branches are not changed. Cancel is the safe default.", len(names), remote, summarizeTagNames(names)),
+		Impact:  c.text(KeyPushAllTagsImpact, len(names), remote, summarizeTagNames(names)),
 		nonce:   c.pushAllTagsNonce,
 		root:    root,
 		objects: objects,
@@ -287,17 +287,17 @@ func (c *Controller) ConfirmPushAllTags(ctx context.Context, confirmation PushAl
 	if err := validateTagObjects(pending, tags); err != nil {
 		return fmt.Errorf("push all tags: %w", err)
 	}
-	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "push-tags", Remote: confirmation.Remote, Running: true, Progress: "Pushing tags to " + confirmation.Remote + "…"})
+	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "push-tags", Remote: confirmation.Remote, Running: true, Progress: c.text(KeyPushingTagsTo, confirmation.Remote)})
 	result, err := c.runRemoteGit(operationCtx, root, "push", "--progress", "--tags", "--", confirmation.Remote)
 	canceled := operationCtx.Err()
 	finish()
 	if err != nil {
 		if canceled != nil {
-			return c.publishRemoteCancellation("Tag push canceled", result, err, canceled)
+			return c.publishRemoteCancellation(KeyTagPushCanceled, result, err, canceled)
 		}
-		return c.publishGitError("Could not push tags to "+confirmation.Remote, result, err)
+		return c.publishGitError(KeyCouldNotPushTagsTo, result, err, confirmation.Remote)
 	}
-	c.publishRemoteSuccess("Pushed all tags to "+confirmation.Remote, result)
+	c.publishRemoteSuccess(KeyPushedAllTagsTo, result, confirmation.Remote)
 	return nil
 }
 
@@ -319,7 +319,7 @@ func (c *Controller) RequestDeleteRemoteTag(remote, name string) (RemoteTagDelet
 	c.remoteTagDeleteNonce++
 	confirmation := RemoteTagDeleteConfirmation{
 		Remote: remote, Name: name,
-		Impact: fmt.Sprintf("Delete only tag %s from remote %s. The local tag remains. Cancel is the safe default.", name, remote),
+		Impact: c.text(KeyDeleteRemoteTagImpact, name, remote),
 		nonce:  c.remoteTagDeleteNonce,
 	}
 	c.pendingRemoteTagDelete = &confirmation
@@ -348,10 +348,10 @@ func (c *Controller) ConfirmDeleteRemoteTag(ctx context.Context, confirmation Re
 	c.mu.Unlock()
 	result, err := runGit(ctx, root, "push", "--", confirmation.Remote, ":refs/tags/"+confirmation.Name)
 	if err != nil {
-		return c.publishGitError("Could not delete tag "+confirmation.Name+" from "+confirmation.Remote, result, err)
+		return c.publishGitError(KeyCouldNotDeleteTagFrom, result, err, confirmation.Name, confirmation.Remote)
 	}
 	c.mu.Lock()
-	c.publishNotificationLocked(&Notification{Summary: "Deleted tag " + confirmation.Name + " from " + confirmation.Remote, Success: true}, notificationOperation)
+	c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyDeletedTag, confirmation.Name, confirmation.Remote), Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil

@@ -8,22 +8,22 @@ import (
 
 // CherryPick applies one existing commit to the current branch.
 func (c *Controller) CherryPick(ctx context.Context, revision string) error {
-	return c.runHistoryOperation(ctx, "Could not cherry-pick "+revision, "cherry-pick", "--", revision)
+	return c.runHistoryOperation(ctx, KeyCouldNotCherryPick, []any{revision}, "cherry-pick", "--", revision)
 }
 
 // ContinueCherryPick commits resolved conflicts and finishes the current cherry-pick.
 func (c *Controller) ContinueCherryPick(ctx context.Context) error {
-	return c.runHistoryOperation(ctx, "Could not continue cherry-pick", "cherry-pick", "--continue")
+	return c.runHistoryOperation(ctx, KeyCouldNotContinueCherryPick, nil, "cherry-pick", "--continue")
 }
 
 // SkipCherryPick omits the paused commit and finishes this single-commit cherry-pick.
 func (c *Controller) SkipCherryPick(ctx context.Context) error {
-	return c.runHistoryOperation(ctx, "Could not skip cherry-pick", "cherry-pick", "--skip")
+	return c.runHistoryOperation(ctx, KeyCouldNotSkipCherryPick, nil, "cherry-pick", "--skip")
 }
 
 // AbortCherryPick returns to the state recorded before the cherry-pick started.
 func (c *Controller) AbortCherryPick(ctx context.Context) error {
-	return c.runHistoryOperation(ctx, "Could not abort cherry-pick", "cherry-pick", "--abort")
+	return c.runHistoryOperation(ctx, KeyCouldNotAbortCherryPick, nil, "cherry-pick", "--abort")
 }
 
 // RebaseConfirmation describes the history rewrite before any ref changes.
@@ -47,7 +47,7 @@ func (c *Controller) RequestRebase(target string) (RebaseConfirmation, error) {
 	c.rebaseNonce++
 	confirmation := RebaseConfirmation{
 		Target: target,
-		Impact: fmt.Sprintf("Rebase the current branch onto %s. This will rewrite replayed commit IDs. Cancel is the safe default.", target),
+		Impact: c.text(KeyRebaseImpact, target),
 		nonce:  c.rebaseNonce,
 		root:   c.state.Project.Root,
 	}
@@ -74,31 +74,31 @@ func (c *Controller) ConfirmRebase(ctx context.Context, confirmation RebaseConfi
 	}
 	c.pendingRebase = nil
 	c.mu.Unlock()
-	return c.runHistoryOperationLocked(ctx, "Could not rebase onto "+confirmation.Target, "rebase", "--", confirmation.Target)
+	return c.runHistoryOperationLocked(ctx, KeyCouldNotRebaseOnto, []any{confirmation.Target}, "rebase", "--", confirmation.Target)
 }
 
 // ContinueRebase commits resolved conflicts and resumes the paused rebase.
 func (c *Controller) ContinueRebase(ctx context.Context) error {
-	return c.runHistoryOperation(ctx, "Could not continue rebase", "rebase", "--continue")
+	return c.runHistoryOperation(ctx, KeyCouldNotContinueRebase, nil, "rebase", "--continue")
 }
 
 // SkipRebase omits the paused commit and resumes the rebase.
 func (c *Controller) SkipRebase(ctx context.Context) error {
-	return c.runHistoryOperation(ctx, "Could not skip rebase", "rebase", "--skip")
+	return c.runHistoryOperation(ctx, KeyCouldNotSkipRebase, nil, "rebase", "--skip")
 }
 
 // AbortRebase returns to the branch state recorded before the rebase started.
 func (c *Controller) AbortRebase(ctx context.Context) error {
-	return c.runHistoryOperation(ctx, "Could not abort rebase", "rebase", "--abort")
+	return c.runHistoryOperation(ctx, KeyCouldNotAbortRebase, nil, "rebase", "--abort")
 }
 
-func (c *Controller) runHistoryOperation(ctx context.Context, summary string, args ...string) error {
+func (c *Controller) runHistoryOperation(ctx context.Context, key MessageKey, formatArgs []any, args ...string) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
-	return c.runHistoryOperationLocked(ctx, summary, args...)
+	return c.runHistoryOperationLocked(ctx, key, formatArgs, args...)
 }
 
-func (c *Controller) runHistoryOperationLocked(ctx context.Context, summary string, args ...string) error {
+func (c *Controller) runHistoryOperationLocked(ctx context.Context, key MessageKey, formatArgs []any, args ...string) error {
 	c.mu.RLock()
 	root := c.state.Project.Root
 	canonicalRoot := c.resolvedRoot
@@ -125,7 +125,7 @@ func (c *Controller) runHistoryOperationLocked(ctx context.Context, summary stri
 		}
 	}
 	if commandErr != nil {
-		return c.publishGitError(summary, result, commandErr)
+		return c.publishGitError(key, result, commandErr, formatArgs...)
 	}
 	return nil
 }

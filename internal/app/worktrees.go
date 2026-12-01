@@ -196,7 +196,7 @@ func (c *Controller) AddWorktree(ctx context.Context, path, branch string) (Work
 	}
 	result, err := runGit(ctx, project.RepositoryRoot, "worktree", "add", "--", target, branch)
 	if err != nil {
-		return Worktree{}, c.publishGitError("Could not add worktree at "+target, result, err)
+		return Worktree{}, c.publishGitError(KeyCouldNotAddWorktree, result, err, target)
 	}
 	worktrees, err := readWorktrees(ctx, project.RepositoryRoot, root)
 	if err != nil {
@@ -236,7 +236,9 @@ func (c *Controller) RequestForceRemoveWorktree(ctx context.Context, path string
 }
 
 func (c *Controller) requestWorktreeRemoval(ctx context.Context, path string, force bool) (WorktreeRemoveConfirmation, error) {
-	project := c.Snapshot().Project
+	snapshot := c.Snapshot()
+	project := snapshot.Project
+	messages := snapshot.Messages
 	if project.Root == "" {
 		return WorktreeRemoveConfirmation{}, ErrNoProject
 	}
@@ -272,12 +274,12 @@ func (c *Controller) requestWorktreeRemoval(ctx context.Context, path string, fo
 		if err != nil {
 			return WorktreeRemoveConfirmation{}, err
 		}
-		impact = forceRemovalImpact(worktree, status)
+		impact = forceRemovalImpact(worktree, status, messages)
 	} else {
 		if err := worktreeRemovalError(worktree); err != nil {
 			return WorktreeRemoveConfirmation{}, err
 		}
-		impact = fmt.Sprintf("Remove the worktree at %s. The branch %s and its commits are kept. Cancel is the safe default; uncommitted files are protected by Git.", worktree.Path, displayBranch(worktree.Branch))
+		impact = messages.Format(KeyRemoveWorktreeImpact, worktree.Path, displayBranch(worktree.Branch))
 	}
 	c.mu.Lock()
 	c.worktreeRemoveNonce++
@@ -303,7 +305,7 @@ func worktreeStatusFingerprint(ctx context.Context, path string) (string, error)
 	return result.stdout, nil
 }
 
-func forceRemovalImpact(worktree *Worktree, status string) string {
+func forceRemovalImpact(worktree *Worktree, status string, messages Messages) string {
 	changes, err := parseGitStatus(status)
 	var paths []string
 	if err == nil {
@@ -327,12 +329,12 @@ func forceRemovalImpact(worktree *Worktree, status string) string {
 	}
 	fileList := strings.Join(listed, ", ")
 	if more > 0 {
-		fileList += fmt.Sprintf(", and %d more", more)
+		fileList += messages.Format(KeyMorePaths, more)
 	}
 	if fileList == "" {
-		fileList = "(Git could not list the individual paths)"
+		fileList = messages.Text(KeyWorktreePathsUnavailable)
 	}
-	return fmt.Sprintf("Force remove the worktree at %s and permanently discard its uncommitted changes to: %s. The branch %s and its commits are kept. Force removal cannot be undone. Cancel is the safe default.", worktree.Path, fileList, displayBranch(worktree.Branch))
+	return messages.Format(KeyForceRemoveWorktreeImpact, worktree.Path, fileList, displayBranch(worktree.Branch))
 }
 
 func displayBranch(branch string) string {
@@ -394,7 +396,7 @@ func (c *Controller) ConfirmRemoveWorktree(ctx context.Context, confirmation Wor
 		}
 		result, err := runGit(ctx, project.RepositoryRoot, "worktree", "remove", "--force", "--", worktree.Path)
 		if err != nil {
-			return c.publishGitError("Could not force remove worktree at "+worktree.Path, result, err)
+			return c.publishGitError(KeyCouldNotForceRemoveWorktree, result, err, worktree.Path)
 		}
 		return nil
 	}
@@ -403,7 +405,7 @@ func (c *Controller) ConfirmRemoveWorktree(ctx context.Context, confirmation Wor
 	}
 	result, err := runGit(ctx, project.RepositoryRoot, "worktree", "remove", "--", worktree.Path)
 	if err != nil {
-		return c.publishGitError("Could not remove worktree at "+worktree.Path, result, err)
+		return c.publishGitError(KeyCouldNotRemoveWorktree, result, err, worktree.Path)
 	}
 	return nil
 }

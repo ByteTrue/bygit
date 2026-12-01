@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type Sidebar string
@@ -235,7 +236,7 @@ type Controller struct {
 	wg                        sync.WaitGroup
 	system                    System
 	configDir                 string
-	locale                    string
+	locale                    atomic.Pointer[string]
 	dark                      bool
 }
 
@@ -322,7 +323,7 @@ func (c *Controller) Snapshot() State {
 		request.Paths = append([]string(nil), c.state.CloseRequest.Paths...)
 		snapshot.CloseRequest = &request
 	}
-	snapshot.Language = languageForLocale(c.locale)
+	snapshot.Language = c.languageLocked()
 	snapshot.Messages = messagesFor(snapshot.Language)
 	snapshot.Appearance = Appearance{Source: ThemeSystem, Dark: c.dark}
 	snapshot.AppVersion = c.version
@@ -763,14 +764,44 @@ func (c *Controller) UpdatePreferences(preferences Preferences) error {
 	return nil
 }
 
+// localeValue reads the system locale without taking the controller lock, so
+// message lookups never deadlock inside a locked critical section.
+func (c *Controller) localeValue() string {
+	if pointer := c.locale.Load(); pointer != nil {
+		return *pointer
+	}
+	return ""
+}
+
+// language resolves the message language. It is safe to call with or without
+// c.mu held; the locale is stored atomically because GC-free RWMutex semantics
+// make recursive read locks unsafe.
+func (c *Controller) language() Language {
+	return languageForLocale(c.localeValue())
+}
+
+// languageLocked exists for readability at call sites that already hold c.mu.
+func (c *Controller) languageLocked() Language {
+	return c.language()
+}
+
+func (c *Controller) text(key MessageKey, args ...any) string {
+	return formatMessage(c.language(), key, args...)
+}
+
+func (c *Controller) textLocked(key MessageKey, args ...any) string {
+	return formatMessage(c.languageLocked(), key, args...)
+}
+
 // RefreshSystem rereads the system language and appearance after a desktop change.
 func (c *Controller) RefreshSystem() {
 	locale, dark := "", false
 	if c.system != nil {
 		locale, dark = c.system.Locale(), c.system.DarkTheme()
 	}
+	c.locale.Store(&locale)
 	c.mu.Lock()
-	c.locale, c.dark = locale, dark
+	c.dark = dark
 	c.mu.Unlock()
 }
 

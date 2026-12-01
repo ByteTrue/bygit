@@ -66,7 +66,7 @@ func (c *Controller) CreateBranch(ctx context.Context, name string, options Bran
 	}
 	result, err := runGit(ctx, root, args...)
 	if err != nil {
-		return c.publishGitError("Could not create branch "+name, result, err)
+		return c.publishGitError(KeyCouldNotCreateBranch, result, err, name)
 	}
 	if !options.CreateOnly {
 		if err := c.reloadDocumentsAfterBranchSwitch(root, canonicalRoot); err != nil {
@@ -94,7 +94,7 @@ func (c *Controller) RenameBranch(ctx context.Context, oldName, newName string) 
 	}
 	result, err := runGit(ctx, root, "branch", "-m", "--", oldName, newName)
 	if err != nil {
-		return c.publishGitError("Could not rename branch "+oldName, result, err)
+		return c.publishGitError(KeyCouldNotRenameBranch, result, err, oldName)
 	}
 	return c.refreshBranches(ctx, root)
 }
@@ -120,7 +120,7 @@ func (c *Controller) SwitchBranch(ctx context.Context, name string) error {
 	}
 	result, err := runGit(ctx, root, "switch", "--", name)
 	if err != nil {
-		return c.publishGitError("Could not switch to "+name, result, err)
+		return c.publishGitError(KeyCouldNotSwitchBranch, result, err, name)
 	}
 	if err := c.reloadDocumentsAfterBranchSwitch(root, canonicalRoot); err != nil {
 		return err
@@ -263,7 +263,7 @@ func (c *Controller) documentsAfterBranchSwitchLocked(root, canonicalRoot string
 	c.setActiveDocumentLocked(active)
 	if len(reloadErrors) > 0 {
 		c.publishNotificationLocked(&Notification{
-			Summary: "Some documents could not be reloaded after switching branches",
+			Summary: c.textLocked(KeyReloadDocumentsFailed),
 			Detail:  strings.Join(reloadErrors, "\n"),
 		}, notificationOperation)
 	}
@@ -326,9 +326,9 @@ func (c *Controller) RequestDeleteBranch(ctx context.Context, name string) (Bran
 	}
 	var impact string
 	if merged {
-		impact = fmt.Sprintf("Delete local branch %s. It is fully merged into HEAD, so Git's safe delete keeps its commits reachable. Cancel is the safe default.", name)
+		impact = c.text(KeyBranchDeleteMergedImpact, name)
 	} else {
-		impact = fmt.Sprintf("Branch %s is not fully merged into HEAD. Force Delete removes the local branch ref and may leave its unique commits unreachable. Remote branches and other local branches are not changed. Cancel is the safe default.", name)
+		impact = c.text(KeyBranchDeleteUnmergedImpact, name)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -395,7 +395,7 @@ func (c *Controller) ConfirmDeleteBranch(ctx context.Context, confirmation Branc
 	}
 	result, err := runGit(ctx, root, "branch", deleteFlag, "--", pending.Name)
 	if err != nil {
-		return c.publishGitError("Could not delete branch "+pending.Name, result, err)
+		return c.publishGitError(KeyCouldNotDeleteBranch, result, err, pending.Name)
 	}
 	return c.refreshBranches(ctx, root)
 }

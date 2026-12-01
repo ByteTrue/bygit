@@ -41,7 +41,7 @@ func (c *Controller) showHistory(ctx context.Context, path string) error {
 	}
 	commits, err := readHistory(ctx, root, path)
 	if err != nil {
-		return c.publishHistoryError("Could not read commit history", err)
+		return c.publishHistoryError(KeyCouldNotReadCommitHistory, err)
 	}
 	c.mu.Lock()
 	if root != c.state.Project.Root || c.closed {
@@ -115,7 +115,7 @@ func (c *Controller) ShowCommitInHistory(ctx context.Context, commit string) err
 		return err
 	}
 	if err := c.SelectHistoryCommit(commit); err != nil {
-		return c.publishHistoryError("Could not show commit in history", err)
+		return c.publishHistoryError(KeyCouldNotShowCommitInHistory, err)
 	}
 	return nil
 }
@@ -133,7 +133,7 @@ func (c *Controller) OpenHistoryVersion(ctx context.Context, commit, path string
 	path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
 	result, err := runGit(ctx, root, "cat-file", "blob", commit+":"+path)
 	if err != nil {
-		return c.publishHistoryError("Could not open historical version", gitCommandError(result, err))
+		return c.publishHistoryError(KeyCouldNotOpenHistoricalVersion, gitCommandError(result, err))
 	}
 	c.mu.Lock()
 	if root != c.state.Project.Root || c.closed {
@@ -166,7 +166,7 @@ func (c *Controller) openCommitDiff(ctx context.Context, commit, path string) er
 	c.mu.RUnlock()
 	result, err := readCommitDiff(ctx, root, commit, path)
 	if err != nil {
-		return c.publishHistoryError("Could not open commit diff", err)
+		return c.publishHistoryError(KeyCouldNotOpenCommitDiff, err)
 	}
 	c.mu.Lock()
 	if root != c.state.Project.Root || c.closed {
@@ -186,9 +186,9 @@ func (c *Controller) openCommitDiff(ctx context.Context, commit, path string) er
 	return nil
 }
 
-func (c *Controller) publishHistoryError(summary string, err error) error {
+func (c *Controller) publishHistoryError(key MessageKey, err error, args ...any) error {
 	c.mu.Lock()
-	c.publishNotificationLocked(&Notification{Summary: summary, Detail: err.Error()}, notificationOperation)
+	c.publishNotificationLocked(&Notification{Summary: c.textLocked(key, args...), Detail: err.Error()}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return err
