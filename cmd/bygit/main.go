@@ -21,6 +21,9 @@ func main() {
 				{Label: "Save", Accelerator: "CmdOrCtrl+S", Click: func(*mygo.MenuItem, *mygo.Window) { shell.Save() }},
 			}},
 			{Role: mygo.RoleEditMenu},
+			{Label: "Search", Submenu: []*mygo.MenuItem{
+				{Label: "Find in Project…", Accelerator: "CmdOrCtrl+Shift+F", Click: func(*mygo.MenuItem, *mygo.Window) { shell.ShowSearch() }},
+			}},
 			{Role: mygo.RoleWindowMenu},
 		}))
 		window := mygo.NewWindow(mygo.WindowOptions{

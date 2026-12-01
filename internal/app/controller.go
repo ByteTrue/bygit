@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 type Sidebar string
@@ -40,9 +40,12 @@ type State struct {
 }
 
 type Controller struct {
-	mu        sync.RWMutex
-	state     State
-	savedText string
+	mu           sync.RWMutex
+	state        State
+	savedText    string
+	searchQuery  string
+	searchAfter  int
+	searchCancel context.CancelFunc
 }
 
 func NewController() *Controller {
@@ -78,6 +81,11 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.state.Entries = entries
 	c.state.Document = Document{}
 	c.savedText = ""
+	c.resetSearchCursor()
+	if c.searchCancel != nil {
+		c.searchCancel()
+		c.searchCancel = nil
+	}
 	return nil
 }
 
@@ -88,14 +96,32 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	if root == "" {
 		return fmt.Errorf("open document: no project is open")
 	}
-	clean := filepath.Clean(filepath.FromSlash(relative))
-	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("open document: path %q is outside the Project root", relative)
+	c.mu.RLock()
+	current := c.state.Document
+	c.mu.RUnlock()
+	if current.Path == filepath.ToSlash(relative) && current.Dirty {
+		return nil
 	}
-	path := filepath.Join(root, clean)
+	path, canonical, err := resolveDocumentPath(root, relative)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", relative, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("open document %s: not a regular file", relative)
+	}
+	if info.Size() > maxTextBytes {
+		return &TextTooLargeError{Path: canonical, Size: info.Size(), Limit: maxTextBytes}
+	}
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("open document %s: %w", relative, err)
+	}
+	if !utf8.Valid(contents) {
+		return fmt.Errorf("open document %s: binary or non-UTF-8 file", relative)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -103,11 +129,12 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.state.Document = Document{
-		Path: filepath.ToSlash(relative),
-		Name: filepath.Base(relative),
+		Path: canonical,
+		Name: filepath.Base(canonical),
 		Text: string(contents),
 	}
 	c.savedText = string(contents)
+	c.resetSearchCursor()
 	return nil
 }
 
@@ -117,8 +144,11 @@ func (c *Controller) EditDocument(text string) error {
 	if c.state.Document.Path == "" {
 		return fmt.Errorf("edit document: no document is open")
 	}
-	c.state.Document.Text = text
-	c.state.Document.Dirty = text != c.savedText
+	if c.state.Document.Text != text {
+		c.state.Document.Text = text
+		c.state.Document.Dirty = text != c.savedText
+		c.resetSearchCursor()
+	}
 	return nil
 }
 

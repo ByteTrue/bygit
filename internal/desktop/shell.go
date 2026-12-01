@@ -11,15 +11,23 @@ import (
 )
 
 type shell struct {
-	controller  *app.Controller
-	window      *mygo.Window
-	run         func(func())
-	update      func(func())
-	pickProject func() ([]string, error)
-	editor      *editor.State
-	editorPath  string
-	expanded    map[string]bool
-	err         string
+	controller       *app.Controller
+	window           *mygo.Window
+	run              func(func())
+	update           func(func())
+	pickProject      func() ([]string, error)
+	editor           *editor.State
+	editorPath       string
+	editorSyncPaused bool
+	expanded         map[string]bool
+	showSearch       bool
+	query            string
+	replacement      string
+	searchResult     app.ProjectSearchResult
+	searchStatus     string
+	searchCancel     func()
+	searchGeneration uint64
+	err              string
 }
 
 func newShell(controller *app.Controller) *shell {
@@ -60,9 +68,14 @@ func (s *shell) Save() {
 	s.save()
 }
 
+func (s *shell) ShowSearch() {
+	s.showSearch = true
+}
+
 func (s *shell) view(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyO, s.chooseProject)
 	c.OnShortcut(ui.Cmd, ui.KeyS, s.save)
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyF, func() { s.showSearch = true })
 	state := s.controller.Snapshot()
 	if state.Project.Root == "" {
 		s.welcome(c)
@@ -81,22 +94,33 @@ func (s *shell) view(c *ui.Context) {
 		}
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-				ui.Button(c, "Files").Label("Explorer").FontSize(11)
+				if ui.Button(c, "Files").Label("Explorer").FontSize(11).Clicked() {
+					s.showSearch = false
+				}
+				if ui.Button(c, "Search").Label("Search").FontSize(11).Clicked() {
+					s.showSearch = true
+				}
 			})
-			ui.Column(c).Width(250).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
-				ui.Text(c, "Explorer").FontSize(12).Bold()
+			ui.Column(c).Width(310).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
-				ui.Tree(c, func() {
-					for _, entry := range state.Entries {
-						s.entry(c, entry, state.Document.Path)
-					}
-				}).Grow(1).FillWidth()
+				if s.showSearch {
+					s.searchPanel(c)
+				} else {
+					ui.Text(c, "Explorer").FontSize(12).Bold()
+					ui.Tree(c, func() {
+						for _, entry := range state.Entries {
+							s.entry(c, entry, state.Document.Path)
+						}
+					}).Grow(1).FillWidth()
+				}
 			})
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.documentHeader(c, state.Document)
 				if s.editor != nil {
 					editor.View(c, s.editor).Grow(1).FillWidth().AutoFocus()
-					_ = s.controller.EditDocument(s.editor.Buffer.String())
+					if !s.editorSyncPaused {
+						_ = s.controller.EditDocument(s.editor.Buffer.String())
+					}
 				} else {
 					ui.Column(c).Grow(1).Center().Children(func() {
 						ui.Text(c, "Select a text file in Explorer").FontSize(16)
@@ -169,6 +193,9 @@ func (s *shell) syncEditor(document app.Document) {
 	buffer := editor.NewBuffer(document.Text)
 	buffer.SetLanguage(editor.LanguageFor(document.Path))
 	s.editor = &editor.State{Buffer: buffer, SoftWrap: true}
+	if !document.Dirty {
+		buffer.MarkSaved()
+	}
 	s.editorPath = document.Path
 }
 
@@ -191,6 +218,13 @@ func (s *shell) chooseProject() {
 }
 
 func (s *shell) openProject(path string) {
+	if s.searchCancel != nil {
+		s.searchCancel()
+		s.searchCancel = nil
+	}
+	s.searchGeneration++
+	s.searchResult = app.ProjectSearchResult{}
+	s.searchStatus = ""
 	s.run(func() {
 		if err := s.controller.OpenProject(context.Background(), path); err != nil {
 			s.setError(err)
@@ -214,7 +248,7 @@ func (s *shell) save() {
 	if s.editor == nil {
 		return
 	}
-	_ = s.controller.EditDocument(s.editor.Buffer.String())
+	s.flushEditor()
 	s.run(func() {
 		if err := s.controller.SaveDocument(context.Background()); err != nil {
 			s.setError(err)
@@ -229,5 +263,8 @@ func (s *shell) save() {
 }
 
 func (s *shell) setError(err error) {
-	s.update(func() { s.err = fmt.Sprint(err) })
+	s.update(func() {
+		s.editorSyncPaused = false
+		s.err = fmt.Sprint(err)
+	})
 }
