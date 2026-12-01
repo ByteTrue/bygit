@@ -116,6 +116,12 @@ type State struct {
 	IsRepository               bool
 	Loading                    bool
 	Changes                    []Change
+	Branches                   []Branch
+	CurrentBranch              string
+	History                    []HistoryCommit
+	HistoryPath                string
+	Version                    *FileVersion
+	CommitDiff                 *CommitDiff
 	Selected                   *Change
 	Diff                       *DiffView
 	DiffLoading                bool
@@ -141,6 +147,8 @@ type Controller struct {
 	savedTexts           map[string]string
 	drafts               map[documentKey]documentDraft
 	pendingDiscard       *DiscardConfirmation
+	pendingBranchDelete  *BranchDeleteConfirmation
+	branchDeleteNonce    uint64
 	diffLayout           DiffLayout
 	diffIgnoreWhitespace bool
 	diffContextLines     int

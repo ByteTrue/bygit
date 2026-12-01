@@ -40,6 +40,16 @@ func (c *Controller) SourceControlState() State {
 func cloneState(state State) State {
 	state.Entries = cloneEntries(state.Entries)
 	state.Changes = slices.Clone(state.Changes)
+	state.Branches = slices.Clone(state.Branches)
+	state.History = slices.Clone(state.History)
+	if state.Version != nil {
+		version := *state.Version
+		state.Version = &version
+	}
+	if state.CommitDiff != nil {
+		diff := *state.CommitDiff
+		state.CommitDiff = &diff
+	}
 	if state.Selected != nil {
 		selected := *state.Selected
 		state.Selected = &selected
@@ -70,12 +80,19 @@ func cloneEntries(entries []Entry) []Entry {
 
 func (c *Controller) resetSourceControlLocked() {
 	c.pendingDiscard = nil
+	c.pendingBranchDelete = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.refreshVersion++
 	c.state.IsRepository = false
 	c.state.Loading = false
 	c.state.Changes = nil
+	c.state.Branches = nil
+	c.state.CurrentBranch = ""
+	c.state.History = nil
+	c.state.HistoryPath = ""
+	c.state.Version = nil
+	c.state.CommitDiff = nil
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = false
@@ -129,6 +146,12 @@ func (c *Controller) RefreshSourceControl() {
 		defer c.wg.Done()
 		result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 		changes, parseErr := parseGitStatus(result.stdout)
+		var branches []Branch
+		var currentBranch string
+		var branchErr error
+		if commandErr == nil && parseErr == nil {
+			branches, currentBranch, branchErr = readBranches(ctx, root)
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.closed || version != c.statusVersion {
@@ -136,13 +159,17 @@ func (c *Controller) RefreshSourceControl() {
 		}
 		c.state.Loading = false
 		c.state.IsRepository = commandErr == nil && parseErr == nil
-		if commandErr == nil && parseErr == nil {
+		if commandErr == nil && parseErr == nil && branchErr == nil {
 			c.state.Changes = changes
+			c.state.Branches = branches
+			c.state.CurrentBranch = currentBranch
 			c.state.Notification = nil
 		} else {
 			err := parseErr
 			if commandErr != nil {
 				err = gitCommandError(result, commandErr)
+			} else if branchErr != nil {
+				err = branchErr
 			}
 			c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
 		}
@@ -170,6 +197,8 @@ func (c *Controller) SelectChange(change Change) {
 	}
 	selected := change
 	c.state.Selected = &selected
+	c.state.Version = nil
+	c.state.CommitDiff = nil
 	c.state.Notification = nil
 	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.mu.Unlock()
