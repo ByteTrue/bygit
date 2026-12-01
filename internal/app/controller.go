@@ -2,13 +2,17 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"sync"
 )
 
 type Sidebar string
 
-const SidebarExplorer Sidebar = "Explorer"
+const (
+	SidebarExplorer      Sidebar = "Explorer"
+	SidebarSourceControl Sidebar = "SourceControl"
+)
 
 type Project struct {
 	Root string
@@ -48,26 +52,62 @@ type System interface {
 type Options struct {
 	ConfigDir string
 	System    System
+	Browser   Browser
+}
+
+// State is the observable application state.
+type State struct {
+	Project      Project
+	Sidebar      Sidebar
+	Entries      []Entry
+	Document     Document
+	Language     Language
+	Messages     Messages
+	Appearance   Appearance
+	Preferences  Preferences
+	IsRepository bool
+	Loading      bool
+	Changes      []Change
+	Selected     *Change
+	Diff         *DiffView
+	DiffLoading  bool
+	Notification *Notification
 }
 
 // Controller is the public seam used by both the Native UI and behavior tests.
 type Controller struct {
-	mu        sync.RWMutex
-	state     State
-	savedText string
-	system    System
-	configDir string
-	locale    string
-	dark      bool
+	mu            sync.RWMutex
+	state         State
+	savedText     string
+	markdownRoot  string
+	markdown      markdownView
+	browser       Browser
+	closed        bool
+	statusVersion uint64
+	diffVersion   uint64
+	updates       chan struct{}
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	system        System
+	configDir     string
+	locale        string
+	dark          bool
 }
 
 // NewController creates a controller with default application preferences.
 // The desktop entry point uses NewControllerWithOptions to load saved preferences.
-func NewController() *Controller {
-	return &Controller{state: State{
-		Sidebar:     SidebarExplorer,
-		Preferences: defaultPreferences(),
-	}}
+func NewController(browsers ...Browser) *Controller {
+	var browser Browser
+	if len(browsers) != 0 {
+		browser = browsers[0]
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Controller{
+		state:   State{Sidebar: SidebarExplorer, Preferences: defaultPreferences()},
+		updates: make(chan struct{}, 1),
+		ctx:     ctx, cancel: cancel, browser: browser,
+	}
 }
 
 // NewControllerWithOptions loads application-global preferences and desktop settings.
@@ -76,11 +116,10 @@ func NewControllerWithOptions(options Options) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Controller{
-		state:     State{Sidebar: SidebarExplorer, Preferences: preferences},
-		system:    options.System,
-		configDir: options.ConfigDir,
-	}
+	c := NewController(options.Browser)
+	c.state.Preferences = preferences
+	c.system = options.System
+	c.configDir = options.ConfigDir
 	c.RefreshSystem()
 	return c, nil
 }
@@ -89,7 +128,7 @@ func NewControllerWithOptions(options Options) (*Controller, error) {
 func (c *Controller) Snapshot() State {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	state := c.state
+	state := cloneState(c.state)
 	state.Language = languageForLocale(c.locale)
 	state.Messages = messagesFor(state.Language)
 	state.Appearance = Appearance{Source: ThemeSystem, Dark: c.dark}
@@ -177,18 +216,6 @@ const ThemeSystem AppearanceSource = "system"
 type Appearance struct {
 	Source AppearanceSource
 	Dark   bool
-}
-
-// State is the observable application state.
-type State struct {
-	Project     Project
-	Sidebar     Sidebar
-	Entries     []Entry
-	Document    Document
-	Language    Language
-	Messages    Messages
-	Appearance  Appearance
-	Preferences Preferences
 }
 
 func languageForLocale(locale string) Language {

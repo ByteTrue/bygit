@@ -3,10 +3,14 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"bygit/internal/app"
 )
@@ -214,6 +218,400 @@ func TestControllerSupportsBackgroundCommandsWithUISnapshots(t *testing.T) {
 			return
 		default:
 			_ = controller.Snapshot()
+		}
+	}
+}
+func TestProjectStartsInExplorerAndSwitchesToSourceControl(t *testing.T) {
+	controller, err := app.OpenProject(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	if got := controller.SourceControlState().Sidebar; got != app.Explorer {
+		t.Fatalf("initial sidebar = %v, want Explorer", got)
+	}
+	controller.ShowSourceControl()
+	if got := controller.SourceControlState().Sidebar; got != app.SourceControl {
+		t.Fatalf("sidebar = %v, want Source Control", got)
+	}
+	controller.ShowExplorer()
+	if got := controller.SourceControlState().Sidebar; got != app.Explorer {
+		t.Fatalf("sidebar = %v, want Explorer", got)
+	}
+}
+
+func TestSourceControlClassifiesRealGitChanges(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "staged.txt", "base\n")
+	writeFile(t, root, "working.txt", "base\n")
+	writeFile(t, root, "both.txt", "base\n")
+	writeFile(t, root, "conflict.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+
+	mainBranch := strings.TrimSpace(git(t, root, "branch", "--show-current"))
+	git(t, root, "checkout", "-b", "other")
+	writeFile(t, root, "conflict.txt", "other\n")
+	git(t, root, "commit", "-am", "other")
+	git(t, root, "checkout", mainBranch)
+	writeFile(t, root, "conflict.txt", "main\n")
+	git(t, root, "commit", "-am", "main")
+	if out, err := runGit(root, "merge", "other"); err == nil {
+		t.Fatalf("merge unexpectedly succeeded: %s", out)
+	}
+
+	writeFile(t, root, "staged.txt", "staged\n")
+	git(t, root, "add", "staged.txt")
+	writeFile(t, root, "working.txt", "working\n")
+	writeFile(t, root, "both.txt", "staged\n")
+	git(t, root, "add", "both.txt")
+	writeFile(t, root, "both.txt", "working\n")
+	writeFile(t, root, "new.txt", "untracked\n")
+
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(state app.SourceControlState) bool {
+		return !state.Loading
+	})
+
+	want := []app.Change{
+		{Path: "both.txt", Area: app.WorkingTree, Status: app.Modified},
+		{Path: "working.txt", Area: app.WorkingTree, Status: app.Modified},
+		{Path: "both.txt", Area: app.Staged, Status: app.Modified},
+		{Path: "staged.txt", Area: app.Staged, Status: app.Modified},
+		{Path: "new.txt", Area: app.Untracked, Status: app.Added},
+		{Path: "conflict.txt", Area: app.Conflicts, Status: app.Conflict},
+	}
+	if !reflect.DeepEqual(state.Changes, want) {
+		t.Fatalf("changes = %#v, want %#v\nraw status: %q", state.Changes, want, git(t, root, "status", "--porcelain=v1", "-z", "--untracked-files=all"))
+	}
+}
+
+func TestSelectedWorkingTreeChangeLoadsStructuredSplitDiff(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "alpha\nbeta\ngamma\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "alpha\nbeta changed\ngamma\ndelta\n")
+
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(state app.SourceControlState) bool {
+		return !state.Loading
+	})
+	if len(state.Changes) != 1 {
+		t.Fatalf("changes = %#v, want one", state.Changes)
+	}
+	controller.SelectChange(state.Changes[0])
+	state = waitForSourceControl(t, controller, func(state app.SourceControlState) bool {
+		return state.Diff != nil && !state.DiffLoading
+	})
+
+	diff := state.Diff
+	if diff.Path != "note.txt" || diff.Area != app.WorkingTree || diff.Layout != app.Split {
+		t.Fatalf("diff identity/options = %#v", diff)
+	}
+	want := []app.DiffHunk{{
+		OldStart: 1, OldLines: 3, NewStart: 1, NewLines: 4,
+		Lines: []app.DiffLine{
+			{Kind: app.ContextLine, Text: "alpha", OldNumber: 1, NewNumber: 1},
+			{Kind: app.DeletedLine, Text: "beta", OldNumber: 2},
+			{Kind: app.AddedLine, Text: "beta changed", NewNumber: 2},
+			{Kind: app.ContextLine, Text: "gamma", OldNumber: 3, NewNumber: 3},
+			{Kind: app.AddedLine, Text: "delta", NewNumber: 4},
+		},
+	}}
+	if !reflect.DeepEqual(diff.Hunks, want) {
+		t.Fatalf("hunks = %#v, want %#v", diff.Hunks, want)
+	}
+}
+
+func TestProjectRootIsAbsolute(t *testing.T) {
+	root := t.TempDir()
+	controller, err := app.OpenProject(filepath.Join(root, "."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	if got := controller.SourceControlState().Project.Root; !filepath.IsAbs(got) {
+		t.Fatalf("project root = %q, want absolute", got)
+	}
+}
+
+func git(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	out, err := runGit(root, args...)
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
+func runGit(root string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func writeFile(t *testing.T, root, name, contents string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitForSourceControl(t *testing.T, controller *app.Controller, predicate func(app.SourceControlState) bool) app.SourceControlState {
+	t.Helper()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		state := controller.SourceControlState()
+		if predicate(state) {
+			return state
+		}
+		select {
+		case <-controller.Updates():
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for Source Control; last state: %#v", state)
+		}
+	}
+}
+
+func TestDiffLayoutCanSwitchBetweenSplitAndInline(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "old\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "new\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+	controller.SelectChange(state.Changes[0])
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.DiffLoading && s.Diff != nil })
+	controller.SetDiffLayout(app.Inline)
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.Layout == app.Inline })
+	if state.Diff.Layout != app.Inline {
+		t.Fatalf("layout = %v, want Inline", state.Diff.Layout)
+	}
+}
+
+func TestIgnoreWhitespaceReloadsTheSelectedDiff(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "one\ntwo\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "one \ntwo\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+	controller.SelectChange(state.Changes[0])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.DiffLoading && s.Diff != nil })
+	if len(state.Diff.Hunks) != 1 {
+		t.Fatalf("initial hunks = %d, want 1", len(state.Diff.Hunks))
+	}
+	controller.ToggleIgnoreWhitespace()
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.DiffLoading && s.Diff != nil && s.Diff.IgnoreWhitespace
+	})
+	if len(state.Diff.Hunks) != 0 {
+		t.Fatalf("whitespace-only diff has %d hunks, want 0", len(state.Diff.Hunks))
+	}
+}
+
+func TestExpandDiffContextLoadsTheWholeFile(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	var base strings.Builder
+	for i := 1; i <= 20; i++ {
+		fmt.Fprintf(&base, "line %02d\n", i)
+	}
+	writeFile(t, root, "note.txt", base.String())
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", strings.Replace(base.String(), "line 10", "line 10 changed", 1))
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+	controller.SelectChange(state.Changes[0])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.DiffLoading && s.Diff != nil })
+	if len(state.Diff.Hunks[0].Lines) != 8 {
+		t.Fatalf("initial hunk has %d lines, want 8", len(state.Diff.Hunks[0].Lines))
+	}
+	controller.ExpandDiffContext()
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.DiffLoading && s.Diff != nil && s.Diff.ContextLines > 3
+	})
+	if got := len(state.Diff.Hunks[0].Lines); got != 21 {
+		t.Fatalf("expanded hunk has %d lines, want whole file plus replacement = 21", got)
+	}
+	if state.Diff.Hunks[0].Lines[0].Text != "line 01" {
+		t.Fatalf("expanded diff starts at %q", state.Diff.Hunks[0].Lines[0].Text)
+	}
+}
+
+func TestConflictSelectionLoadsWorkingResolutionDiff(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	git(t, root, "checkout", "-b", "theirs")
+	writeFile(t, root, "note.txt", "theirs\n")
+	git(t, root, "commit", "-am", "theirs")
+	git(t, root, "checkout", "-")
+	writeFile(t, root, "note.txt", "ours\n")
+	git(t, root, "commit", "-am", "ours")
+	if _, err := runGit(root, "merge", "theirs"); err == nil {
+		t.Fatal("merge unexpectedly succeeded")
+	}
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+	if state.Changes[0].Area != app.Conflicts {
+		t.Fatalf("area = %v, want Conflicts", state.Changes[0].Area)
+	}
+	controller.SelectChange(state.Changes[0])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.DiffLoading })
+	if state.Diff == nil || len(state.Diff.Hunks) == 0 {
+		t.Fatalf("conflict diff = %#v, want structured resolution diff", state.Diff)
+	}
+}
+
+func TestGitFailurePublishesExpandableDiagnostic(t *testing.T) {
+	controller, err := app.OpenProject(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading })
+	if state.IsRepository {
+		t.Fatal("ordinary directory reported as a repository")
+	}
+	if state.Notification == nil {
+		t.Fatal("Git failure produced no notification")
+	}
+	if !strings.Contains(state.Notification.Summary, "Source Control") {
+		t.Fatalf("summary = %q", state.Notification.Summary)
+	}
+	if !strings.Contains(state.Notification.Detail, "not a git repository") || !strings.Contains(state.Notification.Detail, "git --no-optional-locks status") {
+		t.Fatalf("diagnostic lacks command or Git stderr: %q", state.Notification.Detail)
+	}
+}
+
+func TestRapidSelectionNeverPublishesAnObsoleteDiff(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	var large strings.Builder
+	for i := 0; i < 5000; i++ {
+		fmt.Fprintf(&large, "old line %04d\n", i)
+	}
+	writeFile(t, root, "large.txt", large.String())
+	writeFile(t, root, "small.txt", "small old\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "large.txt", strings.Replace(large.String(), "old line", "new line", -1))
+	writeFile(t, root, "small.txt", "small new\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 2 })
+	returned := make(chan struct{})
+	go func() {
+		controller.SelectChange(state.Changes[0])
+		controller.SelectChange(state.Changes[1])
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("selecting a large diff blocked the caller")
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.DiffLoading && s.Diff != nil && s.Diff.Path == "small.txt"
+	})
+	for i := 0; i < 20; i++ {
+		time.Sleep(10 * time.Millisecond)
+		state = controller.SourceControlState()
+		if state.Diff == nil || state.Diff.Path != "small.txt" || state.Selected == nil || state.Selected.Path != "small.txt" {
+			t.Fatalf("obsolete diff replaced current selection: selected=%+v diff=%+v", state.Selected, state.Diff)
+		}
+	}
+}
+
+func TestStagedAndUntrackedSelectionsLoadTheirOwnDiffs(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "staged.txt", "before\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "staged.txt", "after\n")
+	git(t, root, "add", "staged.txt")
+	writeFile(t, root, "new.txt", "untracked content\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 2 })
+	for _, change := range state.Changes {
+		controller.SelectChange(change)
+		loaded := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.DiffLoading && s.Diff != nil })
+		if loaded.Diff.Path != change.Path || loaded.Diff.Area != change.Area || len(loaded.Diff.Hunks) != 1 {
+			t.Fatalf("selected %+v, loaded %+v", change, loaded.Diff)
+		}
+		if change.Area == app.Untracked && loaded.Diff.Hunks[0].Lines[0].Kind != app.AddedLine {
+			t.Fatalf("untracked diff did not compare against empty file: %+v", loaded.Diff.Hunks[0].Lines)
 		}
 	}
 }

@@ -8,23 +8,31 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 type shell struct {
-	controller  *app.Controller
-	window      *mygo.Window
-	run         func(func())
-	update      func(func())
-	pickProject func() ([]string, error)
-	editor      *editor.State
-	editorPath  string
-	expanded    map[string]bool
-	err         string
-	page        app.CommandEffect
-	query       string
-	fontSize    string
-	lineHeight  string
-	problem     string
+	controller           *app.Controller
+	window               *mygo.Window
+	run                  func(func())
+	update               func(func())
+	pickProject          func() ([]string, error)
+	editor               *editor.State
+	editorPath           string
+	expanded             map[string]bool
+	err                  string
+	previewPath          string
+	previewAnchor        string
+	previewAnchorVersion uint64
+	markdown             markdown.Options
+	diff                 *editor.DiffState
+	diffKey              string
+	diagnostics          bool
+	page                 app.CommandEffect
+	query                string
+	fontSize             string
+	lineHeight           string
+	problem              string
 }
 
 func newShell(controller *app.Controller) *shell {
@@ -51,6 +59,11 @@ func (s *shell) View(c *ui.Context) {
 func (s *shell) AttachWindow(window *mygo.Window) {
 	s.window = window
 	s.update = window.Update
+	go func() {
+		for range s.controller.Updates() {
+			window.Update(func() {})
+		}
+	}()
 }
 
 func (s *shell) ChooseProject() {
@@ -101,10 +114,31 @@ func (s *shell) view(c *ui.Context) {
 				}
 			})
 		}
+		if state.Notification != nil {
+			ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
+				ui.Text(c, state.Notification.Summary).Grow(1).TextColor(t.Danger)
+				if ui.Button(c, "Diagnostics").Clicked() {
+					s.diagnostics = !s.diagnostics
+				}
+			})
+			if s.diagnostics {
+				ui.Text(c, state.Notification.Detail).Padding(6, 12).FontSize(11)
+			}
+		}
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-				ui.Button(c, state.Messages.Explorer).Label(state.Messages.Explorer).FontSize(11)
+				if ui.Button(c, "Files").Label(state.Messages.Explorer).FontSize(11).Clicked() {
+					s.controller.ShowExplorer()
+				}
+				if ui.Button(c, "Source Control").FontSize(11).Clicked() {
+					s.controller.ShowSourceControl()
+					s.controller.RefreshSourceControl()
+				}
 			})
+			if state.Sidebar == app.SidebarSourceControl {
+				s.sourceControl(c, state)
+				return
+			}
 			ui.Column(c).Width(250).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
 				ui.Text(c, state.Messages.Explorer).FontSize(12).Bold()
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
@@ -117,8 +151,7 @@ func (s *shell) view(c *ui.Context) {
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.documentHeader(c, state.Document, state.Messages)
 				if s.editor != nil {
-					editor.View(c, s.editor).Grow(1).FillWidth().AutoFocus()
-					_ = s.controller.EditDocument(s.editor.Buffer.String())
+					s.documentContent(c)
 				} else {
 					ui.Column(c).Grow(1).Center().Children(func() {
 						ui.Text(c, state.Messages.SelectFile).FontSize(16)
@@ -174,6 +207,7 @@ func (s *shell) documentHeader(c *ui.Context, document app.Document, messages ap
 		}
 		ui.Text(c, name).Grow(1)
 		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
+		s.markdownModeControls(c)
 		if ui.Button(c, messages.Save).Disabled(document.Path == "" || !document.Dirty).Clicked() {
 			s.save()
 		}

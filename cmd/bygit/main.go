@@ -12,6 +12,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type systemBrowser struct{}
+
+func (systemBrowser) OpenURL(url string) error {
+	return mygo.Shell.OpenExternal(url)
+}
+
 func main() {
 	mygo.App.SetLanguages("en", "zh-Hans")
 	mygo.App.WhenReady(func() {
@@ -25,6 +31,7 @@ func main() {
 		controller, err := app.NewControllerWithOptions(app.Options{
 			ConfigDir: filepath.Join(configRoot, "ByGit"),
 			System:    desktop.System{},
+			Browser:   systemBrowser{},
 		})
 		if err != nil {
 			log.Printf("load application preferences: %v", err)
