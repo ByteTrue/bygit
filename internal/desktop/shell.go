@@ -22,6 +22,7 @@ type shell struct {
 	confirmDelete        func(string) (bool, error)
 	editor               *editor.State
 	editorPath           string
+	editorText           string
 	editorArea           app.ChangeArea
 	editorSyncPaused     bool
 	expanded             map[string]bool
@@ -174,15 +175,22 @@ func (s *shell) view(c *ui.Context) {
 				}
 			})
 		}
-		if state.Notification != nil {
+		notification := state.Notification
+		if state.ExternalChangeNotification != nil {
+			notification = state.ExternalChangeNotification
+		}
+		if notification != nil {
 			ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
-				ui.Text(c, state.Notification.Summary).Grow(1).TextColor(t.Danger)
+				ui.Text(c, notification.Summary).Grow(1).TextColor(t.Danger)
+				if state.ExternalChangeNotification != nil && ui.Button(c, "Refresh").Clicked() {
+					s.controller.RefreshProject()
+				}
 				if ui.Button(c, "Diagnostics").Clicked() {
 					s.diagnostics = !s.diagnostics
 				}
 			})
 			if s.diagnostics {
-				ui.Text(c, state.Notification.Detail).Padding(6, 12).FontSize(11)
+				ui.Text(c, notification.Detail).Padding(6, 12).FontSize(11)
 			}
 		}
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
@@ -423,9 +431,17 @@ func (s *shell) syncEditor(document app.Document, preferences app.Preferences) {
 	if document.Path == "" {
 		s.editor = nil
 		s.editorPath = ""
+		s.editorText = ""
 		return
 	}
 	if s.editor != nil && s.editorPath == document.Path && s.editorArea == document.Area {
+		bufferText := s.editor.Buffer.String()
+		if bufferText == document.Text {
+			s.editorText = document.Text
+		} else if !document.Dirty && bufferText == s.editorText {
+			s.editor.Buffer.Reset(document.Text)
+			s.editorText = document.Text
+		}
 		s.editor.Font.Size = float32(preferences.EditorFontSize)
 		s.editor.LineHeight = float32(preferences.EditorLineHeight)
 		return
@@ -440,6 +456,7 @@ func (s *shell) syncEditor(document app.Document, preferences app.Preferences) {
 		buffer.MarkSaved()
 	}
 	s.editorPath = document.Path
+	s.editorText = document.Text
 	s.editorArea = document.Area
 }
 

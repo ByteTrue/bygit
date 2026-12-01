@@ -48,6 +48,10 @@ func cloneState(state State) State {
 		notification := *state.Notification
 		state.Notification = &notification
 	}
+	if state.ExternalChangeNotification != nil {
+		notification := *state.ExternalChangeNotification
+		state.ExternalChangeNotification = &notification
+	}
 	return state
 }
 
@@ -67,6 +71,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.pendingDiscard = nil
 	c.statusVersion++
 	c.diffVersion++
+	c.refreshVersion++
 	c.state.IsRepository = false
 	c.state.Loading = false
 	c.state.Changes = nil
@@ -74,6 +79,8 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Diff = nil
 	c.state.DiffLoading = false
 	c.state.Notification = nil
+	c.state.ExternalChangeNotification = nil
+	c.state.Watching = false
 }
 
 // Updates signals coalesced background state changes to the desktop adapter.
@@ -470,12 +477,18 @@ func (c *Controller) Close() error {
 		return nil
 	}
 	c.closed = true
+	watcher := c.watcher
+	c.watcher = nil
+	c.state.Watching = false
 	c.cancel()
 	if c.searchCancel != nil {
 		c.searchCancel()
 		c.searchCancel = nil
 	}
 	c.mu.Unlock()
+	if watcher != nil {
+		_ = watcher.Close()
+	}
 	c.wg.Wait()
 	return nil
 }
