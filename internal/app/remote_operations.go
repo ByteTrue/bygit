@@ -40,21 +40,21 @@ func (c *Controller) FetchAll(ctx context.Context) error {
 		return err
 	}
 	if len(remotes) == 0 {
-		message := "No remotes are configured. Add a remote before fetching."
+		message := c.text(KeyNoRemotesConfigured)
 		c.mu.Lock()
-		c.state.Notification = &Notification{Summary: "Could not fetch all remotes", Detail: message}
+		c.state.Notification = &Notification{Summary: c.textLocked(KeyCouldNotFetchAllRemotes), Detail: message}
 		c.signalLocked()
 		c.mu.Unlock()
 		return fmt.Errorf("fetch all: %s", message)
 	}
-	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "fetch-all", Remote: "all", Running: true, Progress: "Fetching all remotes…"})
+	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "fetch-all", Remote: "all", Running: true, Progress: c.text(KeyFetchingAllRemotes)})
 	results := make([]gitResult, 0, len(remotes))
 	failures := make([]string, 0)
 	for _, remote := range remotes {
 		if operationCtx.Err() != nil {
 			break
 		}
-		c.setRemoteProgress("Fetching " + remote.Name + "…")
+		c.setRemoteProgress(c.text(KeyFetchingRemote, remote.Name))
 		result, fetchErr := c.runRemoteGit(operationCtx, root, "fetch", "--progress", "--", remote.Name)
 		results = append(results, result)
 		if fetchErr != nil {
@@ -67,12 +67,12 @@ func (c *Controller) FetchAll(ctx context.Context) error {
 	if canceled != nil {
 		_ = c.refreshBranches(context.Background(), root)
 		_ = c.refreshRemotes(context.Background(), root)
-		return c.publishRemoteCancellation("Fetch all canceled", result, canceled, canceled)
+		return c.publishRemoteCancellation(KeyFetchAllCanceled, result, canceled, canceled)
 	}
 	if len(failures) > 0 {
 		_ = c.refreshBranches(context.Background(), root)
 		_ = c.refreshRemotes(context.Background(), root)
-		return c.publishRemoteFailures("Could not fetch all remotes", failures)
+		return c.publishRemoteFailures(KeyCouldNotFetchAllRemotes, failures)
 	}
 	if err := c.refreshBranches(ctx, root); err != nil {
 		return err
@@ -80,7 +80,7 @@ func (c *Controller) FetchAll(ctx context.Context) error {
 	if err := c.refreshRemotes(ctx, root); err != nil {
 		return err
 	}
-	c.publishRemoteSuccess("Fetched all remotes", result)
+	c.publishRemoteSuccess(KeyFetchedAllRemotes, result)
 	return nil
 }
 
@@ -90,12 +90,12 @@ func (c *Controller) fetch(ctx context.Context, remote string, prune bool) error
 	c.mu.RLock()
 	root := c.state.Project.Root
 	c.mu.RUnlock()
-	operation := RemoteOperation{Kind: "fetch", Remote: remote, Running: true, Progress: "Fetching " + remote + "…"}
-	summary := "Fetched " + remote
+	operation := RemoteOperation{Kind: "fetch", Remote: remote, Running: true, Progress: c.text(KeyFetchingRemote, remote)}
+	summary := KeyFetchedRemote
 	args := []string{"fetch", "--progress"}
 	if prune {
-		operation.Progress = "Pruning " + remote + "…"
-		summary = "Pruned " + remote
+		operation.Progress = c.text(KeyPruningRemote, remote)
+		summary = KeyPrunedRemote
 		args = append(args, "--prune")
 	}
 	args = append(args, "--", remote)
@@ -105,9 +105,9 @@ func (c *Controller) fetch(ctx context.Context, remote string, prune bool) error
 	finish()
 	if err != nil {
 		if canceled != nil {
-			return c.publishRemoteCancellation("Fetch canceled", result, err, canceled)
+			return c.publishRemoteCancellation(KeyFetchCanceled, result, err, canceled)
 		}
-		return c.publishGitError("Could not fetch "+remote, result, err)
+		return c.publishGitError(KeyCouldNotFetchRemote, result, err, remote)
 	}
 	if err := c.refreshBranches(ctx, root); err != nil {
 		return err
@@ -115,14 +115,15 @@ func (c *Controller) fetch(ctx context.Context, remote string, prune bool) error
 	if err := c.refreshRemotes(ctx, root); err != nil {
 		return err
 	}
-	c.publishRemoteSuccess(summary, result)
+	c.publishRemoteSuccess(summary, result, remote)
 	return nil
 }
 
 // publishRemoteFailures keeps each remote's failure attributed in the notification and returned error.
-func (c *Controller) publishRemoteFailures(summary string, failures []string) error {
+func (c *Controller) publishRemoteFailures(key MessageKey, failures []string, args ...any) error {
 	detail := redactCredentialText(strings.Join(failures, "\n"))
 	c.mu.Lock()
+	summary := c.textLocked(key, args...)
 	c.publishNotificationLocked(&Notification{Summary: summary, Detail: detail}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
@@ -182,7 +183,7 @@ func (c *Controller) pullLocked(ctx context.Context, rebase bool) error {
 	if len(unsaved) > 0 {
 		return fmt.Errorf("pull: save or discard unsaved changes before pulling: %s", strings.Join(unsaved, ", "))
 	}
-	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "pull", Remote: upstream, Branch: current, Running: true, Progress: "Pulling " + upstream + "…"})
+	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "pull", Remote: upstream, Branch: current, Running: true, Progress: c.text(KeyPullingUpstream, upstream)})
 	args := []string{"pull", "--progress", "--no-edit"}
 	if rebase {
 		args = append(args, "--rebase")
@@ -199,9 +200,9 @@ func (c *Controller) pullLocked(ctx context.Context, rebase bool) error {
 		_ = c.refreshRemotes(context.Background(), root)
 		_ = c.refreshSourceControlNow(context.Background(), nil)
 		if canceled != nil {
-			return c.publishRemoteCancellation("Pull canceled", result, err, canceled)
+			return c.publishRemoteCancellation(KeyPullCanceled, result, err, canceled)
 		}
-		return c.publishGitError("Could not pull "+upstream, result, err)
+		return c.publishGitError(KeyCouldNotPullUpstream, result, err, upstream)
 	}
 	if err := c.reloadDocumentsAfterBranchSwitch(root, canonicalRoot); err != nil {
 		return err
@@ -218,11 +219,11 @@ func (c *Controller) pullLocked(ctx context.Context, rebase bool) error {
 	if upstream == "" {
 		upstream = current
 	}
-	summary := "Pulled " + upstream
+	summary := KeyPulledUpstream
 	if rebase {
-		summary = "Rebased " + upstream
+		summary = KeyRebasedUpstream
 	}
-	c.publishRemoteSuccess(summary, result)
+	c.publishRemoteSuccess(summary, result, upstream)
 	return nil
 }
 
@@ -273,7 +274,7 @@ func (c *Controller) sync(ctx context.Context, rebase bool) error {
 			upstream = branch.Upstream
 		}
 	}
-	c.publishRemoteSuccess("Synced "+upstream, result)
+	c.publishRemoteSuccess(KeySyncedUpstream, result, upstream)
 	return nil
 }
 
@@ -317,7 +318,7 @@ func (c *Controller) pushNeedsUpstream(ctx context.Context, root, current string
 	}
 	err := fmt.Errorf("%w: branch %s has no upstream; choose a remote and branch (%s), then set the upstream to publish it", ErrUpstreamNotConfigured, current, available)
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: "Push needs an upstream", Detail: err.Error()}
+	c.state.Notification = &Notification{Summary: c.textLocked(KeyPushNeedsUpstream), Detail: err.Error()}
 	c.signalLocked()
 	c.mu.Unlock()
 	return err
@@ -338,7 +339,7 @@ func (c *Controller) pushLocked(ctx context.Context, options PushOptions) (gitRe
 	if branch == "" {
 		branch = current
 	}
-	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "push", Remote: remote, Branch: branch, Running: true, Progress: "Pushing " + branch + "…"})
+	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "push", Remote: remote, Branch: branch, Running: true, Progress: c.text(KeyPushingBranch, branch)})
 	args := []string{"push", "--progress"}
 	if options.ForceWithLease {
 		args = append(args, "--force-with-lease")
@@ -364,21 +365,27 @@ func (c *Controller) pushLocked(ctx context.Context, options PushOptions) (gitRe
 	finish()
 	if err != nil {
 		if canceled != nil {
-			return result, c.publishRemoteCancellation("Push canceled", result, err, canceled)
+			return result, c.publishRemoteCancellation(KeyPushCanceled, result, err, canceled)
 		}
-		return result, c.publishGitError("Could not push "+branch, result, err)
+		return result, c.publishGitError(KeyCouldNotPushBranch, result, err, branch)
 	}
 	if err := c.refreshBranches(ctx, root); err != nil {
 		return result, err
 	}
-	summary := "Pushed " + branch
+	summary := KeyPushedBranch
 	if options.force {
-		summary = "Force pushed " + branch
+		summary = KeyForcePushedBranch
 	}
 	if remote != "" {
-		summary += " to " + remote
+		if options.force {
+			summary = KeyForcePushedTo
+		} else {
+			summary = KeyPushedTo
+		}
+		c.publishRemoteSuccess(summary, result, branch, remote)
+	} else {
+		c.publishRemoteSuccess(summary, result, branch)
 	}
-	c.publishRemoteSuccess(summary, result)
 	return result, nil
 }
 
@@ -427,7 +434,7 @@ func (c *Controller) RequestForcePush(ctx context.Context, remote, branch string
 	confirmation := ForcePushConfirmation{
 		Remote:          resolvedRemote,
 		Branch:          resolvedBranch,
-		Impact:          fmt.Sprintf("Force push %s to %s and overwrite remote history. Commits that exist only on %s can be lost. Force push with lease is safer because it refuses to overwrite a changed remote. Cancel is the safe default.", resolvedBranch, destination, destination),
+		Impact:          c.text(KeyForcePushImpact, resolvedBranch, destination, destination),
 		nonce:           c.forcePushNonce,
 		root:            root,
 		requestedRemote: remote,
@@ -557,9 +564,10 @@ func (c *Controller) CancelRemoteOperation() {
 	}
 }
 
-func (c *Controller) publishRemoteCancellation(summary string, result gitResult, commandErr, canceled error) error {
+func (c *Controller) publishRemoteCancellation(key MessageKey, result gitResult, commandErr, canceled error, args ...any) error {
 	diagnostic := gitCommandError(result, commandErr)
 	c.mu.Lock()
+	summary := c.textLocked(key, args...)
 	c.state.Notification = &Notification{Summary: summary, Detail: diagnostic.Error() + "\n" + canceled.Error()}
 	c.signalLocked()
 	c.mu.Unlock()

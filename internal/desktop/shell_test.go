@@ -29,19 +29,19 @@ func TestBranchDeletionDialogsUseCancelAsDefault(t *testing.T) {
 		}
 	}
 
-	merged := branchDeleteDialog(nil, app.BranchDeleteConfirmation{Name: "merged", Impact: "merged impact"})
+	merged := branchDeleteDialog(nil, app.Messages{}, app.BranchDeleteConfirmation{Name: "merged", Impact: "merged impact"})
 	check("merged branch", merged.DefaultButton, merged.CancelButton, merged.Buttons, merged.DestructiveButtons, "Delete")
 	if merged.Title != "Delete branch?" || !strings.Contains(merged.Detail, "merged impact") {
 		t.Fatalf("merged dialog = %+v", merged)
 	}
 
-	unmerged := branchDeleteDialog(nil, app.BranchDeleteConfirmation{Name: "unmerged", Unmerged: true, Impact: "unmerged impact"})
+	unmerged := branchDeleteDialog(nil, app.Messages{}, app.BranchDeleteConfirmation{Name: "unmerged", Unmerged: true, Impact: "unmerged impact"})
 	check("unmerged branch", unmerged.DefaultButton, unmerged.CancelButton, unmerged.Buttons, unmerged.DestructiveButtons, "Force Delete")
 	if !strings.Contains(unmerged.Title, "Force delete") || !strings.Contains(unmerged.Message, "Force delete") || !strings.Contains(unmerged.Detail, "unmerged impact") {
 		t.Fatalf("unmerged dialog = %+v", unmerged)
 	}
 
-	remote := remoteBranchDeleteDialog(nil, app.RemoteBranchDeleteConfirmation{Remote: "origin", Name: "feature", Impact: "remote impact"})
+	remote := remoteBranchDeleteDialog(nil, app.Messages{}, app.RemoteBranchDeleteConfirmation{Remote: "origin", Name: "feature", Impact: "remote impact"})
 	check("remote branch", remote.DefaultButton, remote.CancelButton, remote.Buttons, remote.DestructiveButtons, "Delete")
 	if !strings.Contains(remote.Message, "origin/feature") || !strings.Contains(remote.Detail, "remote impact") {
 		t.Fatalf("remote dialog = %+v", remote)
@@ -63,18 +63,18 @@ func TestForcePushDialogsUseCancelAsDefault(t *testing.T) {
 	}
 
 	impact := "Force push main to origin and overwrite remote history. Cancel is the safe default."
-	plain := forcePushDialog(nil, app.ForcePushConfirmation{Remote: "origin", Branch: "main", Impact: impact})
+	plain := forcePushDialog(nil, app.Messages{}, app.ForcePushConfirmation{Remote: "origin", Branch: "main", Impact: impact})
 	check("plain force", plain.DefaultButton, plain.CancelButton, plain.Buttons, plain.DestructiveButtons, "Force Push")
 	if !strings.Contains(plain.Title, "overwrite remote history") || plain.Message != "Force push main to origin?" || plain.Detail != impact {
 		t.Fatalf("plain force dialog = %+v", plain)
 	}
 
-	upstream := forcePushDialog(nil, app.ForcePushConfirmation{Branch: "main", Impact: impact})
+	upstream := forcePushDialog(nil, app.Messages{}, app.ForcePushConfirmation{Branch: "main", Impact: impact})
 	if !strings.Contains(upstream.Message, "configured upstream") {
 		t.Fatalf("upstream force dialog message = %q", upstream.Message)
 	}
 
-	lease := forcePushWithLeaseDialog(nil, "origin", "main")
+	lease := forcePushWithLeaseDialog(nil, app.Messages{}, "origin", "main")
 	check("lease force", lease.DefaultButton, lease.CancelButton, lease.Buttons, lease.DestructiveButtons, "Force Push with Lease")
 	if lease.Message != "Force push main to origin with lease?" || !strings.Contains(lease.Detail, "lease rejects the push") {
 		t.Fatalf("lease force dialog = %+v", lease)
@@ -1211,6 +1211,172 @@ func TestChineseProjectChromeUsesControllerMessages(t *testing.T) {
 	}
 }
 
+func TestChineseSmokeKeyPanelsAndDestructiveConfirmation(t *testing.T) {
+	root := t.TempDir()
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(), System: desktopTestSystem{locale: "zh-Hans-CN"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	for _, text := range []string{"资源管理器", "搜索", "源代码管理", "存储"} {
+		if !tt.HasText(text) {
+			t.Fatalf("Simplified Chinese chrome is missing %q: %v", text, tt.Texts())
+		}
+	}
+	if err := tt.Click("源代码管理"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, text := range []string{"源代码管理", "工作树", "远程", "正在读取 Git 状态…", "选择要审查的更改"} {
+		if !tt.HasText(text) {
+			t.Fatalf("Source Control panel is missing %q: %v", text, tt.Texts())
+		}
+	}
+	dialog := branchDeleteDialog(nil, controller.Snapshot().Messages, app.BranchDeleteConfirmation{Name: "feature"})
+	if dialog.Title != "删除分支？" || dialog.Message != "删除 feature？" {
+		t.Fatalf("destructive dialog = %+v", dialog)
+	}
+	if len(dialog.Buttons) != 2 || dialog.Buttons[0] != "取消" || dialog.Buttons[1] != "删除" {
+		t.Fatalf("destructive dialog buttons = %v", dialog.Buttons)
+	}
+	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 || len(dialog.DestructiveButtons) != 1 || dialog.DestructiveButtons[0] != 1 {
+		t.Fatalf("destructive dialog defaults = %+v", dialog)
+	}
+}
+
+func TestSimplifiedChineseGitWorkspaceSmoke(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"}} {
+		desktopGit(t, root, args...)
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	desktopGit(t, root, "add", "note.txt")
+	desktopGit(t, root, "commit", "-m", "base")
+	mainBranch := strings.TrimSpace(desktopGit(t, root, "branch", "--show-current"))
+	desktopGit(t, root, "checkout", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("feature\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	desktopGit(t, root, "commit", "-am", "feature work")
+	desktopGit(t, root, "checkout", mainBranch)
+
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(),
+		System:    desktopTestSystem{locale: "zh-Hans-CN"},
+		WatcherFactory: func(string) (app.ProjectWatcher, error) {
+			return nil, fmt.Errorf("watcher unavailable for test")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+
+	var deletion *app.BranchDeleteConfirmation
+	confirmations := 0
+	shell.confirmBranchDelete = func(confirmation app.BranchDeleteConfirmation) (bool, error) {
+		deletion = &confirmation
+		confirmations++
+		return false, nil
+	}
+
+	tt := ui.NewTester(shell.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("源代码管理"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool {
+		return s.IsRepository && !s.Loading && s.CurrentBranch == mainBranch && len(s.Changes) == 0
+	})
+	tt.Frame()
+	for _, text := range []string{"源代码管理", "没有更改"} {
+		if !tt.HasText(text) {
+			t.Fatalf("clean repository panel is missing %q: %v", text, tt.Texts())
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("staged from Chinese UI\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller.RefreshSourceControl()
+	waitDesktopState(t, controller, func(s app.State) bool {
+		return !s.Loading && len(s.Changes) == 1 && s.Changes[0].Area == app.WorkingTree
+	})
+	tt.Frame()
+	wheelSourceControlUnder(t, tt, "工作树", "全部暂存")
+	waitDesktopState(t, controller, func(s app.State) bool {
+		return !s.Loading && len(s.Changes) == 1 && s.Changes[0].Area == app.Staged
+	})
+	wheelSourceControlUnder(t, tt, "工作树", "提交消息")
+	tt.Type("来自 zh 界面")
+	wheelSourceControlUnder(t, tt, "工作树", "提交")
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 0 })
+	if got := desktopGit(t, root, "log", "-1", "--format=%s"); got != "来自 zh 界面\n" {
+		t.Fatalf("commit from Chinese UI = %q", got)
+	}
+
+	tt.Frame()
+	wheelSourceControlUnder(t, tt, "工作树", "删除 feature")
+	if confirmations != 1 || deletion == nil {
+		t.Fatalf("deleting a merged branch asked for confirmation %d times: %+v", confirmations, deletion)
+	}
+	if !deletion.Unmerged || !strings.Contains(deletion.Impact, "尚未完全合并") {
+		t.Fatalf("unmerged branch delete impact is not localized: %+v", deletion)
+	}
+	dialog := branchDeleteDialog(nil, controller.Snapshot().Messages, *deletion)
+	if dialog.Title != "强制删除未合并的分支？" || dialog.Message != "强制删除 feature？" {
+		t.Fatalf("branch delete dialog = %+v", dialog)
+	}
+	if len(dialog.Buttons) != 2 || dialog.Buttons[0] != "取消" || dialog.Buttons[1] != "强制删除" {
+		t.Fatalf("branch delete buttons = %v", dialog.Buttons)
+	}
+	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 || len(dialog.DestructiveButtons) != 1 || dialog.DestructiveButtons[0] != 1 {
+		t.Fatalf("branch delete defaults = %+v", dialog)
+	}
+
+	if err := tt.Click("命令"); err != nil {
+		t.Fatal(err)
+	}
+	shell.query = "检查更新"
+	tt.Frame()
+	if !tt.HasText("检查更新…") {
+		t.Fatalf("localized command palette has no update command: %v", tt.Texts())
+	}
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
+	}
+
+	messages := controller.Snapshot().Messages
+	items := menuItems(messages, false, menuActions{})
+	file := menuItemByLabel(items, "文件")
+	if file == nil {
+		t.Fatalf("localized menu has no File menu: %v", tt.Texts())
+	}
+	for _, label := range []string{"新建窗口", "检查更新…"} {
+		if item := menuItemByLabel(file.Submenu, label); item == nil {
+			t.Fatalf("localized File menu is missing %q", label)
+		}
+	}
+	if item := menuItemByLabel(file.Submenu, "新建窗口"); item.Accelerator != "Cmd+N" {
+		t.Fatalf("New Window accelerator = %q, want Cmd+N", item.Accelerator)
+	}
+}
+
 func TestNativeTabsSwitchAndDirtyCloseConfirmation(t *testing.T) {
 	root := t.TempDir()
 	for name, text := range map[string]string{"a.txt": "alpha", "b.txt": "beta"} {
@@ -1408,7 +1574,7 @@ func TestNativeSidebarSelectionUsesPersistentControllerState(t *testing.T) {
 
 func TestStashDropAllDialogUsesCancelAsDefault(t *testing.T) {
 	confirmation := app.StashDropAllConfirmation{Count: 3, Impact: "Permanently delete all 3 stashes. This cannot be undone."}
-	dialog := stashDropAllDialog(nil, confirmation)
+	dialog := stashDropAllDialog(nil, app.Messages{}, confirmation)
 	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 {
 		t.Fatalf("defaults = button %d, cancel %d; want Cancel", dialog.DefaultButton, dialog.CancelButton)
 	}
@@ -1425,7 +1591,7 @@ func TestStashDropAllDialogUsesCancelAsDefault(t *testing.T) {
 
 func TestMergeFinishDialogUsesCancelAsDefault(t *testing.T) {
 	confirmation := app.MergeFinishConfirmation{Head: "abc123", Impact: "Finish the merge and create the merge commit from the staged resolutions."}
-	dialog := mergeFinishDialog(nil, confirmation)
+	dialog := mergeFinishDialog(nil, app.Messages{}, confirmation)
 	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 {
 		t.Fatalf("defaults = button %d, cancel %d; want Cancel", dialog.DefaultButton, dialog.CancelButton)
 	}

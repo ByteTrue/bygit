@@ -146,77 +146,77 @@ type shell struct {
 
 // branchDeleteDialog keeps the safe default and the destructive label in one
 // place so merged and unmerged deletions cannot drift apart.
-func branchDeleteDialog(parent *mygo.Window, confirmation app.BranchDeleteConfirmation) mygo.MessageOptions {
-	title := "Delete branch?"
-	message := fmt.Sprintf("Delete %s?", confirmation.Name)
-	action := "Delete"
+func branchDeleteDialog(parent *mygo.Window, messages app.Messages, confirmation app.BranchDeleteConfirmation) mygo.MessageOptions {
+	title := messages.Text(app.KeyDeleteBranchTitle)
+	message := fmt.Sprintf(messages.Text(app.KeyDeleteName), confirmation.Name)
+	action := messages.Text(app.KeyDelete)
 	if confirmation.Unmerged {
-		title = "Force delete unmerged branch?"
-		message = fmt.Sprintf("Force delete %s?", confirmation.Name)
-		action = "Force Delete"
+		title = messages.Text(app.KeyForceDeleteBranchTitle)
+		message = fmt.Sprintf(messages.Text(app.KeyForceDeleteName), confirmation.Name)
+		action = messages.Text(app.KeyForceDelete)
 	}
 	return mygo.MessageOptions{
 		Parent: parent, Type: mygo.MessageWarning, Title: title,
 		Message: message, Detail: confirmation.Impact,
-		Buttons: []string{"Cancel", action}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		Buttons: []string{messages.Text(app.KeyCancel), action}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 	}
 }
 
-func remoteBranchDeleteDialog(parent *mygo.Window, confirmation app.RemoteBranchDeleteConfirmation) mygo.MessageOptions {
+func remoteBranchDeleteDialog(parent *mygo.Window, messages app.Messages, confirmation app.RemoteBranchDeleteConfirmation) mygo.MessageOptions {
 	return mygo.MessageOptions{
-		Parent: parent, Type: mygo.MessageWarning, Title: "Delete remote branch?",
-		Message: fmt.Sprintf("Delete %s/%s from %s?", confirmation.Remote, confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
-		Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		Parent: parent, Type: mygo.MessageWarning, Title: messages.Text(app.KeyDeleteRemoteBranchTitle),
+		Message: fmt.Sprintf(messages.Text(app.KeyDeleteRemoteBranchMessage), confirmation.Remote, confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
+		Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyDelete)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 	}
 }
 
 // mergeFinishDialog keeps Cancel as the default and shows what the finish
 // action will create before Git runs.
-func mergeFinishDialog(parent *mygo.Window, confirmation app.MergeFinishConfirmation) mygo.MessageOptions {
+func mergeFinishDialog(parent *mygo.Window, messages app.Messages, confirmation app.MergeFinishConfirmation) mygo.MessageOptions {
 	return mygo.MessageOptions{
-		Parent: parent, Type: mygo.MessageWarning, Title: "Finish merge?",
-		Message: "Commit the resolved merge?", Detail: confirmation.Impact,
-		Buttons: []string{"Cancel", "Finish Merge"}, DefaultButton: 0, CancelButton: 0,
+		Parent: parent, Type: mygo.MessageWarning, Title: messages.Text(app.KeyFinishMergeTitle),
+		Message: messages.Text(app.KeyFinishMergeMessage), Detail: confirmation.Impact,
+		Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyFinishMerge)}, DefaultButton: 0, CancelButton: 0,
 	}
 }
 
 // stashDropAllDialog keeps Cancel as the default and the irreversible impact
 // visible for the bulk deletion.
-func stashDropAllDialog(parent *mygo.Window, confirmation app.StashDropAllConfirmation) mygo.MessageOptions {
+func stashDropAllDialog(parent *mygo.Window, messages app.Messages, confirmation app.StashDropAllConfirmation) mygo.MessageOptions {
 	return mygo.MessageOptions{
-		Parent: parent, Type: mygo.MessageWarning, Title: "Delete all stashes?",
+		Parent: parent, Type: mygo.MessageWarning, Title: messages.Text(app.KeyDeleteAllStashesTitle),
 		Message: confirmation.Impact,
-		Buttons: []string{"Cancel", "Delete All"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyDeleteAll)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 	}
 }
 
-func forcePushWithLeaseDialog(parent *mygo.Window, remote, branch string) mygo.MessageOptions {
+func forcePushWithLeaseDialog(parent *mygo.Window, messages app.Messages, remote, branch string) mygo.MessageOptions {
 	return mygo.MessageOptions{
-		Parent: parent, Type: mygo.MessageWarning, Title: "Force push with lease?",
-		Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
-		Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
-		Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		Parent: parent, Type: mygo.MessageWarning, Title: messages.Text(app.KeyForcePushLeaseTitle),
+		Message: fmt.Sprintf(messages.Text(app.KeyForcePushLeaseMessage), branch, remote),
+		Detail:  messages.Text(app.KeyForcePushLeaseDetail),
+		Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyForcePushWithLease)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 	}
 }
 
-func forcePushDialog(parent *mygo.Window, confirmation app.ForcePushConfirmation) mygo.MessageOptions {
+func forcePushDialog(parent *mygo.Window, messages app.Messages, confirmation app.ForcePushConfirmation) mygo.MessageOptions {
 	destination := confirmation.Remote
 	if destination == "" {
-		destination = "the configured upstream"
+		destination = messages.Text(app.KeyConfiguredUpstream)
 	}
 	return mygo.MessageOptions{
-		Parent: parent, Type: mygo.MessageWarning, Title: "Force push and overwrite remote history?",
-		Message: fmt.Sprintf("Force push %s to %s?", confirmation.Branch, destination),
+		Parent: parent, Type: mygo.MessageWarning, Title: messages.Text(app.KeyForcePushOverwriteTitle),
+		Message: fmt.Sprintf(messages.Text(app.KeyForcePushMessage), confirmation.Branch, destination),
 		Detail:  confirmation.Impact,
-		Buttons: []string{"Cancel", "Force Push"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyForcePush)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 	}
 }
 
-func largeDocumentDialog(parent *mygo.Window, confirmation app.LargeDocumentConfirmation) mygo.MessageOptions {
+func largeDocumentDialog(parent *mygo.Window, messages app.Messages, confirmation app.LargeDocumentConfirmation) mygo.MessageOptions {
 	return mygo.MessageOptions{
-		Parent: parent, Type: mygo.MessageWarning, Title: "Open large text file?",
-		Message: fmt.Sprintf("Open %s?", confirmation.Path), Detail: confirmation.Impact,
-		Buttons: []string{"Cancel", "Open"}, DefaultButton: 0, CancelButton: 0,
+		Parent: parent, Type: mygo.MessageWarning, Title: messages.Text(app.KeyOpenLargeTextFile),
+		Message: fmt.Sprintf(messages.Text(app.KeyOpenName), confirmation.Path), Detail: confirmation.Impact,
+		Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyOpen)}, DefaultButton: 0, CancelButton: 0,
 	}
 }
 
@@ -232,138 +232,150 @@ func newShell(controller *app.Controller) *shell {
 		diffTexts:       make(map[string]string),
 	}
 	s.confirmOpenLarge = func(confirmation app.LargeDocumentConfirmation) (bool, error) {
-		result, err := mygo.Dialog.Message(largeDocumentDialog(s.window, confirmation))
+		result, err := mygo.Dialog.Message(largeDocumentDialog(s.window, s.Messages(), confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmWorktreeRemove = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Remove worktree?",
-			Message: "Remove this worktree?", Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Remove"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyRemoveWorktreeTitle),
+			Message: messages.Text(app.KeyRemoveWorktreeMessage), Detail: confirmation.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyRemove)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.confirmWorktreeForceRemove = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Force remove worktree?",
-			Message: "Discard the worktree and its uncommitted changes?", Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Continue"}, DefaultButton: 0, CancelButton: 0,
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyForceRemoveWorktreeTitle),
+			Message: messages.Text(app.KeyForceRemoveWorktreeMessage), Detail: confirmation.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyContinue)}, DefaultButton: 0, CancelButton: 0,
 		})
 		return result.Button == 1, err
 	}
 	s.confirmWorktreeForceRemoveFinal = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Confirm force removal",
-			Message: fmt.Sprintf("Permanently discard uncommitted changes in %s?", confirmation.Path),
-			Detail:  "This cannot be undone. The branch and its commits are kept.\n\n" + confirmation.Impact,
-			Buttons: []string{"Cancel", "Force Remove"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyConfirmForceRemoval),
+			Message: fmt.Sprintf(messages.Text(app.KeyPermanentlyDiscardUncommitted), confirmation.Path),
+			Detail:  fmt.Sprintf(messages.Text(app.KeyCannotBeUndoneBranchKept), confirmation.Impact),
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyForceRemove)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.confirmWorktreeMigration = func(confirmation app.WorktreeMigrationConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Migrate worktree changes?",
-			Message: fmt.Sprintf("Move uncommitted changes to %s?", confirmation.Target), Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Migrate Changes"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyMigrateWorktreeChangesTitle),
+			Message: fmt.Sprintf(messages.Text(app.KeyMigrateWorktreeChangesMessage), confirmation.Target), Detail: confirmation.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyMigrateChanges)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.confirmUndoMerge = func(confirmation app.UndoCommitConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Undo merge commit?",
-			Message: "Remove the merge result from the branch?", Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Undo Merge Commit"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyUndoMergeCommitTitle),
+			Message: messages.Text(app.KeyUndoMergeCommitMessage), Detail: confirmation.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyUndoMergeCommit)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.confirmForcePush = func(remote, branch string) (bool, error) {
-		result, err := mygo.Dialog.Message(forcePushWithLeaseDialog(s.window, remote, branch))
+		result, err := mygo.Dialog.Message(forcePushWithLeaseDialog(s.window, s.Messages(), remote, branch))
 		return result.Button == 1, err
 	}
 	s.confirmPlainForcePush = func(confirmation app.ForcePushConfirmation) (bool, error) {
-		result, err := mygo.Dialog.Message(forcePushDialog(s.window, confirmation))
+		result, err := mygo.Dialog.Message(forcePushDialog(s.window, s.Messages(), confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmRemoteChange = func(change app.RemoteChange) (bool, error) {
-		title := "Change remote configuration?"
+		messages := s.Messages()
+		title := messages.Text(app.KeyChangeRemoteConfiguration)
 		if change.Kind == app.RemoteChangeRemove {
-			title = "Remove remote?"
+			title = messages.Text(app.KeyRemoveRemoteTitle)
 		}
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: s.window, Type: mygo.MessageWarning, Title: title,
-			Message: remoteChangeMessage(change), Detail: change.Impact,
-			Buttons: []string{"Cancel", "Apply"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+			Message: remoteChangeMessage(change, messages), Detail: change.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyApply)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.confirmBranchDelete = func(confirmation app.BranchDeleteConfirmation) (bool, error) {
-		result, err := mygo.Dialog.Message(branchDeleteDialog(s.window, confirmation))
+		result, err := mygo.Dialog.Message(branchDeleteDialog(s.window, s.Messages(), confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmRemoteBranchDelete = func(confirmation app.RemoteBranchDeleteConfirmation) (bool, error) {
-		result, err := mygo.Dialog.Message(remoteBranchDeleteDialog(s.window, confirmation))
+		result, err := mygo.Dialog.Message(remoteBranchDeleteDialog(s.window, s.Messages(), confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmTagDelete = func(confirmation app.LocalTagDeleteConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete local tag?",
-			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyDeleteLocalTagTitle),
+			Message: fmt.Sprintf(messages.Text(app.KeyDeleteName), confirmation.Name), Detail: confirmation.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyDelete)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.confirmRemoteTagDelete = func(confirmation app.RemoteTagDeleteConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete remote tag?",
-			Message: fmt.Sprintf("Delete %s from %s?", confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyDeleteRemoteTagTitle),
+			Message: fmt.Sprintf(messages.Text(app.KeyDeleteFrom), confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyDelete)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.confirmPushAllTags = func(confirmation app.PushAllTagsConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Push all tags?",
-			Message: fmt.Sprintf("Push %d tag(s) to %s?", len(confirmation.Tags), confirmation.Remote), Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Push All Tags"}, DefaultButton: 0, CancelButton: 0,
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyPushAllTagsTitle),
+			Message: fmt.Sprintf(messages.Text(app.KeyPushTags), len(confirmation.Tags), confirmation.Remote), Detail: confirmation.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyPushAllTags)}, DefaultButton: 0, CancelButton: 0,
 		})
 		return result.Button == 1, err
 	}
 	s.confirmRebase = func(confirmation app.RebaseConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Rebase branch?",
-			Message: "Rebase onto " + confirmation.Target + "?", Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Rebase"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyRebaseBranchTitle),
+			Message: fmt.Sprintf(messages.Text(app.KeyRebaseOntoQuestion), confirmation.Target), Detail: confirmation.Impact,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyRebase)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.pickProject = func() ([]string, error) {
-		return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: s.window, Directory: true, Title: "Open Project"})
+		return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: s.window, Directory: true, Title: s.Messages().Text(app.KeyOpenProjectDialogTitle)})
 	}
 	s.confirmStashDelete = func(confirmation app.StashDeletionConfirmation) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete stash?",
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyDeleteStashTitle),
 			Message: confirmation.Reference, Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyDelete)}, DefaultButton: 0, CancelButton: 0,
 			DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}
 	s.confirmStashDropAll = func(confirmation app.StashDropAllConfirmation) (bool, error) {
-		result, err := mygo.Dialog.Message(stashDropAllDialog(s.window, confirmation))
+		result, err := mygo.Dialog.Message(stashDropAllDialog(s.window, s.Messages(), confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmMergeFinish = func(confirmation app.MergeFinishConfirmation) (bool, error) {
-		result, err := mygo.Dialog.Message(mergeFinishDialog(s.window, confirmation))
+		result, err := mygo.Dialog.Message(mergeFinishDialog(s.window, s.Messages(), confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmDelete = func(path string) (bool, error) {
+		messages := s.Messages()
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent:             s.window,
 			Type:               mygo.MessageWarning,
-			Title:              "Delete item?",
-			Message:            fmt.Sprintf("Delete %s?", path),
-			Detail:             "This cannot be undone.",
-			Buttons:            []string{"Cancel", "Delete"},
+			Title:              messages.Text(app.KeyDeleteItemTitle),
+			Message:            fmt.Sprintf(messages.Text(app.KeyDeleteName), path),
+			Detail:             messages.Text(app.KeyDeleteItemDetail),
+			Buttons:            []string{messages.Text(app.KeyCancel), messages.Text(app.KeyDelete)},
 			DefaultButton:      0,
 			CancelButton:       0,
 			DestructiveButtons: []int{1},
@@ -478,19 +490,19 @@ func (s *shell) updateBanner(c *ui.Context, state app.State) {
 	color := t.Danger
 	switch check.Status {
 	case app.UpdateChecking:
-		text = messages.CheckingForUpdates
+		text = messages.Text(app.KeyCheckingForUpdates)
 	case app.UpdateAvailable:
-		text = fmt.Sprintf(messages.UpdateAvailable, check.LatestVersion, check.CurrentVersion)
+		text = fmt.Sprintf(messages.Text(app.KeyUpdateAvailable), check.LatestVersion, check.CurrentVersion)
 		color = t.Success
 	case app.UpdateUpToDate:
-		text = fmt.Sprintf(messages.UpdateUpToDate, check.CurrentVersion)
+		text = fmt.Sprintf(messages.Text(app.KeyUpdateUpToDate), check.CurrentVersion)
 		color = t.Success
 	case app.UpdateFailed:
-		text = fmt.Sprintf(messages.UpdateCheckFailed, check.Failure)
+		text = fmt.Sprintf(messages.Text(app.KeyUpdateCheckFailed), check.Failure)
 	case app.UpdateNotConfigured:
-		text = messages.UpdateFeedNotConfigured
+		text = messages.Text(app.KeyUpdateFeedNotConfigured)
 	case app.UpdateCancelled:
-		text = messages.UpdateCheckCancelled
+		text = messages.Text(app.KeyUpdateCheckCancelled)
 	default:
 		return
 	}
@@ -503,18 +515,18 @@ func (s *shell) updateBanner(c *ui.Context, state app.State) {
 		})
 		switch check.Status {
 		case app.UpdateChecking:
-			if ui.Button(c.Key("cancel-update"), messages.Cancel).Clicked() {
+			if ui.Button(c.Key("cancel-update"), messages.Text(app.KeyCancel)).Clicked() {
 				s.controller.CancelUpdateCheck()
 			}
 		case app.UpdateAvailable:
-			if ui.Button(c.Key("open-release"), messages.OpenReleasePage).Clicked() {
+			if ui.Button(c.Key("open-release"), messages.Text(app.KeyOpenReleasePage)).Clicked() {
 				s.openReleasePage()
 			}
-			if ui.Button(c.Key("dismiss-update"), messages.Close).Clicked() {
+			if ui.Button(c.Key("dismiss-update"), messages.Text(app.KeyClose)).Clicked() {
 				s.controller.DismissUpdateCheck()
 			}
 		default:
-			if ui.Button(c.Key("dismiss-update"), messages.Close).Clicked() {
+			if ui.Button(c.Key("dismiss-update"), messages.Text(app.KeyClose)).Clicked() {
 				s.controller.DismissUpdateCheck()
 			}
 		}
@@ -546,10 +558,10 @@ func (s *shell) notification(c *ui.Context, notification *app.Notification, exte
 	}
 	ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
 		ui.Text(c, notification.Summary).Grow(1).TextColor(notificationColor)
-		if external && ui.Button(c, "Refresh").Clicked() {
+		if external && ui.Button(c, s.Messages().Text(app.KeyRefresh)).Clicked() {
 			s.controller.RefreshProject()
 		}
-		if ui.Button(c.Key(key), "Diagnostics").Clicked() {
+		if ui.Button(c.Key(key), s.Messages().Text(app.KeyDiagnostics)).Clicked() {
 			*diagnostics = !*diagnostics
 		}
 	})
@@ -600,7 +612,7 @@ func (s *shell) view(c *ui.Context) {
 		if s.err != "" {
 			ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
 				ui.Text(c, s.err).Grow(1).TextColor(t.Danger)
-				if ui.Button(c, state.Messages.Close).Clicked() {
+				if ui.Button(c, state.Messages.Text(app.KeyClose)).Clicked() {
 					s.err = ""
 				}
 			})
@@ -610,14 +622,14 @@ func (s *shell) view(c *ui.Context) {
 		s.updateBanner(c, state)
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-				if ui.Button(c, "Files").Label(state.Messages.Explorer).FontSize(11).Clicked() {
+				if ui.Button(c, state.Messages.Text(app.KeyFiles)).Label(state.Messages.Text(app.KeyExplorer)).FontSize(11).Clicked() {
 					s.showSearch = false
 					s.setSidebar(app.SidebarExplorer)
 				}
-				if ui.Button(c, "Search").Label("Search").FontSize(11).Clicked() {
+				if ui.Button(c, state.Messages.Text(app.KeySearch)).Label(state.Messages.Text(app.KeySearch)).FontSize(11).Clicked() {
 					s.ShowSearch()
 				}
-				if ui.Button(c, "Source Control").FontSize(11).Clicked() {
+				if ui.Button(c, state.Messages.Text(app.KeySourceControl)).FontSize(11).Clicked() {
 					s.showSearch = false
 					s.setSidebar(app.SidebarSourceControl)
 					s.controller.RefreshSourceControl()
@@ -634,11 +646,11 @@ func (s *shell) view(c *ui.Context) {
 				if s.showSearch {
 					s.searchPanel(c)
 				} else {
-					ui.Text(c, state.Messages.Explorer).FontSize(12).Bold()
+					ui.Text(c, state.Messages.Text(app.KeyExplorer)).FontSize(12).Bold()
 				}
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
 				if !s.showSearch {
-					if ui.TextInput(c.Key("quick-open"), &s.quickOpenQuery).Label("Quick open").Placeholder("Search by Project-relative path").FillWidth().Changed() {
+					if ui.TextInput(c.Key("quick-open"), &s.quickOpenQuery).Label(state.Messages.Text(app.KeyQuickOpen)).Placeholder(state.Messages.Text(app.KeyQuickOpenPlaceholder)).FillWidth().Changed() {
 						s.quickOpen()
 					}
 					if strings.TrimSpace(s.quickOpenQuery) != "" {
@@ -652,31 +664,31 @@ func (s *shell) view(c *ui.Context) {
 							})
 						})
 					}
-					ui.TextInput(c.Key("file-operation-path"), &s.pathInput).Label("File operation path").Placeholder("Path or new name").FillWidth()
+					ui.TextInput(c.Key("file-operation-path"), &s.pathInput).Label(state.Messages.Text(app.KeyFileOperationPath)).Placeholder(state.Messages.Text(app.KeyPathOrNewName)).FillWidth()
 					ui.Row(c).Gap(6).Children(func() {
-						if ui.Button(c, "Rename").Disabled(s.selectedPath == "").Clicked() {
+						if ui.Button(c, state.Messages.Text(app.KeyRename)).Disabled(s.selectedPath == "").Clicked() {
 							s.rename()
 						}
-						if ui.Button(c, "Move").Disabled(s.selectedPath == "").Clicked() {
+						if ui.Button(c, state.Messages.Text(app.KeyMove)).Disabled(s.selectedPath == "").Clicked() {
 							s.move()
 						}
-						if ui.Button(c, "Delete").Disabled(s.selectedPath == "").Clicked() {
+						if ui.Button(c, state.Messages.Text(app.KeyDelete)).Disabled(s.selectedPath == "").Clicked() {
 							s.delete()
 						}
 					})
 					ui.Row(c).Gap(6).Children(func() {
-						if ui.Button(c, "Copy Path").Disabled(s.selectedPath == "").Clicked() {
+						if ui.Button(c, state.Messages.Text(app.KeyCopyPath)).Disabled(s.selectedPath == "").Clicked() {
 							s.copyPath()
 						}
-						if ui.Button(c, "Reveal").Disabled(s.selectedPath == "").Clicked() {
+						if ui.Button(c, state.Messages.Text(app.KeyReveal)).Disabled(s.selectedPath == "").Clicked() {
 							s.reveal()
 						}
 					})
 					ui.Row(c).Gap(6).Children(func() {
-						if ui.Button(c, "New File").Clicked() {
+						if ui.Button(c, state.Messages.Text(app.KeyNewFile)).Clicked() {
 							s.createFile()
 						}
-						if ui.Button(c, "New Folder").Clicked() {
+						if ui.Button(c, state.Messages.Text(app.KeyNewFolder)).Clicked() {
 							s.createDirectory()
 						}
 					})
@@ -698,8 +710,8 @@ func (s *shell) view(c *ui.Context) {
 					s.documentContent(c)
 				} else {
 					ui.Column(c).Grow(1).Center().Children(func() {
-						ui.Text(c, state.Messages.SelectFile).FontSize(16)
-						ui.Text(c, state.Messages.FileOpenHint).TextColor(t.TextMuted)
+						ui.Text(c, state.Messages.Text(app.KeySelectFile)).FontSize(16)
+						ui.Text(c, state.Messages.Text(app.KeyFileOpenHint)).TextColor(t.TextMuted)
 					})
 				}
 				if s.editor != nil {
@@ -716,19 +728,19 @@ func (s *shell) welcome(c *ui.Context, state app.State) {
 	t := c.Theme()
 	ui.Column(c).Fill().Center().Gap(12).Children(func() {
 		ui.Text(c, "bygit").FontSize(30).Bold()
-		ui.Text(c, messages.Welcome).TextColor(t.TextMuted)
-		if ui.PrimaryButton(c, messages.OpenProject).Clicked() {
+		ui.Text(c, messages.Text(app.KeyWelcome)).TextColor(t.TextMuted)
+		if ui.PrimaryButton(c, messages.Text(app.KeyOpenProject)).Clicked() {
 			s.chooseProject()
 		}
-		ui.TextInput(c.Key("project-path"), &s.projectPath).Label("Project folder").Placeholder("/path/to/project").Width(420)
-		if ui.Button(c, "Initialize Git").Disabled(s.projectPath == "").Clicked() {
+		ui.TextInput(c.Key("project-path"), &s.projectPath).Label(messages.Text(app.KeyProjectFolder)).Placeholder(messages.Text(app.KeyProjectPathPlaceholder)).Width(420)
+		if ui.Button(c, messages.Text(app.KeyInitializeGit)).Disabled(s.projectPath == "").Clicked() {
 			s.initializeProject(s.projectPath)
 		}
-		ui.Text(c, "Clone a repository").Bold()
-		ui.TextInput(c.Key("clone-source"), &s.cloneSource).Label("Clone source").Placeholder("Repository URL or local path").Width(420)
-		ui.TextInput(c.Key("clone-destination"), &s.cloneDestination).Label("Clone destination").Placeholder("/path/to/new-project").Width(420)
-		ui.Checkbox(c, &s.cloneSubmodules, "Include submodules")
-		if ui.Button(c, "Clone and Open").Disabled(s.cloneSource == "" || s.cloneDestination == "").Clicked() {
+		ui.Text(c, messages.Text(app.KeyCloneRepository)).Bold()
+		ui.TextInput(c.Key("clone-source"), &s.cloneSource).Label(messages.Text(app.KeyCloneSource)).Placeholder(messages.Text(app.KeyRepositoryURLOrLocalPath)).Width(420)
+		ui.TextInput(c.Key("clone-destination"), &s.cloneDestination).Label(messages.Text(app.KeyCloneDestination)).Placeholder(messages.Text(app.KeyNewProjectPathPlaceholder)).Width(420)
+		ui.Checkbox(c, &s.cloneSubmodules, messages.Text(app.KeyIncludeSubmodules))
+		if ui.Button(c, messages.Text(app.KeyCloneAndOpen)).Disabled(s.cloneSource == "" || s.cloneDestination == "").Clicked() {
 			s.cloneProject(s.cloneSource, s.cloneDestination)
 		}
 		s.commandButtons(c, messages)
@@ -777,7 +789,7 @@ func (s *shell) tabs(c *ui.Context, documents []app.Document, active string) {
 	previous := selected
 	ui.Row(c).Height(42).Padding(4, 8).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Tabs(c, &selected, labels...).Grow(1)
-		if ui.Button(c, "Close Tab").Disabled(active == "").Clicked() {
+		if ui.Button(c, s.Messages().Text(app.KeyCloseTab)).Disabled(active == "").Clicked() {
 			s.closeActiveDocument()
 		}
 	})
@@ -791,12 +803,13 @@ func (s *shell) closeConfirmation(c *ui.Context, request *app.CloseRequest) {
 		return
 	}
 	open := s.closeDialogOpen
-	saveLabel := "Save"
+	messages := s.Messages()
+	saveLabel := messages.Text(app.KeySave)
 	if request.Scope == app.CloseWindowScope {
-		saveLabel = "Save All"
+		saveLabel = messages.Text(app.KeySaveAll)
 	}
-	message := "Your changes will be lost if you don't save them."
-	switch ui.AlertDialog(c, &open, "Unsaved Changes", message, "Don't Save", saveLabel, "Cancel") {
+	message := messages.Text(app.KeyUnsavedWarning)
+	switch ui.AlertDialog(c, &open, messages.Text(app.KeyUnsavedChanges), message, messages.Text(app.KeyDontSave), saveLabel, messages.Text(app.KeyCancel)) {
 	case 0:
 		s.resolveClose(app.CloseDiscard)
 	case 1:
@@ -810,24 +823,25 @@ func (s *shell) closeConfirmation(c *ui.Context, request *app.CloseRequest) {
 func (s *shell) recoveryComparison(c *ui.Context, recovery app.Recovery) {
 	t := c.Theme()
 	ui.Column(c).Grow(1).FillWidth().Padding(16).Gap(12).Children(func() {
-		ui.Text(c, "Recovery Available").FontSize(18).Bold()
+		messages := s.Messages()
+		ui.Text(c, messages.Text(app.KeyRecoveryAvailable)).FontSize(18).Bold()
 		ui.Text(c, recovery.Path).TextColor(t.TextMuted)
-		ui.Text(c, "Compare the recovered changes with the original on disk. Nothing is written until you Save.")
+		ui.Text(c, messages.Text(app.KeyRecoveryDescription))
 		ui.Row(c).Grow(1).FillWidth().Gap(12).Children(func() {
 			ui.Column(c).Grow(1).FillHeight().Gap(6).Children(func() {
-				ui.Text(c, "Original on Disk").Bold()
+				ui.Text(c, messages.Text(app.KeyOriginalOnDisk)).Bold()
 				ui.Text(c, recovery.OriginalText).Grow(1).FillWidth()
 			})
 			ui.Column(c).Grow(1).FillHeight().Gap(6).Children(func() {
-				ui.Text(c, "Recovered Changes").Bold()
+				ui.Text(c, messages.Text(app.KeyRecoveredChanges)).Bold()
 				ui.Text(c, recovery.RecoveredText).Grow(1).FillWidth()
 			})
 		})
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.PrimaryButton(c, "Restore to Editor").Clicked() {
+			if ui.PrimaryButton(c, messages.Text(app.KeyRestoreToEditor)).Clicked() {
 				s.restoreRecovery(recovery.Path)
 			}
-			if ui.Button(c, "Discard Recovery").Clicked() {
+			if ui.Button(c, messages.Text(app.KeyDiscardRecovery)).Clicked() {
 				s.discardRecovery(recovery.Path)
 			}
 		})
@@ -838,7 +852,7 @@ func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Mess
 	document := state.Document
 	t := c.Theme()
 	ui.Row(c).Height(46).Padding(6, 12).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		name := messages.NoFileSelected
+		name := messages.Text(app.KeyNoFileSelected)
 		if document.Path != "" {
 			name = document.Name
 			if document.Dirty {
@@ -851,15 +865,15 @@ func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Mess
 			s.markdownModeControls(c)
 		}
 		if document.IsText() && document.Path != "" {
-			label := "Inline Blame"
+			label := messages.Text(app.KeyInlineBlame)
 			if state.InlineBlame != nil && state.InlineBlame.Path == document.Path {
-				label = "Hide Blame"
+				label = messages.Text(app.KeyHideBlame)
 			}
 			if ui.Button(c.Key("inline-blame-toggle"), label).Clicked() {
 				s.toggleInlineBlame(document.Path)
 			}
 		}
-		if ui.Button(c, messages.Save).Disabled(document.Path == "" || !document.IsText() || !document.Dirty).Clicked() {
+		if ui.Button(c, messages.Text(app.KeySave)).Disabled(document.Path == "" || !document.IsText() || !document.Dirty).Clicked() {
 			s.save()
 		}
 	})
@@ -969,7 +983,7 @@ func (s *shell) openSubmoduleProject(relative string) {
 		}
 		s.update(func() {
 			if s.projectWindowOpener == nil {
-				s.err = fmt.Sprint(fmt.Errorf("opening %s in a new window is unavailable", relative))
+				s.err = s.Messages().Format(app.KeyNewWindowUnavailable, relative)
 				return
 			}
 			s.projectWindowOpener(root)
@@ -1000,7 +1014,7 @@ func (s *shell) confirmOpenLargeDocument(path string) {
 	}
 	if s.confirmOpenLarge == nil {
 		s.controller.CancelOpenLargeDocument()
-		s.setError(fmt.Errorf("open document %s: large-file confirmation is unavailable", path))
+		s.setError(errors.New(s.Messages().Format(app.KeyLargeDocConfirmUnavailable, path)))
 		return
 	}
 	confirmed, err := s.confirmOpenLarge(confirmation)
@@ -1025,9 +1039,9 @@ func (s *shell) documentDescriptor(c *ui.Context, document app.Document) {
 	ui.Column(c).Grow(1).FillWidth().Center().Padding(24).Gap(8).Children(func() {
 		ui.Text(c, document.MediaLabel()).FontSize(22).Bold()
 		ui.Text(c, document.SizeLabel()).FontSize(15).TextColor(t.TextMuted)
-		ui.Text(c, "This file is not text, so it is not loaded into the editor.").TextColor(t.TextMuted)
+		ui.Text(c, s.Messages().Text(app.KeyFileNotText)).TextColor(t.TextMuted)
 		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
-		if ui.Button(c, "Open with Default App").Clicked() {
+		if ui.Button(c, s.Messages().Text(app.KeyOpenWithDefaultApp)).Clicked() {
 			s.run(func() {
 				if err := s.controller.OpenDocumentExternally(context.Background(), document.Path); err != nil {
 					s.setError(err)

@@ -45,14 +45,14 @@ func (c *Controller) Commit(ctx context.Context, options CommitOptions) error {
 	}
 	result, err := runGit(ctx, root, args...)
 	if err != nil {
-		return c.publishGitError("Could not create commit", result, err)
+		return c.publishGitError(KeyCouldNotCreateCommit, result, err)
 	}
 	if err := c.refreshSourceControlNow(ctx, preferred); err != nil {
 		return err
 	}
-	summary := "Commit created"
+	summary := c.text(KeyCommitCreated)
 	if options.Amend {
-		summary = "Commit amended"
+		summary = c.text(KeyCommitAmended)
 	}
 	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{
@@ -93,7 +93,7 @@ func (c *Controller) RequestUndoCommit(ctx context.Context) (UndoCommitConfirmat
 	if !confirmation.Merge {
 		return confirmation, nil
 	}
-	confirmation.Impact = fmt.Sprintf("Undo merge commit %s and remove the merge result from the branch. The merged contents stay staged; they will no longer be part of the branch history. This cannot be undone.", shortHash(fields[0]))
+	confirmation.Impact = c.text(KeyUndoMergeCommitImpact, shortHash(fields[0]))
 	c.mu.Lock()
 	c.undoCommitNonce++
 	confirmation.nonce = c.undoCommitNonce
@@ -144,11 +144,11 @@ func (c *Controller) undoCommitNow(ctx context.Context, expectedHead string, all
 	c.mu.RUnlock()
 	parents, err := runGit(ctx, root, "rev-list", "--parents", "-n", "1", "HEAD")
 	if err != nil {
-		return c.publishGitError("Could not undo commit", parents, err)
+		return c.publishGitError(KeyCouldNotUndoCommit, parents, err)
 	}
 	fields := strings.Fields(parents.stdout)
 	if len(fields) == 0 {
-		return c.publishGitError("Could not undo commit", parents, fmt.Errorf("HEAD does not point to a commit"))
+		return c.publishGitError(KeyCouldNotUndoCommit, parents, fmt.Errorf("HEAD does not point to a commit"))
 	}
 	if expectedHead != "" && fields[0] != expectedHead {
 		return fmt.Errorf("undo merge commit: HEAD changed since the confirmation was requested")
@@ -170,14 +170,14 @@ func (c *Controller) undoCommitNow(ctx context.Context, expectedHead string, all
 		result, err = runGit(ctx, root, "reset", "--soft", "HEAD~1")
 	}
 	if err != nil {
-		return c.publishGitError("Could not undo commit", result, err)
+		return c.publishGitError(KeyCouldNotUndoCommit, result, err)
 	}
 	if err := c.refreshSourceControlNow(ctx, preferred); err != nil {
 		return err
 	}
 	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{
-		Summary: "Commit undone",
+		Summary: c.textLocked(KeyCommitUndone),
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
 	}, notificationOperation)

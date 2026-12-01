@@ -43,20 +43,20 @@ func (c *Controller) AddRemote(ctx context.Context, name, remoteURL string) erro
 	root := c.state.Project.Root
 	c.mu.RUnlock()
 	if err := validateRemoteName(ctx, root, name); err != nil {
-		return c.publishRemoteInputError("Could not add remote "+remoteLabel(name), err)
+		return c.publishRemoteInputError(KeyCouldNotAddRemote, err, remoteLabel(name))
 	}
 	if err := validateRemoteURL(remoteURL); err != nil {
-		return c.publishRemoteInputError("Could not add remote "+name, err)
+		return c.publishRemoteInputError(KeyCouldNotAddRemote, err, name)
 	}
 	result, err := runGit(ctx, root, "remote", "add", "--", name, remoteURL)
 	result = redactRemoteResult(result, remoteURL)
 	if err != nil {
-		return c.publishGitError("Could not add remote "+name, result, err)
+		return c.publishGitError(KeyCouldNotAddRemote, result, err, name)
 	}
 	if err := c.refreshRemotes(ctx, root); err != nil {
 		return err
 	}
-	c.publishRemoteSuccess("Remote "+name+" added", result)
+	c.publishRemoteSuccess(KeyRemoteAdded, result, name)
 	return nil
 }
 
@@ -77,7 +77,7 @@ func (c *Controller) RequestRemoteChange(ctx context.Context, kind RemoteChangeK
 		if err := validateRemoteURL(remoteURL); err != nil {
 			return RemoteChange{}, err
 		}
-		impact = fmt.Sprintf("Change remote %s URL to %s? Future fetch, pull and push commands use the new URL.", name, redactRemoteURL(remoteURL))
+		impact = c.text(KeyRemoteChangeURLImpact, name, redactRemoteURL(remoteURL))
 	case RemoteChangeRename:
 		if err := validateRemoteName(ctx, root, newName); err != nil {
 			return RemoteChange{}, err
@@ -85,9 +85,9 @@ func (c *Controller) RequestRemoteChange(ctx context.Context, kind RemoteChangeK
 		if newName == name {
 			return RemoteChange{}, fmt.Errorf("remote rename: new name must differ from %s", name)
 		}
-		impact = fmt.Sprintf("Rename remote %s to %s? Git updates remote-tracking refs and branch upstream configuration; nothing is pushed.", name, newName)
+		impact = c.text(KeyRemoteRenameImpact, name, newName)
 	case RemoteChangeRemove:
-		impact = fmt.Sprintf("Remove remote %s? Git deletes its remote-tracking refs and removes branch upstream configuration that points to it. Local branches and commits are kept.", name)
+		impact = c.text(KeyRemoteRemoveImpact, name)
 	default:
 		return RemoteChange{}, fmt.Errorf("remote change: unknown kind %q", kind)
 	}
@@ -154,7 +154,7 @@ func (c *Controller) ConfirmRemoteChange(ctx context.Context, change RemoteChang
 func (c *Controller) removeRemoteLocked(ctx context.Context, root, name string) error {
 	result, err := runGit(ctx, root, "remote", "remove", "--", name)
 	if err != nil {
-		return c.publishGitError("Could not remove remote "+name, result, err)
+		return c.publishGitError(KeyCouldNotRemoveRemote, result, err, name)
 	}
 	if err := c.refreshRemotes(ctx, root); err != nil {
 		return err
@@ -162,7 +162,7 @@ func (c *Controller) removeRemoteLocked(ctx context.Context, root, name string) 
 	if err := c.refreshBranches(ctx, root); err != nil {
 		return err
 	}
-	c.publishRemoteSuccess("Remote "+name+" removed", result)
+	c.publishRemoteSuccess(KeyRemoteRemoved, result, name)
 	return nil
 }
 
@@ -170,19 +170,19 @@ func (c *Controller) setRemoteURLLocked(ctx context.Context, root, name, remoteU
 	result, err := runGit(ctx, root, "remote", "set-url", "--", name, remoteURL)
 	result = redactRemoteResult(result, remoteURL)
 	if err != nil {
-		return c.publishGitError("Could not update remote "+name, result, err)
+		return c.publishGitError(KeyCouldNotUpdateRemote, result, err, name)
 	}
 	if err := c.refreshRemotes(ctx, root); err != nil {
 		return err
 	}
-	c.publishRemoteSuccess("Remote "+name+" URL updated", result)
+	c.publishRemoteSuccess(KeyRemoteURLUpdated, result, name)
 	return nil
 }
 
 func (c *Controller) renameRemoteLocked(ctx context.Context, root, oldName, newName string) error {
 	result, err := runGit(ctx, root, "remote", "rename", "--", oldName, newName)
 	if err != nil {
-		return c.publishGitError("Could not rename remote "+oldName, result, err)
+		return c.publishGitError(KeyCouldNotRenameRemote, result, err, oldName)
 	}
 	if err := c.refreshRemotes(ctx, root); err != nil {
 		return err
@@ -190,7 +190,7 @@ func (c *Controller) renameRemoteLocked(ctx context.Context, root, oldName, newN
 	if err := c.refreshBranches(ctx, root); err != nil {
 		return err
 	}
-	c.publishRemoteSuccess("Remote "+oldName+" renamed to "+newName, result)
+	c.publishRemoteSuccess(KeyRemoteRenamed, result, oldName, newName)
 	return nil
 }
 
@@ -250,10 +250,10 @@ func readRemotes(ctx context.Context, root string) ([]Remote, error) {
 	return remotes, nil
 }
 
-func (c *Controller) publishRemoteSuccess(summary string, result gitResult) {
+func (c *Controller) publishRemoteSuccess(key MessageKey, result gitResult, args ...any) {
 	c.mu.Lock()
 	c.state.Notification = &Notification{
-		Summary: summary,
+		Summary: c.textLocked(key, args...),
 		Detail:  redactCredentialText(strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr)),
 		Success: true,
 	}
@@ -261,9 +261,9 @@ func (c *Controller) publishRemoteSuccess(summary string, result gitResult) {
 	c.mu.Unlock()
 }
 
-func (c *Controller) publishRemoteInputError(summary string, err error) error {
+func (c *Controller) publishRemoteInputError(key MessageKey, err error, args ...any) error {
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: summary, Detail: err.Error()}
+	c.state.Notification = &Notification{Summary: c.textLocked(key, args...), Detail: err.Error()}
 	c.signalLocked()
 	c.mu.Unlock()
 	return err

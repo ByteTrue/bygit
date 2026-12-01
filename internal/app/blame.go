@@ -45,7 +45,7 @@ func (c *Controller) ShowBlame(ctx context.Context, path string) error {
 	path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
 	blame, err := readBlame(ctx, root, path)
 	if err != nil {
-		return c.publishHistoryError("Could not blame "+path, err)
+		return c.publishHistoryError(KeyCouldNotBlame, err, path)
 	}
 	c.mu.Lock()
 	if root != c.state.Project.Root || c.closed {
@@ -183,7 +183,7 @@ func (c *Controller) ShowInlineBlame(ctx context.Context, path string) error {
 	path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
 	blame, err := readBlame(ctx, root, path)
 	if err != nil {
-		return c.publishHistoryError("Could not load inline blame for "+path, err)
+		return c.publishHistoryError(KeyCouldNotLoadInlineBlame, err, path)
 	}
 	c.mu.Lock()
 	if root != c.state.Project.Root || c.closed {

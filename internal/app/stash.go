@@ -120,7 +120,7 @@ func (c *Controller) SelectStash(stash Stash) {
 		}
 		c.state.DiffLoading = false
 		if err != nil {
-			c.publishNotificationLocked(&Notification{Summary: "Could not load " + stash.Reference, Detail: err.Error()}, notificationOperation)
+			c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyCouldNotLoadStash, stash.Reference), Detail: err.Error()}, notificationOperation)
 			return
 		}
 		c.state.StashChanges = changes
@@ -169,7 +169,7 @@ func (c *Controller) startStashDiffLoadLocked(ignoreWhitespace bool, contextLine
 		}
 		c.state.DiffLoading = false
 		if err != nil {
-			c.publishNotificationLocked(&Notification{Summary: "Could not load stash diff for " + change.Path, Detail: err.Error()}, notificationOperation)
+			c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyCouldNotLoadStashDiff, change.Path), Detail: err.Error()}, notificationOperation)
 		} else {
 			c.prepareDiffViewLocked(diff)
 			c.state.Diff = diff
@@ -265,7 +265,7 @@ func (c *Controller) CreateStash(ctx context.Context, options StashOptions) erro
 	}
 	result, err := runGit(ctx, root, args...)
 	if err != nil {
-		return c.publishGitError("Could not create stash", result, err)
+		return c.publishGitError(KeyCouldNotCreateStash, result, err)
 	}
 	if err := c.reloadDocumentsAfterStash(ctx, root); err != nil {
 		return err
@@ -275,7 +275,7 @@ func (c *Controller) CreateStash(ctx context.Context, options StashOptions) erro
 	}
 	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{
-		Summary: "Stash created",
+		Summary: c.textLocked(KeyStashCreated),
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
 	}, notificationOperation)
@@ -377,6 +377,10 @@ func (c *Controller) restoreStash(ctx context.Context, stash Stash, pop bool) er
 		command = "pop"
 	}
 	result, commandErr := runGit(ctx, root, "stash", command, "--index", stash.Reference)
+	errorKey := KeyCouldNotApplyStash
+	if pop {
+		errorKey = KeyCouldNotPopStash
+	}
 	// Git may have restored files and conflict markers even when the command failed.
 	reloadErr := c.reloadDocumentsAfterStash(ctx, root)
 	refreshErr := c.refreshSourceControlNow(ctx, nil)
@@ -387,7 +391,7 @@ func (c *Controller) restoreStash(ctx context.Context, stash Stash, pop bool) er
 		if refreshErr != nil {
 			commandErr = fmt.Errorf("%w; refresh Source Control: %v", commandErr, refreshErr)
 		}
-		return c.publishGitError("Could not "+command+" "+stash.Reference, result, commandErr)
+		return c.publishGitError(errorKey, result, commandErr, stash.Reference)
 	}
 	if reloadErr != nil {
 		return reloadErr
@@ -395,9 +399,9 @@ func (c *Controller) restoreStash(ctx context.Context, stash Stash, pop bool) er
 	if refreshErr != nil {
 		return refreshErr
 	}
-	summary := "Stash applied"
+	summary := c.text(KeyStashApplied)
 	if pop {
-		summary = "Stash popped"
+		summary = c.text(KeyStashPopped)
 	}
 	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{Summary: summary, Detail: strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr), Success: true}, notificationOperation)
@@ -423,7 +427,7 @@ func (c *Controller) RequestDeleteStash(stash Stash) (StashDeletionConfirmation,
 	}
 	confirmation := StashDeletionConfirmation{
 		Reference: stash.Reference,
-		Impact:    fmt.Sprintf("Permanently delete %s (%s). This cannot be undone.", stash.Reference, stash.Message),
+		Impact:    c.textLocked(KeyDeleteStashImpact, stash.Reference, stash.Message),
 		stash:     stash,
 		nonce:     uint64(os.Getpid()) + c.stashVersion + c.statusVersion + c.diffVersion + 1,
 	}
@@ -465,13 +469,13 @@ func (c *Controller) ConfirmDeleteStash(ctx context.Context, confirmation StashD
 	c.mu.Unlock()
 	result, err := runGit(ctx, root, "stash", "drop", confirmation.stash.Reference)
 	if err != nil {
-		return c.publishGitError("Could not delete "+confirmation.Reference, result, err)
+		return c.publishGitError(KeyCouldNotDeleteStash, result, err, confirmation.Reference)
 	}
 	if err := c.refreshSourceControlNow(ctx, nil); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.publishNotificationLocked(&Notification{Summary: "Stash deleted", Detail: strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr), Success: true}, notificationOperation)
+	c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyStashDeleted), Detail: strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr), Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -500,13 +504,13 @@ func (c *Controller) RequestDeleteAllStashes() (StashDropAllConfirmation, error)
 	}
 	stashes := slices.Clone(c.state.Stashes)
 	c.stashDropAllNonce++
-	noun := "stashes"
+	impactKey := KeyDeleteAllStashesImpactMany
 	if len(stashes) == 1 {
-		noun = "stash"
+		impactKey = KeyDeleteAllStashesImpactOne
 	}
 	confirmation := StashDropAllConfirmation{
 		Count:   len(stashes),
-		Impact:  fmt.Sprintf("Permanently delete all %d %s. This cannot be undone.", len(stashes), noun),
+		Impact:  c.textLocked(impactKey, len(stashes)),
 		stashes: stashes,
 		nonce:   c.stashDropAllNonce,
 	}
@@ -573,7 +577,7 @@ func (c *Controller) ConfirmDeleteAllStashes(ctx context.Context, confirmation S
 		return err
 	}
 	c.mu.Lock()
-	c.publishNotificationLocked(&Notification{Summary: "All stashes deleted", Detail: fmt.Sprintf("Deleted all %d stash entries.", deleted), Success: true}, notificationOperation)
+	c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyAllStashesDeleted), Detail: c.textLocked(KeyDeletedAllStashEntries, deleted), Success: true}, notificationOperation)
 	c.signalLocked()
 	c.mu.Unlock()
 	return nil
@@ -591,17 +595,17 @@ func (c *Controller) reportStashDropAllFailure(ctx context.Context, root string,
 	refreshCtx := context.WithoutCancel(ctx)
 	refreshErr := c.refreshSourceControlNow(refreshCtx, nil)
 	remaining, listErr := loadStashes(refreshCtx, root)
-	detail := fmt.Sprintf("%d of %d stashes deleted.", deleted, len(confirmation.stashes))
+	detail := c.text(KeyStashDropAllProgress, deleted, len(confirmation.stashes))
 	if listErr != nil {
-		detail += " Could not list the remaining stashes."
+		detail += " " + c.text(KeyStashListUnavailable)
 	} else if len(remaining) > 0 {
-		detail += " Remaining: " + stashDropAllLabels(remaining) + "."
+		detail += " " + c.text(KeyRemainingStashes, stashDropAllLabels(remaining))
 	}
 	if refreshErr != nil {
-		detail += fmt.Sprintf(" Refresh Source Control: %v", refreshErr)
+		detail += " " + c.text(KeyRefreshSourceControlError, refreshErr)
 	}
 	c.mu.Lock()
-	c.publishNotificationLocked(&Notification{Summary: "Could not delete all stashes", Detail: detail, Success: false}, notificationOperation)
+	c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyCouldNotDeleteAllStashes), Detail: detail, Success: false}, notificationOperation)
 	c.signalLocked()
 	c.mu.Unlock()
 	return fmt.Errorf("delete all stashes: %s: %w", detail, cause)

@@ -13,23 +13,24 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 	t := c.Theme()
 	current := state.CurrentBranch
 	upstream := currentUpstream(state)
+	messages := state.Messages
 	if current != "" {
 		if upstream == "" {
-			ui.Text(c, "No upstream for "+current+"; choose a remote and branch, then Publish Branch.").FontSize(10).TextColor(t.TextMuted)
+			ui.Text(c, fmt.Sprintf(messages.Text(app.KeyNoUpstream), current)).FontSize(10).TextColor(t.TextMuted)
 		} else {
-			ui.Text(c, "Upstream: "+upstream).FontSize(10).TextColor(t.TextMuted)
+			ui.Text(c, fmt.Sprintf(messages.Text(app.KeyUpstream), upstream)).FontSize(10).TextColor(t.TextMuted)
 		}
 	}
 	if !s.remotesExpanded {
 		return
 	}
-	ui.TextInput(c.Key("remote-name"), &s.remoteName).Label("Remote name").Placeholder("origin").FillWidth()
-	ui.TextInput(c.Key("remote-url"), &s.remoteURL).Label("Remote URL").Placeholder("https://… or ../remote.git").FillWidth()
-	if ui.Button(c, "Add Remote").Clicked() {
+	ui.TextInput(c.Key("remote-name"), &s.remoteName).Label(messages.Text(app.KeyRemoteName)).Placeholder("origin").FillWidth()
+	ui.TextInput(c.Key("remote-url"), &s.remoteURL).Label(messages.Text(app.KeyRemoteURL)).Placeholder(messages.Text(app.KeyRemoteURLPlaceholder)).FillWidth()
+	if ui.Button(c, messages.Text(app.KeyAddRemote)).Clicked() {
 		s.addRemote()
 	}
 	if len(state.Remotes) > 0 {
-		if ui.Button(c, "Fetch All").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyFetchAll)).Clicked() {
 			s.fetchAll()
 		}
 	}
@@ -38,72 +39,72 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 		ui.Text(c, remote.Name).Bold()
 		ui.Text(c, remote.URL).FontSize(10)
 		ui.Row(c).Gap(4).Children(func() {
-			if ui.Button(c, "Fetch "+remote.Name).Clicked() {
+			if ui.Button(c, fmt.Sprintf(messages.Text(app.KeyFetchName), remote.Name)).Clicked() {
 				s.fetchRemote(remote.Name)
 			}
-			if ui.Button(c, "Set URL "+remote.Name).Clicked() {
+			if ui.Button(c, fmt.Sprintf(messages.Text(app.KeySetURLName), remote.Name)).Clicked() {
 				s.setRemoteURL(remote.Name)
 			}
 		})
 		ui.Row(c).Gap(4).Children(func() {
-			if ui.Button(c, "Fetch (Prune) "+remote.Name).Clicked() {
+			if ui.Button(c, fmt.Sprintf(messages.Text(app.KeyFetchPruneName), remote.Name)).Clicked() {
 				s.fetchPrune(remote.Name)
 			}
 		})
 		ui.Row(c).Gap(4).Children(func() {
-			if ui.Button(c, "Rename "+remote.Name).Clicked() {
+			if ui.Button(c, fmt.Sprintf(messages.Text(app.KeyRenameName), remote.Name)).Clicked() {
 				s.renameRemote(remote.Name)
 			}
-			if ui.Button(c, "Remove "+remote.Name).Clicked() {
+			if ui.Button(c, fmt.Sprintf(messages.Text(app.KeyRemoveName), remote.Name)).Clicked() {
 				s.removeRemote(remote.Name)
 			}
 		})
 	}
-	ui.Text(c, "Remote branches").Bold()
+	ui.Text(c, messages.Text(app.KeyRemoteBranches)).Bold()
 	for _, branch := range state.RemoteBranches {
 		branch := branch
 		ui.Row(c).Gap(4).Children(func() {
 			ui.Text(c, branch.Remote+"/"+branch.Name).FontSize(10)
-			if ui.Button(c.Key("delete-remote-branch-"+branch.Remote+"/"+branch.Name), "Delete "+branch.Remote+"/"+branch.Name).Clicked() {
+			if ui.Button(c.Key("delete-remote-branch-"+branch.Remote+"/"+branch.Name), fmt.Sprintf(messages.Text(app.KeyDeleteRemoteBranchName), branch.Remote, branch.Name)).Clicked() {
 				s.deleteRemoteBranch(branch.Remote, branch.Name)
 			}
 		})
 	}
-	ui.TextInput(c.Key("remote-branch"), &s.remoteBranch).Label("Remote branch").Placeholder("Current branch").FillWidth()
-	ui.Checkbox(c, &s.remoteSetUpstream, "Set upstream")
-	ui.Checkbox(c, &s.remoteForceWithLease, "Force with lease")
-	ui.Checkbox(c, &s.remoteFollowTags, "Follow tags")
-	ui.Text(c, "Branches push only annotated tags reachable from the pushed branch.").FontSize(10).TextColor(t.TextMuted)
+	ui.TextInput(c.Key("remote-branch"), &s.remoteBranch).Label(messages.Text(app.KeyRemoteBranch)).Placeholder(messages.Text(app.KeyCurrentBranchPlaceholder)).FillWidth()
+	ui.Checkbox(c, &s.remoteSetUpstream, messages.Text(app.KeySetUpstream))
+	ui.Checkbox(c, &s.remoteForceWithLease, messages.Text(app.KeyForceWithLease))
+	ui.Checkbox(c, &s.remoteFollowTags, messages.Text(app.KeyFollowTags))
+	ui.Text(c, messages.Text(app.KeyAnnotatedTagsHint)).FontSize(10).TextColor(t.TextMuted)
 	ui.Row(c).Gap(6).Children(func() {
-		if ui.Button(c, "Pull").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyPull)).Clicked() {
 			s.pullRemote()
 		}
-		if ui.Button(c, "Pull (Rebase)").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyPullRebase)).Clicked() {
 			s.pullRebase()
 		}
-		if ui.Button(c, "Push").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyPush)).Clicked() {
 			s.pushRemote()
 		}
 	})
 	ui.Row(c).Gap(6).Children(func() {
-		if ui.Button(c, "Force Push").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyForcePush)).Clicked() {
 			s.forcePushRemote()
 		}
-		if ui.Button(c, "Sync").Clicked() {
+		if ui.Button(c, messages.Text(app.KeySync)).Clicked() {
 			s.syncRemote()
 		}
-		if ui.Button(c, "Sync (Rebase)").Clicked() {
+		if ui.Button(c, messages.Text(app.KeySyncRebase)).Clicked() {
 			s.syncRebase()
 		}
 	})
 	if upstream == "" {
-		if ui.Button(c, "Publish Branch").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyPublishBranch)).Clicked() {
 			s.publishBranch()
 		}
 	}
 	if state.RemoteOperation != nil && state.RemoteOperation.Running {
 		ui.Text(c, state.RemoteOperation.Progress)
-		if ui.Button(c, "Cancel Remote Operation").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyCancelRemoteOperation)).Clicked() {
 			s.controller.CancelRemoteOperation()
 		}
 	}
@@ -118,16 +119,16 @@ func currentUpstream(state app.State) string {
 	return ""
 }
 
-func remoteChangeMessage(change app.RemoteChange) string {
+func remoteChangeMessage(change app.RemoteChange, messages app.Messages) string {
 	switch change.Kind {
 	case app.RemoteChangeSetURL:
-		return fmt.Sprintf("Change %s URL?", change.Name)
+		return fmt.Sprintf(messages.Text(app.KeyChangeRemoteURL), change.Name)
 	case app.RemoteChangeRename:
-		return fmt.Sprintf("Rename %s to %s?", change.Name, change.NewName)
+		return fmt.Sprintf(messages.Text(app.KeyRenameRemoteTo), change.Name, change.NewName)
 	case app.RemoteChangeRemove:
-		return fmt.Sprintf("Remove %s?", change.Name)
+		return fmt.Sprintf(messages.Text(app.KeyRemoveRemoteName), change.Name)
 	default:
-		return "Change remote configuration?"
+		return messages.Text(app.KeyChangeRemoteConfiguration)
 	}
 }
 

@@ -354,7 +354,7 @@ func TestInlineBlameInlaysFollowLinesAndIgnoreStaleText(t *testing.T) {
 		{Commit: strings.Repeat("b", 40), Line: 2, Author: "Bob", Text: "changed"},
 		{Line: 3, NotCommitted: true, Text: "working"},
 	}}
-	inlays := inlineBlameInlays(buffer, blame, 0, 10)
+	inlays := inlineBlameInlays(buffer, blame, 0, 10, app.Messages{})
 	if len(inlays) != 3 {
 		t.Fatalf("inlays = %+v, want three attributed lines", inlays)
 	}
@@ -365,12 +365,12 @@ func TestInlineBlameInlaysFollowLinesAndIgnoreStaleText(t *testing.T) {
 			t.Errorf("inlay %d = %+v, want offset %d text %q trailing", i, inlay, wantOffsets[i], wantTexts[i])
 		}
 	}
-	visible := inlineBlameInlays(buffer, blame, 1, 1)
+	visible := inlineBlameInlays(buffer, blame, 1, 1, app.Messages{})
 	if len(visible) != 1 || visible[0].Offset != wantOffsets[1] {
 		t.Fatalf("visible-range inlays = %+v, want only the second line", visible)
 	}
 	buffer.Edit(editor.Edit{Start: len("first\n"), End: len("first\nchanged"), Text: "modified"})
-	if stale := inlineBlameInlays(buffer, blame, 1, 1); len(stale) != 0 {
+	if stale := inlineBlameInlays(buffer, blame, 1, 1, app.Messages{}); len(stale) != 0 {
 		t.Fatalf("stale blame still decorated the edited line: %+v", stale)
 	}
 
@@ -382,7 +382,7 @@ func TestInlineBlameInlaysFollowLinesAndIgnoreStaleText(t *testing.T) {
 		largeBlame.Lines[i] = app.BlameLine{Commit: strings.Repeat("c", 40), Line: i + 1, Author: "Alice", Text: text}
 	}
 	largeBuffer := editor.NewBuffer(large.String())
-	ranged := inlineBlameInlays(largeBuffer, largeBlame, 100, 120)
+	ranged := inlineBlameInlays(largeBuffer, largeBlame, 100, 120, app.Messages{})
 	if len(ranged) != 21 {
 		t.Fatalf("large-file visible-range inlays = %d, want 21", len(ranged))
 	}

@@ -336,7 +336,7 @@ func (c *Controller) RefreshSourceControl() {
 			if err == nil {
 				err = remoteBranchErr
 			}
-			c.publishNotificationLocked(&Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}, notificationStatus)
+			c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeySourceControlStatusError), Detail: err.Error()}, notificationStatus)
 		}
 		c.signalLocked()
 	}()
@@ -362,7 +362,7 @@ func readSourceControlStatus(ctx context.Context, root string) ([]Change, gitRes
 	return nil, result, parseErr
 }
 
-func submoduleAttentionNotification(submodules []Submodule) *Notification {
+func (c *Controller) submoduleAttentionNotificationLocked(submodules []Submodule) *Notification {
 	for _, submodule := range submodules {
 		if !submodule.State.NeedsAttention() {
 			continue
@@ -371,7 +371,7 @@ func submoduleAttentionNotification(submodules []Submodule) *Notification {
 		if submodule.Resolution != "" {
 			detail += "\n" + submodule.Resolution
 		}
-		return &Notification{Summary: "Some submodules need attention", Detail: detail}
+		return &Notification{Summary: c.textLocked(KeySubmodulesNeedAttention), Detail: detail}
 	}
 	return nil
 }
@@ -380,10 +380,7 @@ func submoduleAttentionNotification(submodules []Submodule) *Notification {
 // notifications. Operation diagnostics, such as a failed merge, remain visible
 // until the next operation replaces them.
 func (c *Controller) applySubmoduleNotificationLocked(submodules []Submodule, submoduleErr error) {
-	owned := c.state.Notification == nil ||
-		c.state.Notification.Summary == "Source Control could not read Git status" ||
-		c.state.Notification.Summary == "Source Control could not read submodules" ||
-		c.state.Notification.Summary == "Some submodules need attention"
+	owned := c.state.Notification == nil || c.notificationSource == notificationStatus
 	if !owned {
 		return
 	}
@@ -391,10 +388,10 @@ func (c *Controller) applySubmoduleNotificationLocked(submodules []Submodule, su
 		return
 	}
 	if submoduleErr != nil {
-		c.publishNotificationLocked(&Notification{Summary: "Source Control could not read submodules", Detail: submoduleErr.Error()}, notificationStatus)
+		c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeySourceControlSubmodulesError), Detail: submoduleErr.Error()}, notificationStatus)
 		return
 	}
-	c.publishNotificationLocked(submoduleAttentionNotification(submodules), notificationStatus)
+	c.publishNotificationLocked(c.submoduleAttentionNotificationLocked(submodules), notificationStatus)
 }
 
 // SelectChange asynchronously loads a selected file's real Git diff.
@@ -418,8 +415,8 @@ func (c *Controller) SelectChange(change Change) {
 	if c.state.MergeEditor != nil && c.state.MergeEditor.Path != change.Path {
 		if c.mergeEditorDirtyLocked() {
 			c.publishNotificationLocked(&Notification{
-				Summary: "Merge Editor has unsaved changes",
-				Detail:  "Save or discard the result for " + c.state.MergeEditor.Path + " before selecting another change.",
+				Summary: c.textLocked(KeyMergeEditorUnsavedSummary),
+				Detail:  c.textLocked(KeyMergeEditorUnsavedDetail, c.state.MergeEditor.Path),
 			}, notificationOperation)
 			c.mu.Unlock()
 			c.signal()
@@ -466,7 +463,7 @@ func (c *Controller) startDiffLoadLocked(ignoreWhitespace bool, contextLines int
 		}
 		c.state.DiffLoading = false
 		if err != nil {
-			c.publishNotificationLocked(&Notification{Summary: fmt.Sprintf("Could not load diff for %s", change.Path), Detail: err.Error()}, notificationOperation)
+			c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyCouldNotLoadDiff, change.Path), Detail: err.Error()}, notificationOperation)
 		} else {
 			c.prepareDiffViewLocked(diff)
 			c.state.Diff = diff
@@ -616,7 +613,7 @@ func (c *Controller) StageChange(ctx context.Context, change Change) error {
 	args = append(args, change.Path)
 	result, err := runGit(ctx, root, args...)
 	if err != nil {
-		return c.publishGitError("Could not stage "+change.Path, result, err)
+		return c.publishGitError(KeyCouldNotStagePath, result, err, change.Path)
 	}
 	return c.refreshSourceControlNow(ctx, &Change{Path: change.Path, Area: Staged})
 }
@@ -640,15 +637,15 @@ func (c *Controller) UnstageChange(ctx context.Context, change Change) error {
 	args = append(args, change.Path)
 	result, err := runGit(ctx, root, args...)
 	if err != nil {
-		return c.publishGitError("Could not unstage "+change.Path, result, err)
+		return c.publishGitError(KeyCouldNotUnstagePath, result, err, change.Path)
 	}
 	return c.refreshSourceControlNow(ctx, &Change{Path: change.Path, Area: WorkingTree})
 }
 
-func (c *Controller) publishGitError(summary string, result gitResult, commandErr error) error {
+func (c *Controller) publishGitError(key MessageKey, result gitResult, commandErr error, args ...any) error {
 	err := gitCommandError(result, commandErr)
 	c.mu.Lock()
-	c.publishNotificationLocked(&Notification{Summary: summary, Detail: err.Error()}, notificationOperation)
+	c.publishNotificationLocked(&Notification{Summary: c.textLocked(key, args...), Detail: err.Error()}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return err
@@ -710,7 +707,7 @@ func (c *Controller) refreshSourceControlNowPreferring(ctx context.Context, pref
 		if err == nil {
 			err = operationErr
 		}
-		c.publishNotificationLocked(&Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}, notificationStatus)
+		c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeySourceControlStatusError), Detail: err.Error()}, notificationStatus)
 		c.signalLocked()
 		return err
 	}
@@ -767,9 +764,9 @@ func (c *Controller) RequestDiscard(change Change) (DiscardConfirmation, error) 
 	if c.hasUnsavedLocked(change.Path) {
 		return DiscardConfirmation{}, fmt.Errorf("discard change: %s has unsaved edits; save or keep editing before discarding", change.Path)
 	}
-	impact := fmt.Sprintf("Discard working-tree changes to %s and restore the file from the Git index. This cannot be undone.", change.Path)
+	impact := c.textLocked(KeyDiscardWorkingImpact, change.Path)
 	if change.Area == Untracked {
-		impact = fmt.Sprintf("Permanently delete untracked file %s. This cannot be undone.", change.Path)
+		impact = c.textLocked(KeyDiscardUntrackedImpact, change.Path)
 	}
 	confirmation := DiscardConfirmation{Path: change.Path, Impact: impact, change: change, nonce: uint64(os.Getpid()) + c.diffVersion + c.statusVersion + 1}
 	c.pendingDiscard = &confirmation
@@ -814,7 +811,7 @@ func (c *Controller) ConfirmDiscard(ctx context.Context, confirmation DiscardCon
 	}
 	result, err := runGit(ctx, root, "restore", "--worktree", "--", confirmation.Path)
 	if err != nil {
-		return c.publishGitError("Could not discard "+confirmation.Path, result, err)
+		return c.publishGitError(KeyCouldNotDiscardPath, result, err, confirmation.Path)
 	}
 	return c.refreshSourceControlNow(ctx, &Change{Path: confirmation.Path, Area: Staged})
 }

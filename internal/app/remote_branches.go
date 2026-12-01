@@ -60,7 +60,7 @@ func (c *Controller) RequestDeleteRemoteBranch(ctx context.Context, remote, bran
 	if err != nil {
 		return RemoteBranchDeleteConfirmation{}, fmt.Errorf("delete remote branch: invalid branch name %q: %s", branch, strings.TrimSpace(result.stderr))
 	}
-	impact := fmt.Sprintf("Delete remote branch %s/%s from remote %s. This removes the remote ref for collaborators and may make commits reachable only from local branches. Local branches and commits are kept. Cancel is the safe default.", remote, branch, remote)
+	impact := c.text(KeyDeleteRemoteBranchImpact, remote, branch, remote)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.remoteBranchDeleteNonce++
@@ -101,16 +101,16 @@ func (c *Controller) ConfirmDeleteRemoteBranch(ctx context.Context, confirmation
 		Remote:   pending.Remote,
 		Branch:   pending.Name,
 		Running:  true,
-		Progress: "Deleting " + pending.Remote + "/" + pending.Name + "…",
+		Progress: c.text(KeyDeletingRemoteBranch, pending.Remote, pending.Name),
 	})
 	result, err := c.runRemoteGit(operationCtx, root, "push", "--delete", "--progress", "--", pending.Remote, "refs/heads/"+pending.Name)
 	canceled := operationCtx.Err()
 	finish()
 	if err != nil {
 		if canceled != nil {
-			return c.publishRemoteCancellation("Delete remote branch canceled", result, err, canceled)
+			return c.publishRemoteCancellation(KeyDeleteRemoteBranchCanceled, result, err, canceled)
 		}
-		return c.publishGitError("Could not delete remote branch "+pending.Remote+"/"+pending.Name, result, err)
+		return c.publishGitError(KeyCouldNotDeleteRemoteBranch, result, err, pending.Remote, pending.Name)
 	}
 	if err := c.refreshBranches(ctx, root); err != nil {
 		return err
@@ -118,7 +118,7 @@ func (c *Controller) ConfirmDeleteRemoteBranch(ctx context.Context, confirmation
 	if err := c.refreshRemoteBranches(ctx, root); err != nil {
 		return err
 	}
-	c.publishRemoteSuccess("Deleted remote branch "+pending.Remote+"/"+pending.Name, result)
+	c.publishRemoteSuccess(KeyDeletedRemoteBranch, result, pending.Remote, pending.Name)
 	return nil
 }
 

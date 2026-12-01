@@ -472,9 +472,15 @@ func selectedUnitCount(hunk DiffHunk) int {
 }
 
 func (c *Controller) publishDiffError(operation diffOperation, change Change, err error) error {
-	summary := fmt.Sprintf("Could not %s the selected lines in %s", operation.name(), change.Path)
+	key := KeyCouldNotDiscardLines
+	switch operation {
+	case stageDiffOperation:
+		key = KeyCouldNotStageLines
+	case unstageDiffOperation:
+		key = KeyCouldNotUnstageLines
+	}
 	c.mu.Lock()
-	c.publishNotificationLocked(&Notification{Summary: summary, Detail: err.Error()}, notificationOperation)
+	c.publishNotificationLocked(&Notification{Summary: c.textLocked(key, change.Path), Detail: err.Error()}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return err
@@ -520,7 +526,7 @@ func (c *Controller) RequestDiscardDiffSelection(change Change, selection DiffSe
 	if err != nil {
 		return DiscardConfirmation{}, fmt.Errorf("discard selection: %w", err)
 	}
-	impact := fmt.Sprintf("Discard %s from %s and restore those lines from the Git index. This cannot be undone.", selection.describe(), change.Path)
+	impact := c.text(KeyDiscardSelectionImpact, selection.describe(), change.Path)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	confirmation := DiscardConfirmation{

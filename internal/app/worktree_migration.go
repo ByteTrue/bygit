@@ -107,7 +107,7 @@ func (c *Controller) RequestMigrateWorktreeChanges(ctx context.Context, targetPa
 	}
 
 	paths := migrationPaths(sourceSnapshot.Changes)
-	impact := migrationImpact(source, target, paths)
+	impact := migrationImpact(source, target, paths, c.Snapshot().Messages)
 	c.mu.Lock()
 	c.worktreeMigrationNonce++
 	confirmation := WorktreeMigrationConfirmation{
@@ -279,14 +279,14 @@ func (c *Controller) ConfirmMigrateWorktreeChanges(ctx context.Context, confirma
 	c.mu.Lock()
 	if len(cleanupProblems) > 0 {
 		c.publishNotificationLocked(&Notification{
-			Summary: "Worktree changes migrated; stash cleanup needs attention",
-			Detail:  fmt.Sprintf("Moved %d change(s) from %s to %s. %s", len(pending.Paths), pending.Source, pending.Target, strings.Join(cleanupProblems, "; ")),
+			Summary: c.textLocked(KeyWorktreeMigrationCleanupSummary),
+			Detail:  c.textLocked(KeyWorktreeMigrationCleanupDetail, len(pending.Paths), pending.Source, pending.Target, strings.Join(cleanupProblems, "; ")),
 			Success: true,
 		}, notificationOperation)
 	} else {
 		c.publishNotificationLocked(&Notification{
-			Summary: "Worktree changes migrated",
-			Detail:  fmt.Sprintf("Moved %d change(s) from %s to %s. The source worktree is clean.", len(pending.Paths), pending.Source, pending.Target),
+			Summary: c.textLocked(KeyWorktreeMigrationSummary),
+			Detail:  c.textLocked(KeyWorktreeMigrationDetail, len(pending.Paths), pending.Source, pending.Target),
 			Success: true,
 		}, notificationOperation)
 	}
@@ -443,7 +443,7 @@ func migrationOverlap(source, target []Change) []string {
 	return paths
 }
 
-func migrationImpact(source, target *Worktree, paths []string) string {
+func migrationImpact(source, target *Worktree, paths []string, messages Messages) string {
 	const maxListed = 20
 	listed := paths
 	more := 0
@@ -453,9 +453,9 @@ func migrationImpact(source, target *Worktree, paths []string) string {
 	}
 	fileList := strings.Join(listed, ", ")
 	if more > 0 {
-		fileList += fmt.Sprintf(", and %d more", more)
+		fileList += messages.Format(KeyMorePaths, more)
 	}
-	return fmt.Sprintf("Migrate %d uncommitted change(s) from %s (%s) to %s (%s): %s. The source worktree becomes clean, and staged changes stay staged in the target. Commits, branches, ignored files, and empty directories do not move. Existing target changes are preserved. If Git cannot apply every change, both worktrees are restored. Cancel is the safe default.",
+	return messages.Format(KeyWorktreeMigrationImpact,
 		len(paths), source.Path, displayBranch(source.Branch), target.Path, displayBranch(target.Branch), fileList)
 }
 

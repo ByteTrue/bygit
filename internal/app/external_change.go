@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"strings"
 	"time"
 )
@@ -27,7 +26,7 @@ func (c *Controller) startProjectWatcher(root string) {
 	}
 	if err != nil {
 		c.state.ExternalChangeNotification = &Notification{
-			Summary: "Automatic External Change refresh is unavailable; use Refresh",
+			Summary: c.textLocked(KeyExternalChangeRefreshUnavailable),
 			Detail:  err.Error(),
 		}
 		c.mu.Unlock()
@@ -73,7 +72,7 @@ func (c *Controller) failProjectWatcher(root string, watcher ProjectWatcher, err
 		c.watcher = nil
 		c.state.Watching = false
 		c.state.ExternalChangeNotification = &Notification{
-			Summary: "Directory monitoring stopped; use Refresh to load External Changes",
+			Summary: c.textLocked(KeyExternalMonitoringStopped),
 			Detail:  err.Error(),
 		}
 	}
@@ -129,7 +128,7 @@ func (c *Controller) RefreshProject() {
 		for _, path := range paths {
 			data, err := readProjectFile(root, canonicalRoot, path)
 			if err != nil {
-				c.setExternalChangeError(fmt.Sprintf("Could not refresh %s", path), err)
+				c.setExternalChangeError(c.text(KeyCouldNotRefreshPath, path), err)
 				return
 			}
 			if err := ctx.Err(); err != nil {
@@ -204,8 +203,8 @@ func (c *Controller) RefreshProject() {
 		}
 		if len(conflicts) > 0 {
 			c.state.ExternalChangeNotification = &Notification{
-				Summary: "External Change detected; unsaved changes were preserved",
-				Detail:  "The file changed on disk. Your editor content was not replaced: " + strings.Join(conflicts, ", "),
+				Summary: c.textLocked(KeyExternalChangeDetected),
+				Detail:  c.textLocked(KeyExternalChangePreservedDetail, strings.Join(conflicts, ", ")),
 			}
 		}
 		c.signalLocked()

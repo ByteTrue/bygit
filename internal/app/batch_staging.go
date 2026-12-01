@@ -20,7 +20,7 @@ func (c *Controller) StageAll(ctx context.Context) error {
 	}
 	changes, _, err := readSourceControlStatus(ctx, root)
 	if err != nil {
-		return c.publishGitError("Could not stage all changes", gitResult{}, err)
+		return c.publishGitError(KeyCouldNotStageAll, gitResult{}, err)
 	}
 	for _, change := range changes {
 		c.mu.RLock()
@@ -48,7 +48,7 @@ func (c *Controller) StageAll(ctx context.Context) error {
 	}
 	result, commandErr := runGit(ctx, root, "add", "-A")
 	if commandErr != nil {
-		return c.publishGitError("Could not stage all changes", result, commandErr)
+		return c.publishGitError(KeyCouldNotStageAll, result, commandErr)
 	}
 	var preferred []Change
 	if selected != nil {
@@ -73,7 +73,7 @@ func (c *Controller) UnstageAll(ctx context.Context) error {
 	}
 	changes, _, err := readSourceControlStatus(ctx, root)
 	if err != nil {
-		return c.publishGitError("Could not unstage all changes", gitResult{}, err)
+		return c.publishGitError(KeyCouldNotUnstageAll, gitResult{}, err)
 	}
 	for _, change := range changes {
 		c.mu.RLock()
@@ -89,12 +89,12 @@ func (c *Controller) UnstageAll(ctx context.Context) error {
 	if _, headErr := runGit(ctx, root, "rev-parse", "--verify", "HEAD"); headErr == nil {
 		result, commandErr := runGit(ctx, root, "reset", "-q")
 		if commandErr != nil {
-			return c.publishGitError("Could not unstage all changes", result, commandErr)
+			return c.publishGitError(KeyCouldNotUnstageAll, result, commandErr)
 		}
 	} else {
 		result, commandErr := runGit(ctx, root, "rm", "-r", "--cached", "-q", "--ignore-unmatch", "--", ".")
 		if commandErr != nil {
-			return c.publishGitError("Could not unstage all changes", result, commandErr)
+			return c.publishGitError(KeyCouldNotUnstageAll, result, commandErr)
 		}
 	}
 	var preferred []Change

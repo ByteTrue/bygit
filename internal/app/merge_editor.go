@@ -103,7 +103,7 @@ func (c *Controller) OpenMergeEditor(ctx context.Context, change Change) error {
 		}
 		c.state.MergeEditorLoading = false
 		if err != nil {
-			c.publishNotificationLocked(&Notification{Summary: "Could not open Merge Editor for " + canonical, Detail: err.Error()}, notificationOperation)
+			c.publishNotificationLocked(&Notification{Summary: c.textLocked(KeyCouldNotOpenMergeEditor, canonical), Detail: err.Error()}, notificationOperation)
 			c.signalLocked()
 			return
 		}
@@ -415,7 +415,7 @@ func (c *Controller) CompleteMergeEditor(ctx context.Context) error {
 
 	result, err := runGit(ctx, root, "add", "-A", "--", path)
 	if err != nil {
-		return c.publishGitError("Could not mark "+path+" resolved", result, err)
+		return c.publishGitError(KeyCouldNotMarkResolved, result, err, path)
 	}
 	return c.finishMergeEditorResolution(ctx, root)
 }
@@ -467,7 +467,7 @@ func (c *Controller) ResolveMergeDeletion(ctx context.Context, side MergeSide) e
 	}
 	result, err := runGit(ctx, root, "rm", "-f", "--", path)
 	if err != nil {
-		return c.publishGitError("Could not resolve "+path+" as deleted", result, err)
+		return c.publishGitError(KeyCouldNotResolveDeleted, result, err, path)
 	}
 	c.mu.Lock()
 	if c.state.MergeEditor == nil || c.state.MergeEditor.Path != path || c.state.Project.Root != root {
@@ -542,8 +542,8 @@ func (c *Controller) finishMergeEditorResolution(ctx context.Context, root strin
 		}
 		c.mu.Lock()
 		c.publishNotificationLocked(&Notification{
-			Summary: "Conflict resolved",
-			Detail:  fmt.Sprintf("%d conflicted file(s) still need resolution", len(remaining)),
+			Summary: c.textLocked(KeyConflictResolved),
+			Detail:  c.textLocked(KeyConflictedFilesRemain, len(remaining)),
 			Success: true,
 		}, notificationOperation)
 		c.signalLocked()
@@ -553,11 +553,11 @@ func (c *Controller) finishMergeEditorResolution(ctx context.Context, root strin
 	if err := c.refreshSourceControlNow(ctx, nil); err != nil {
 		return err
 	}
-	summary := "Conflict resolved"
+	summary := c.text(KeyConflictResolved)
 	detail := ""
 	if mergeState.InProgress {
-		summary = "All conflicts resolved"
-		detail = "Commit the merge or choose Continue Merge to finish."
+		summary = c.text(KeyAllConflictsResolvedSummary)
+		detail = c.text(KeyMergeCompletionHint)
 	}
 	c.mu.Lock()
 	c.publishNotificationLocked(&Notification{Summary: summary, Detail: detail, Success: true}, notificationOperation)

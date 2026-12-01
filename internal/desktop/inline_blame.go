@@ -58,13 +58,13 @@ func (s *shell) syncInlineBlame(state app.State) {
 		return
 	}
 	first, last := s.editor.VisibleLines()
-	s.editor.SetInlays(inlineBlameInlays(s.editor.Buffer, state.InlineBlame, first-inlineBlameMargin, last+inlineBlameMargin))
+	s.editor.SetInlays(inlineBlameInlays(s.editor.Buffer, state.InlineBlame, first-inlineBlameMargin, last+inlineBlameMargin, state.Messages))
 }
 
 // inlineBlameInlays builds trailing attribution for buffers lines first
 // through last, from 0. A line is decorated only while its text still matches
 // the blame snapshot, so edits hide attribution instead of misattributing it.
-func inlineBlameInlays(buffer *editor.Buffer, blame *app.BlameView, first, last int) []editor.Inlay {
+func inlineBlameInlays(buffer *editor.Buffer, blame *app.BlameView, first, last int, messages app.Messages) []editor.Inlay {
 	if buffer == nil || blame == nil {
 		return nil
 	}
@@ -83,7 +83,7 @@ func inlineBlameInlays(buffer *editor.Buffer, blame *app.BlameView, first, last 
 		}
 		text := "  " + attribution.Author + " · " + shortRevision(attribution.Commit)
 		if attribution.NotCommitted {
-			text = "  Working tree · not committed"
+			text = "  " + messages.Text(app.KeyWorkingTreeNotCommitted)
 		}
 		inlays = append(inlays, editor.Inlay{
 			Offset:   buffer.Offset(editor.Pos{Line: i}) + len(line),
@@ -108,11 +108,12 @@ func (s *shell) inlineBlameStatus(c *ui.Context, state app.State) {
 	}
 	line := strings.TrimSuffix(s.editor.Buffer.Line(pos.Line), "\r")
 	attribution := blame.Lines[pos.Line]
-	label, commit := "Uncommitted changes", ""
+	messages := state.Messages
+	label, commit := messages.Text(app.KeyUncommittedChanges), ""
 	switch {
 	case attribution.Line != pos.Line+1 || attribution.Text != line:
 	case attribution.NotCommitted:
-		label, commit = "Working tree · not committed", attribution.PreviousCommit
+		label, commit = messages.Text(app.KeyWorkingTreeNotCommitted), attribution.PreviousCommit
 	default:
 		label = attribution.Author + " · " + attribution.Summary + " · " + shortRevision(attribution.Commit)
 		commit = attribution.Commit
@@ -120,7 +121,7 @@ func (s *shell) inlineBlameStatus(c *ui.Context, state app.State) {
 	t := c.Theme()
 	ui.Row(c).Height(26).Padding(2, 12).Gap(8).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 		ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).Grow(1)
-		if commit != "" && ui.Button(c.Key("inline-blame-history"), "Back to History").FontSize(11).Clicked() {
+		if commit != "" && ui.Button(c.Key("inline-blame-history"), messages.Text(app.KeyBackToHistory)).FontSize(11).Clicked() {
 			s.showBlameCommit(commit)
 		}
 	})

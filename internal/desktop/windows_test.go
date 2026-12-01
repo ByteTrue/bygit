@@ -137,11 +137,7 @@ func menuItemByRole(items []*mygo.MenuItem, role mygo.MenuRole) *mygo.MenuItem {
 }
 
 func TestWindowMenuItemsLocalizeAndFollowPlatform(t *testing.T) {
-	messages := app.Messages{
-		File: "文件", NewWindow: "新建窗口", OpenProject: "打开项目…",
-		OpenProjectInNewWindow: "在新窗口中打开项目…", Save: "存储",
-		Preferences: "偏好设置", Commands: "命令",
-	}
+	messages := app.MessagesFor(app.SimplifiedChinese)
 	var calls []string
 	actions := menuActions{
 		newWindow:              func() { calls = append(calls, "new-window") },
@@ -158,25 +154,25 @@ func TestWindowMenuItemsLocalizeAndFollowPlatform(t *testing.T) {
 		t.Fatalf("macOS menu starts with %+v, want app menu", mac)
 	}
 	appMenu := mac[0]
-	if item := menuItemByLabel(appMenu.Submenu, messages.Preferences); item == nil || item.Accelerator != "CmdOrCtrl+," {
+	if item := menuItemByLabel(appMenu.Submenu, messages.Text(app.KeyPreferences)); item == nil || item.Accelerator != "CmdOrCtrl+," {
 		t.Fatalf("macOS application menu preferences = %+v", item)
 	}
-	file := menuItemByLabel(mac, messages.File)
+	file := menuItemByLabel(mac, messages.Text(app.KeyFile))
 	if file == nil {
 		t.Fatalf("macOS menu has no File menu: %+v", mac)
 	}
-	newWindow := menuItemByLabel(file.Submenu, messages.NewWindow)
+	newWindow := menuItemByLabel(file.Submenu, messages.Text(app.KeyNewWindow))
 	if newWindow == nil || newWindow.Accelerator != "Cmd+N" {
 		t.Fatalf("New Window item = %+v", newWindow)
 	}
-	if item := menuItemByLabel(file.Submenu, messages.OpenProject); item == nil || item.Accelerator != "Cmd+O" {
+	if item := menuItemByLabel(file.Submenu, messages.Text(app.KeyOpenProject)); item == nil || item.Accelerator != "Cmd+O" {
 		t.Fatalf("Open Project item = %+v", item)
 	}
-	inNew := menuItemByLabel(file.Submenu, messages.OpenProjectInNewWindow)
+	inNew := menuItemByLabel(file.Submenu, messages.Text(app.KeyOpenProjectInNewWindow))
 	if inNew == nil || inNew.Accelerator != "CmdOrCtrl+Shift+O" {
 		t.Fatalf("Open Project in New Window item = %+v", inNew)
 	}
-	if item := menuItemByLabel(file.Submenu, messages.Save); item == nil || item.Accelerator != "Cmd+S" {
+	if item := menuItemByLabel(file.Submenu, messages.Text(app.KeySave)); item == nil || item.Accelerator != "Cmd+S" {
 		t.Fatalf("Save item = %+v", item)
 	}
 	if menuItemByRole(file.Submenu, mygo.RoleClose) == nil {
@@ -189,10 +185,10 @@ func TestWindowMenuItemsLocalizeAndFollowPlatform(t *testing.T) {
 		t.Fatal("macOS menu has no Window menu")
 	}
 
-	for _, item := range []*mygo.MenuItem{newWindow, inNew, menuItemByLabel(file.Submenu, messages.OpenProject), menuItemByLabel(file.Submenu, messages.Save)} {
+	for _, item := range []*mygo.MenuItem{newWindow, inNew, menuItemByLabel(file.Submenu, messages.Text(app.KeyOpenProject)), menuItemByLabel(file.Submenu, messages.Text(app.KeySave))} {
 		item.Click(item, nil)
 	}
-	item := menuItemByLabel(appMenu.Submenu, messages.Preferences)
+	item := menuItemByLabel(appMenu.Submenu, messages.Text(app.KeyPreferences))
 	item.Click(item, nil)
 	if got := len(calls); got != 5 {
 		t.Fatalf("menu actions called %d times: %v", got, calls)
@@ -208,14 +204,14 @@ func TestWindowMenuItemsLocalizeAndFollowPlatform(t *testing.T) {
 	if menuItemByRole(windows, mygo.RoleAppMenu) != nil {
 		t.Fatal("non-macOS menu must not use the macOS application menu role")
 	}
-	file = menuItemByLabel(windows, messages.File)
+	file = menuItemByLabel(windows, messages.Text(app.KeyFile))
 	if file == nil {
 		t.Fatalf("non-macOS menu has no File menu: %+v", windows)
 	}
 	if menuItemByRole(file.Submenu, mygo.RoleQuit) == nil {
 		t.Fatal("non-macOS File menu has no Quit role")
 	}
-	if menuItemByLabel(file.Submenu, messages.Preferences) == nil {
+	if menuItemByLabel(file.Submenu, messages.Text(app.KeyPreferences)) == nil {
 		t.Fatal("non-macOS File menu has no Preferences item")
 	}
 	if menuItemByRole(file.Submenu, mygo.RoleClose) != nil {
@@ -227,7 +223,7 @@ func TestWindowMenuItemsLocalizeAndFollowPlatform(t *testing.T) {
 }
 
 func TestWindowMenuItemsExposeCheckForUpdates(t *testing.T) {
-	messages := app.Messages{File: "File", CheckForUpdates: "Check for Updates…"}
+	messages := app.Messages{}
 	calls := 0
 	actions := menuActions{checkUpdates: func() { calls++ }}
 	for _, mac := range []bool{true, false} {
@@ -238,13 +234,13 @@ func TestWindowMenuItemsExposeCheckForUpdates(t *testing.T) {
 			if appMenu == nil {
 				t.Fatal("macOS menu has no application menu")
 			}
-			item = menuItemByLabel(appMenu.Submenu, messages.CheckForUpdates)
+			item = menuItemByLabel(appMenu.Submenu, messages.Text(app.KeyCheckForUpdates))
 		} else {
-			file := menuItemByLabel(items, messages.File)
+			file := menuItemByLabel(items, messages.Text(app.KeyFile))
 			if file == nil {
 				t.Fatal("non-macOS menu has no File menu")
 			}
-			item = menuItemByLabel(file.Submenu, messages.CheckForUpdates)
+			item = menuItemByLabel(file.Submenu, messages.Text(app.KeyCheckForUpdates))
 		}
 		if item == nil {
 			t.Fatalf("macOS=%v menu has no Check for Updates item", mac)
@@ -438,11 +434,11 @@ func TestOpenProjectInNewWindowMenuFromEmptyWindow(t *testing.T) {
 		t.Fatal("empty window has no menu")
 	}
 	messages := (*controllers)[0].Snapshot().Messages
-	file := menuItemByLabel(menu.Items(), messages.File)
+	file := menuItemByLabel(menu.Items(), messages.Text(app.KeyFile))
 	if file == nil {
 		t.Fatal("empty window menu has no File menu")
 	}
-	openInNew := menuItemByLabel(file.Submenu, messages.OpenProjectInNewWindow)
+	openInNew := menuItemByLabel(file.Submenu, messages.Text(app.KeyOpenProjectInNewWindow))
 	if openInNew == nil {
 		t.Fatal("File menu has no Open Project in New Window item")
 	}
@@ -470,11 +466,11 @@ func TestNewWindowMenuActionOpensWindow(t *testing.T) {
 	if menu == nil {
 		t.Fatal("window has no menu")
 	}
-	file := menuItemByLabel(menu.Items(), (*controllers)[0].Snapshot().Messages.File)
+	file := menuItemByLabel(menu.Items(), (*controllers)[0].Snapshot().Messages.Text(app.KeyFile))
 	if file == nil {
 		t.Fatal("window menu has no File menu")
 	}
-	newWindow := menuItemByLabel(file.Submenu, (*controllers)[0].Snapshot().Messages.NewWindow)
+	newWindow := menuItemByLabel(file.Submenu, (*controllers)[0].Snapshot().Messages.Text(app.KeyNewWindow))
 	if newWindow == nil {
 		t.Fatal("File menu has no New Window item")
 	}

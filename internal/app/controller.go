@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type Sidebar string
@@ -235,7 +236,7 @@ type Controller struct {
 	wg                        sync.WaitGroup
 	system                    System
 	configDir                 string
-	locale                    string
+	locale                    atomic.Pointer[string]
 	dark                      bool
 }
 
@@ -322,7 +323,7 @@ func (c *Controller) Snapshot() State {
 		request.Paths = append([]string(nil), c.state.CloseRequest.Paths...)
 		snapshot.CloseRequest = &request
 	}
-	snapshot.Language = languageForLocale(c.locale)
+	snapshot.Language = c.languageLocked()
 	snapshot.Messages = messagesFor(snapshot.Language)
 	snapshot.Appearance = Appearance{Source: ThemeSystem, Dark: c.dark}
 	snapshot.AppVersion = c.version
@@ -763,76 +764,45 @@ func (c *Controller) UpdatePreferences(preferences Preferences) error {
 	return nil
 }
 
+// localeValue reads the system locale without taking the controller lock, so
+// message lookups never deadlock inside a locked critical section.
+func (c *Controller) localeValue() string {
+	if pointer := c.locale.Load(); pointer != nil {
+		return *pointer
+	}
+	return ""
+}
+
+// language resolves the message language. It is safe to call with or without
+// c.mu held; the locale is stored atomically because GC-free RWMutex semantics
+// make recursive read locks unsafe.
+func (c *Controller) language() Language {
+	return languageForLocale(c.localeValue())
+}
+
+// languageLocked exists for readability at call sites that already hold c.mu.
+func (c *Controller) languageLocked() Language {
+	return c.language()
+}
+
+func (c *Controller) text(key MessageKey, args ...any) string {
+	return formatMessage(c.language(), key, args...)
+}
+
+func (c *Controller) textLocked(key MessageKey, args ...any) string {
+	return formatMessage(c.languageLocked(), key, args...)
+}
+
 // RefreshSystem rereads the system language and appearance after a desktop change.
 func (c *Controller) RefreshSystem() {
 	locale, dark := "", false
 	if c.system != nil {
 		locale, dark = c.system.Locale(), c.system.DarkTheme()
 	}
+	c.locale.Store(&locale)
 	c.mu.Lock()
-	c.locale, c.dark = locale, dark
+	c.dark = dark
 	c.mu.Unlock()
-}
-
-// Messages contains the user-visible strings in the current language.
-type Messages struct {
-	Preferences             string
-	Commands                string
-	SearchCommands          string
-	NoCommands              string
-	EditorTypography        string
-	EditorFontSize          string
-	EditorLineHeight        string
-	Save                    string
-	Cancel                  string
-	Close                   string
-	InvalidPreferences      string
-	File                    string
-	OpenProject             string
-	NewWindow               string
-	OpenProjectInNewWindow  string
-	Welcome                 string
-	Explorer                string
-	NoFileSelected          string
-	SelectFile              string
-	FileOpenHint            string
-	CheckForUpdates         string
-	CheckingForUpdates      string
-	UpdateAvailable         string
-	UpdateUpToDate          string
-	UpdateCheckFailed       string
-	UpdateFeedNotConfigured string
-	UpdateCheckCancelled    string
-	OpenReleasePage         string
-}
-
-func messagesFor(language Language) Messages {
-	if language == SimplifiedChinese {
-		return Messages{
-			Preferences: "偏好设置", Commands: "命令", SearchCommands: "搜索命令", NoCommands: "没有匹配的命令",
-			EditorTypography: "编辑器排版", EditorFontSize: "编辑器字体大小", EditorLineHeight: "编辑器行高",
-			Save: "存储", Cancel: "取消", Close: "关闭", InvalidPreferences: "字体大小须为 10–32 点，行高须为 1.2–2.0。",
-			File: "文件", OpenProject: "打开项目…", NewWindow: "新建窗口", OpenProjectInNewWindow: "在新窗口中打开项目…",
-			Welcome: "打开文件夹以浏览和编辑文件。", Explorer: "资源管理器",
-			NoFileSelected: "未选择文件", SelectFile: "在资源管理器中选择文本文件", FileOpenHint: "文件将在这里打开以供编辑。",
-			CheckForUpdates: "检查更新…", CheckingForUpdates: "正在检查更新…",
-			UpdateAvailable: "发现新版本 %s（当前 %s）。", UpdateUpToDate: "已是最新版本（ByGit %s）。",
-			UpdateCheckFailed: "检查更新失败：%s", UpdateFeedNotConfigured: "未配置更新源",
-			UpdateCheckCancelled: "已取消检查更新。", OpenReleasePage: "打开发布页",
-		}
-	}
-	return Messages{
-		Preferences: "Preferences", Commands: "Commands", SearchCommands: "Search commands", NoCommands: "No matching commands",
-		EditorTypography: "Editor typography", EditorFontSize: "Editor font size", EditorLineHeight: "Editor line height",
-		Save: "Save", Cancel: "Cancel", Close: "Close", InvalidPreferences: "Font size must be 10–32 points; line height must be 1.2–2.0.",
-		File: "File", OpenProject: "Open Project…", NewWindow: "New Window", OpenProjectInNewWindow: "Open Project in New Window…",
-		Welcome: "Open a folder to browse and edit its files.", Explorer: "Explorer",
-		NoFileSelected: "No file selected", SelectFile: "Select a text file in Explorer", FileOpenHint: "The file will open here for editing.",
-		CheckForUpdates: "Check for Updates…", CheckingForUpdates: "Checking for updates…",
-		UpdateAvailable: "ByGit %s is available (current %s).", UpdateUpToDate: "ByGit %s is up to date.",
-		UpdateCheckFailed: "Update check failed: %s", UpdateFeedNotConfigured: "No update feed is configured.",
-		UpdateCheckCancelled: "Update check cancelled.", OpenReleasePage: "Open Release Page",
-	}
 }
 
 // AppearanceSource identifies where the light/dark choice comes from.

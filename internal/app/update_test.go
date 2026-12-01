@@ -222,8 +222,8 @@ func TestCheckForUpdatesWithEmptyFeedDoesNotRequest(t *testing.T) {
 	if state.UpdateCheck == nil || state.UpdateCheck.Status != app.UpdateNotConfigured {
 		t.Fatalf("update check = %+v, want not-configured", state.UpdateCheck)
 	}
-	if state.Messages.UpdateFeedNotConfigured != "未配置更新源" {
-		t.Fatalf("Chinese unconfigured text = %q", state.Messages.UpdateFeedNotConfigured)
+	if state.Messages.Text(app.KeyUpdateFeedNotConfigured) != "未配置更新源" {
+		t.Fatalf("Chinese unconfigured text = %q", state.Messages.Text(app.KeyUpdateFeedNotConfigured))
 	}
 	if state.UpdateCheck.CurrentVersion != "0.1.0-dev" {
 		t.Fatalf("current version = %q", state.UpdateCheck.CurrentVersion)

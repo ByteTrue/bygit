@@ -14,10 +14,11 @@ func (s *shell) markdownModeControls(c *ui.Context) {
 	if state.Document == nil {
 		return
 	}
+	messages := s.Messages()
 	for _, mode := range []struct {
 		label string
 		mode  app.MarkdownMode
-	}{{"Source", app.MarkdownSource}, {"Preview", app.MarkdownPreview}, {"Split", app.MarkdownSplit}} {
+	}{{messages.Text(app.KeySource), app.MarkdownSource}, {messages.Text(app.KeyPreview), app.MarkdownPreview}, {messages.Text(app.KeySplit), app.MarkdownSplit}} {
 		if ui.Button(c, mode.label).Clicked() {
 			if err := s.controller.SetMarkdownMode(mode.mode); err != nil {
 				s.err = fmt.Sprint(err)

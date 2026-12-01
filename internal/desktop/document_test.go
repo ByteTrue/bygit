@@ -19,7 +19,7 @@ func TestLargeTextDocumentDialogDefaultsToCancel(t *testing.T) {
 		Limit:  8 * 1024 * 1024,
 		Impact: "This text file is 8.0 MB (8388609 bytes), larger than the 8.0 MB (8388608 bytes) protection limit.",
 	}
-	options := largeDocumentDialog(nil, confirmation)
+	options := largeDocumentDialog(nil, app.Messages{}, confirmation)
 	if options.DefaultButton != 0 || options.CancelButton != 0 {
 		t.Fatalf("default/cancel buttons = %d/%d, want 0/0", options.DefaultButton, options.CancelButton)
 	}
