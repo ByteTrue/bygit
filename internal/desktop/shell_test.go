@@ -29,19 +29,19 @@ func TestBranchDeletionDialogsUseCancelAsDefault(t *testing.T) {
 		}
 	}
 
-	merged := branchDeleteDialog(nil, app.BranchDeleteConfirmation{Name: "merged", Impact: "merged impact"})
+	merged := branchDeleteDialog(nil, app.Messages{}, app.BranchDeleteConfirmation{Name: "merged", Impact: "merged impact"})
 	check("merged branch", merged.DefaultButton, merged.CancelButton, merged.Buttons, merged.DestructiveButtons, "Delete")
 	if merged.Title != "Delete branch?" || !strings.Contains(merged.Detail, "merged impact") {
 		t.Fatalf("merged dialog = %+v", merged)
 	}
 
-	unmerged := branchDeleteDialog(nil, app.BranchDeleteConfirmation{Name: "unmerged", Unmerged: true, Impact: "unmerged impact"})
+	unmerged := branchDeleteDialog(nil, app.Messages{}, app.BranchDeleteConfirmation{Name: "unmerged", Unmerged: true, Impact: "unmerged impact"})
 	check("unmerged branch", unmerged.DefaultButton, unmerged.CancelButton, unmerged.Buttons, unmerged.DestructiveButtons, "Force Delete")
 	if !strings.Contains(unmerged.Title, "Force delete") || !strings.Contains(unmerged.Message, "Force delete") || !strings.Contains(unmerged.Detail, "unmerged impact") {
 		t.Fatalf("unmerged dialog = %+v", unmerged)
 	}
 
-	remote := remoteBranchDeleteDialog(nil, app.RemoteBranchDeleteConfirmation{Remote: "origin", Name: "feature", Impact: "remote impact"})
+	remote := remoteBranchDeleteDialog(nil, app.Messages{}, app.RemoteBranchDeleteConfirmation{Remote: "origin", Name: "feature", Impact: "remote impact"})
 	check("remote branch", remote.DefaultButton, remote.CancelButton, remote.Buttons, remote.DestructiveButtons, "Delete")
 	if !strings.Contains(remote.Message, "origin/feature") || !strings.Contains(remote.Detail, "remote impact") {
 		t.Fatalf("remote dialog = %+v", remote)
@@ -63,18 +63,18 @@ func TestForcePushDialogsUseCancelAsDefault(t *testing.T) {
 	}
 
 	impact := "Force push main to origin and overwrite remote history. Cancel is the safe default."
-	plain := forcePushDialog(nil, app.ForcePushConfirmation{Remote: "origin", Branch: "main", Impact: impact})
+	plain := forcePushDialog(nil, app.Messages{}, app.ForcePushConfirmation{Remote: "origin", Branch: "main", Impact: impact})
 	check("plain force", plain.DefaultButton, plain.CancelButton, plain.Buttons, plain.DestructiveButtons, "Force Push")
 	if !strings.Contains(plain.Title, "overwrite remote history") || plain.Message != "Force push main to origin?" || plain.Detail != impact {
 		t.Fatalf("plain force dialog = %+v", plain)
 	}
 
-	upstream := forcePushDialog(nil, app.ForcePushConfirmation{Branch: "main", Impact: impact})
+	upstream := forcePushDialog(nil, app.Messages{}, app.ForcePushConfirmation{Branch: "main", Impact: impact})
 	if !strings.Contains(upstream.Message, "configured upstream") {
 		t.Fatalf("upstream force dialog message = %q", upstream.Message)
 	}
 
-	lease := forcePushWithLeaseDialog(nil, "origin", "main")
+	lease := forcePushWithLeaseDialog(nil, app.Messages{}, "origin", "main")
 	check("lease force", lease.DefaultButton, lease.CancelButton, lease.Buttons, lease.DestructiveButtons, "Force Push with Lease")
 	if lease.Message != "Force push main to origin with lease?" || !strings.Contains(lease.Detail, "lease rejects the push") {
 		t.Fatalf("lease force dialog = %+v", lease)
@@ -1408,7 +1408,7 @@ func TestNativeSidebarSelectionUsesPersistentControllerState(t *testing.T) {
 
 func TestStashDropAllDialogUsesCancelAsDefault(t *testing.T) {
 	confirmation := app.StashDropAllConfirmation{Count: 3, Impact: "Permanently delete all 3 stashes. This cannot be undone."}
-	dialog := stashDropAllDialog(nil, confirmation)
+	dialog := stashDropAllDialog(nil, app.Messages{}, confirmation)
 	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 {
 		t.Fatalf("defaults = button %d, cancel %d; want Cancel", dialog.DefaultButton, dialog.CancelButton)
 	}
@@ -1425,7 +1425,7 @@ func TestStashDropAllDialogUsesCancelAsDefault(t *testing.T) {
 
 func TestMergeFinishDialogUsesCancelAsDefault(t *testing.T) {
 	confirmation := app.MergeFinishConfirmation{Head: "abc123", Impact: "Finish the merge and create the merge commit from the staged resolutions."}
-	dialog := mergeFinishDialog(nil, confirmation)
+	dialog := mergeFinishDialog(nil, app.Messages{}, confirmation)
 	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 {
 		t.Fatalf("defaults = button %d, cancel %d; want Cancel", dialog.DefaultButton, dialog.CancelButton)
 	}
