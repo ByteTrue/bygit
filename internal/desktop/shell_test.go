@@ -284,3 +284,124 @@ func waitDesktopState(t *testing.T, controller *app.Controller, predicate func(a
 		}
 	}
 }
+
+type desktopTestSystem struct {
+	locale string
+	dark   bool
+}
+
+func (s desktopTestSystem) Locale() string  { return s.locale }
+func (s desktopTestSystem) DarkTheme() bool { return s.dark }
+
+func TestSavedTypographyReachesTheNativeEditor(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(),
+		System:    desktopTestSystem{locale: "en-US"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := app.Preferences{EditorFontSize: 18, EditorLineHeight: 1.8}
+	if err := controller.UpdatePreferences(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.OpenDocument(context.Background(), "note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if shell.editor == nil {
+		t.Fatal("document did not create an editor")
+	}
+	if got := shell.editor.Font.Size; got != 18 {
+		t.Fatalf("editor font size = %v, want 18", got)
+	}
+	if got := shell.editor.LineHeight; got != 1.8 {
+		t.Fatalf("editor line height = %v, want 1.8", got)
+	}
+}
+
+func TestLocalizedPreferencesAndCommandPaletteShareController(t *testing.T) {
+	configDir := t.TempDir()
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: configDir,
+		System:    desktopTestSystem{locale: "zh-Hans-CN"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if !tt.HasText("偏好设置") || !tt.HasText("命令") || !tt.HasText("打开项目…") {
+		t.Fatalf("welcome did not follow Simplified Chinese: %v", tt.Texts())
+	}
+	if err := tt.Click("偏好设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("编辑器排版") {
+		t.Fatalf("Preferences did not open localized typography settings: %v", tt.Texts())
+	}
+	shell.fontSize = "18"
+	shell.lineHeight = "1.8"
+	if err := tt.Click("存储"); err != nil {
+		t.Fatal(err)
+	}
+	if got := controller.Snapshot().Preferences; got.EditorFontSize != 18 || got.EditorLineHeight != 1.8 {
+		t.Fatalf("Preferences Save produced %+v", got)
+	}
+	reopened, err := app.NewControllerWithOptions(app.Options{ConfigDir: configDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Snapshot().Preferences; got.EditorFontSize != 18 || got.EditorLineHeight != 1.8 {
+		t.Fatalf("Preferences were not persisted: %+v", got)
+	}
+
+	if err := tt.Click("命令"); err != nil {
+		t.Fatal(err)
+	}
+	shell.query = "偏好"
+	tt.Frame()
+	if !tt.HasText("偏好设置") || tt.HasText("退出") {
+		t.Fatalf("localized command search returned %v", tt.Texts())
+	}
+	if err := tt.Click("偏好设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if shell.page != app.OpenPreferences {
+		t.Fatalf("executing filtered command opened %q, want Preferences", shell.page)
+	}
+}
+
+func TestChineseProjectChromeUsesControllerMessages(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(), System: desktopTestSystem{locale: "zh-CN"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	if !tt.HasText("资源管理器") || !tt.HasText("存储") || tt.HasText("Explorer") {
+		t.Fatalf("Project chrome did not follow Simplified Chinese: %v", tt.Texts())
+	}
+}
