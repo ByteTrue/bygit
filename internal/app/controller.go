@@ -121,6 +121,7 @@ type State struct {
 	StashChanges               []Change
 	Branches                   []Branch
 	CurrentBranch              string
+	Merge                      MergeState
 	History                    []HistoryCommit
 	HistoryPath                string
 	Version                    *FileVersion

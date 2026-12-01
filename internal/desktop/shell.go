@@ -54,6 +54,13 @@ type shell struct {
 	commitAmend           bool
 	commitNoVerify        bool
 	commitRunning         bool
+	mergeRevision         string
+	mergeVisible          bool
+	mergeFFOnly           bool
+	mergeNoFF             bool
+	mergeSquash           bool
+	mergeNoVerify         bool
+	mergeRunning          bool
 	stashMessage          string
 	stashStagedOnly       bool
 	stashIncludeUntracked bool
