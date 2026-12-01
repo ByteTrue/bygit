@@ -5,34 +5,54 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
+	"strings"
 	"sync"
 )
 
-// SidebarEntry is the project browser currently selected in the sidebar.
-type SidebarEntry uint8
+type Sidebar string
 
 const (
-	Explorer SidebarEntry = iota
-	SourceControl
+	SidebarExplorer      Sidebar = "Explorer"
+	SidebarSourceControl Sidebar = "SourceControl"
 )
 
-// SourceControlState is the application state used by the Native UI.
-type SourceControlState struct {
-	ProjectRoot  string
-	Sidebar      SidebarEntry
+type Project struct {
+	Root string
+	Name string
+}
+
+type Entry struct {
+	Path      string
+	Name      string
+	Directory bool
+	Children  []Entry
+}
+
+type Document struct {
+	Path  string
+	Name  string
+	Text  string
+	Dirty bool
+}
+
+type State struct {
+	Project      Project
+	Sidebar      Sidebar
+	Entries      []Entry
+	Document     Document
 	IsRepository bool
 	Loading      bool
 	Changes      []Change
 	Selected     *Change
 	Diff         *DiffView
 	DiffLoading  bool
+	Notification *Notification
 }
 
-// Controller owns Project behavior. The UI and behavior tests share this seam.
 type Controller struct {
 	mu            sync.RWMutex
-	state         SourceControlState
+	state         State
+	savedText     string
 	closed        bool
 	statusVersion uint64
 	diffVersion   uint64
@@ -42,200 +62,145 @@ type Controller struct {
 	wg            sync.WaitGroup
 }
 
-// OpenProject opens one local directory without requiring a Git repository.
-func OpenProject(root string) (*Controller, error) {
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return nil, fmt.Errorf("open project: %w", err)
-	}
-	info, err := os.Stat(absolute)
-	if err != nil {
-		return nil, fmt.Errorf("open project: %w", err)
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("open project: %s is not a directory", absolute)
-	}
+func NewController() *Controller {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Controller{
-		state:   SourceControlState{ProjectRoot: absolute, Sidebar: Explorer},
-		updates: make(chan struct{}, 1),
-		ctx:     ctx,
-		cancel:  cancel,
-	}, nil
+		state: State{Sidebar: SidebarExplorer}, updates: make(chan struct{}, 1),
+		ctx: ctx, cancel: cancel,
+	}
 }
 
-// SourceControlState returns a snapshot safe to read from any goroutine.
-func (c *Controller) SourceControlState() SourceControlState {
+func (c *Controller) Snapshot() State {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	state := c.state
-	state.Changes = slices.Clone(c.state.Changes)
-	if c.state.Selected != nil {
-		selected := *c.state.Selected
-		state.Selected = &selected
-	}
-	state.Diff = cloneDiff(c.state.Diff)
-	return state
+	return cloneState(c.state)
 }
 
-// Updates signals a new state snapshot. The channel is coalescing and never blocks a worker.
-func (c *Controller) Updates() <-chan struct{} {
-	return c.updates
-}
-
-// RefreshSourceControl reads real Git status without blocking the UI event loop.
-func (c *Controller) RefreshSourceControl() {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return
+func (c *Controller) OpenProject(ctx context.Context, path string) error {
+	root, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("resolve project path: %w", err)
 	}
-	c.statusVersion++
-	version := c.statusVersion
-	root := c.state.ProjectRoot
-	c.state.Loading = true
-	c.mu.Unlock()
-	c.signal()
-
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
-		result, commandErr := runGit(c.ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-		changes, parseErr := parseGitStatus(result.stdout)
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.closed || version != c.statusVersion {
-			return
-		}
-		c.state.Loading = false
-		c.state.IsRepository = commandErr == nil && parseErr == nil
-		if commandErr == nil && parseErr == nil {
-			c.state.Changes = changes
-		}
-		c.signalLocked()
-	}()
-}
-
-// SelectChange asynchronously loads the selected file's real Git diff.
-func (c *Controller) SelectChange(change Change) {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return
+	info, err := os.Stat(root)
+	if err != nil {
+		return fmt.Errorf("open project: %w", err)
 	}
-	found := false
-	for _, candidate := range c.state.Changes {
-		if candidate == change {
-			found = true
-			break
-		}
+	if !info.IsDir() {
+		return fmt.Errorf("open project: %s is not a directory", root)
 	}
-	if !found {
-		c.mu.Unlock()
-		return
+	entries, err := scanDirectory(ctx, root, "")
+	if err != nil {
+		return err
 	}
-	selected := change
-	c.state.Selected = &selected
-	c.startDiffLoadLocked(false, 3)
-	c.mu.Unlock()
-	c.signal()
-}
-
-// startDiffLoadLocked starts one generation of background work. c.mu must be held.
-func (c *Controller) startDiffLoadLocked(ignoreWhitespace bool, contextLines int) {
-	c.diffVersion++
-	version := c.diffVersion
-	root := c.state.ProjectRoot
-	change := *c.state.Selected
-	c.state.Diff = nil
-	c.state.DiffLoading = true
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
-		diff, err := loadDiff(c.ctx, root, change, ignoreWhitespace, contextLines)
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.closed || version != c.diffVersion {
-			return
-		}
-		c.state.DiffLoading = false
-		if err == nil {
-			c.state.Diff = diff
-		}
-		c.signalLocked()
-	}()
-}
-
-// ToggleIgnoreWhitespace reloads the selected file using real Git whitespace semantics.
-func (c *Controller) ToggleIgnoreWhitespace() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed || c.state.Selected == nil || c.state.Diff == nil {
-		return
-	}
-	c.startDiffLoadLocked(!c.state.Diff.IgnoreWhitespace, c.state.Diff.ContextLines)
-	c.signalLocked()
-}
-
-// ExpandDiffContext reveals the selected file beyond the default three context lines.
-func (c *Controller) ExpandDiffContext() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || c.state.Selected == nil || c.state.Diff == nil || c.state.Diff.ContextLines > 3 {
-		return
-	}
-	c.startDiffLoadLocked(c.state.Diff.IgnoreWhitespace, 1_000_000)
-	c.signalLocked()
-}
-
-// SetDiffLayout changes presentation without rerunning Git.
-func (c *Controller) SetDiffLayout(layout DiffLayout) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || c.state.Diff == nil {
-		return
-	}
-	c.state.Diff.Layout = layout
-	c.signalLocked()
-}
-
-func (c *Controller) signal() {
-	select {
-	case c.updates <- struct{}{}:
-	default:
-	}
-}
-
-func (c *Controller) signalLocked() {
-	select {
-	case c.updates <- struct{}{}:
-	default:
-	}
-}
-
-func (c *Controller) ShowSourceControl() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.state.Sidebar = SourceControl
-}
-
-func (c *Controller) ShowExplorer() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.state.Sidebar = Explorer
-}
-
-// Close releases background work associated with the Project.
-func (c *Controller) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return nil
-	}
-	c.closed = true
-	c.cancel()
-	c.mu.Unlock()
-	c.wg.Wait()
-	c.mu.Lock()
+	c.state.Project = Project{Root: root, Name: filepath.Base(root)}
+	c.state.Sidebar = SidebarExplorer
+	c.state.Entries = entries
+	c.state.Document = Document{}
+	c.resetSourceControlLocked()
+	c.savedText = ""
 	return nil
+}
+
+func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
+	c.mu.RLock()
+	root := c.state.Project.Root
+	c.mu.RUnlock()
+	if root == "" {
+		return fmt.Errorf("open document: no project is open")
+	}
+	clean := filepath.Clean(filepath.FromSlash(relative))
+	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("open document: path %q is outside the Project root", relative)
+	}
+	path := filepath.Join(root, clean)
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", relative, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.state.Document = Document{
+		Path: filepath.ToSlash(relative),
+		Name: filepath.Base(relative),
+		Text: string(contents),
+	}
+	c.savedText = string(contents)
+	return nil
+}
+
+func (c *Controller) EditDocument(text string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Document.Path == "" {
+		return fmt.Errorf("edit document: no document is open")
+	}
+	c.state.Document.Text = text
+	c.state.Document.Dirty = text != c.savedText
+	return nil
+}
+
+func (c *Controller) SaveDocument(ctx context.Context) error {
+	c.mu.RLock()
+	root := c.state.Project.Root
+	document := c.state.Document
+	c.mu.RUnlock()
+	if document.Path == "" {
+		return fmt.Errorf("save document: no document is open")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	path := filepath.Join(root, filepath.FromSlash(document.Path))
+	if err := os.WriteFile(path, []byte(document.Text), 0o644); err != nil {
+		return fmt.Errorf("save document %s: %w", document.Path, err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Document.Path == document.Path {
+		c.savedText = document.Text
+		c.state.Document.Dirty = c.state.Document.Text != document.Text
+	}
+	return nil
+}
+
+func scanDirectory(ctx context.Context, root, relative string) ([]Entry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(root, filepath.FromSlash(relative))
+	items, err := os.ReadDir(path)
+	if err != nil {
+		return nil, fmt.Errorf("read project directory %s: %w", relative, err)
+	}
+	entries := make([]Entry, 0, len(items))
+	for _, item := range items {
+		if !item.IsDir() {
+			continue
+		}
+		entryPath := item.Name()
+		if relative != "" {
+			entryPath = relative + "/" + item.Name()
+		}
+		children, err := scanDirectory(ctx, root, entryPath)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, Entry{Path: entryPath, Name: item.Name(), Directory: true, Children: children})
+	}
+	for _, item := range items {
+		if item.IsDir() {
+			continue
+		}
+		entryPath := item.Name()
+		if relative != "" {
+			entryPath = relative + "/" + item.Name()
+		}
+		entries = append(entries, Entry{Path: entryPath, Name: item.Name()})
+	}
+	return entries, nil
 }
