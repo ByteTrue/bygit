@@ -672,3 +672,191 @@ func TestCommitOptionsComposeWithHooksAmendAndNoVerify(t *testing.T) {
 		t.Fatalf("recovered hook order = %q, want only post-commit", got)
 	}
 }
+
+func TestUndoMergeCommitRejectsStaleAndTamperedConfirmations(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "base.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	mainBranch := strings.TrimSpace(git(t, root, "symbolic-ref", "--short", "HEAD"))
+	git(t, root, "checkout", "-b", "feature")
+	writeFile(t, root, "feature.txt", "feature\n")
+	git(t, root, "add", "feature.txt")
+	git(t, root, "commit", "-m", "feature")
+	git(t, root, "checkout", mainBranch)
+	git(t, root, "merge", "--no-ff", "feature", "-m", "merge feature")
+	mergeHead := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	firstParent := strings.TrimSpace(git(t, root, "rev-parse", "HEAD^1"))
+
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	first, err := controller.RequestUndoCommit(context.Background())
+	if err != nil || !first.Merge {
+		t.Fatalf("first request = %+v, %v", first, err)
+	}
+
+	tampered := first
+	tampered.Head = firstParent
+	if err := controller.ConfirmUndoCommit(context.Background(), tampered); err == nil {
+		t.Fatal("confirmation with a tampered HEAD was accepted")
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != mergeHead {
+		t.Fatalf("tampered confirmation moved HEAD to %s", got)
+	}
+
+	second, err := controller.RequestUndoCommit(context.Background())
+	if err != nil {
+		t.Fatalf("second request: %v", err)
+	}
+	if first == second {
+		t.Fatal("second request reused the previous confirmation nonce")
+	}
+	if err := controller.ConfirmUndoCommit(context.Background(), first); err == nil {
+		t.Fatal("stale confirmation was accepted after a new request")
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != mergeHead {
+		t.Fatalf("stale confirmation moved HEAD to %s", got)
+	}
+
+	git(t, root, "commit", "--allow-empty", "-m", "advance HEAD")
+	advanced := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	err = controller.ConfirmUndoCommit(context.Background(), second)
+	if err == nil || !strings.Contains(err.Error(), "HEAD changed") {
+		t.Fatalf("changed-HEAD confirmation error = %v", err)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != advanced {
+		t.Fatalf("changed-HEAD confirmation moved HEAD to %s", got)
+	}
+
+	git(t, root, "reset", "--hard", mergeHead)
+	fresh, err := controller.RequestUndoCommit(context.Background())
+	if err != nil {
+		t.Fatalf("fresh request: %v", err)
+	}
+	if err := controller.ConfirmUndoCommit(context.Background(), fresh); err != nil {
+		t.Fatalf("fresh confirmation: %v", err)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != firstParent {
+		t.Fatalf("confirmed merge undo HEAD = %s, want first parent %s", got, firstParent)
+	}
+	if got := git(t, root, "show", ":feature.txt"); got != "feature\n" {
+		t.Fatalf("confirmed merge undo index = %q, want the merge result staged", got)
+	}
+}
+
+func TestConfirmUndoCommitIsClearedOnProjectChange(t *testing.T) {
+	rootA := t.TempDir()
+	git(t, rootA, "init")
+	git(t, rootA, "config", "user.name", "bygit tests")
+	git(t, rootA, "config", "user.email", "tests@example.invalid")
+	writeFile(t, rootA, "base.txt", "base\n")
+	git(t, rootA, "add", ".")
+	git(t, rootA, "commit", "-m", "base")
+	mainBranch := strings.TrimSpace(git(t, rootA, "symbolic-ref", "--short", "HEAD"))
+	git(t, rootA, "checkout", "-b", "feature")
+	writeFile(t, rootA, "feature.txt", "feature\n")
+	git(t, rootA, "add", "feature.txt")
+	git(t, rootA, "commit", "-m", "feature")
+	git(t, rootA, "checkout", mainBranch)
+	git(t, rootA, "merge", "--no-ff", "feature", "-m", "merge feature")
+	mergeHead := strings.TrimSpace(git(t, rootA, "rev-parse", "HEAD"))
+
+	rootB := filepath.Join(t.TempDir(), "clone")
+	git(t, rootA, "clone", rootA, rootB)
+
+	controller, err := app.OpenProject(rootA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	confirmation, err := controller.RequestUndoCommit(context.Background())
+	if err != nil || !confirmation.Merge {
+		t.Fatalf("request = %+v, %v", confirmation, err)
+	}
+
+	if err := controller.OpenProject(context.Background(), rootB); err != nil {
+		t.Fatalf("open cloned project: %v", err)
+	}
+	if err := controller.ConfirmUndoCommit(context.Background(), confirmation); err == nil {
+		t.Fatal("pending merge undo confirmation survived a project change")
+	}
+	if got := strings.TrimSpace(git(t, rootB, "rev-parse", "HEAD")); got != mergeHead {
+		t.Fatalf("project change accepted a stale confirmation; clone HEAD = %s", got)
+	}
+}
+
+func TestCommitOptionsComposeWithSuccessfulHooks(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "tracked.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+
+	marker := filepath.Join(root, ".git", "hook-order")
+	hooks := map[string]string{
+		"pre-commit":  fmt.Sprintf("#!/bin/sh\nprintf 'pre-commit\\n' >> %q\n", marker),
+		"commit-msg":  fmt.Sprintf("#!/bin/sh\nprintf 'commit-msg\\n' >> %q\n", marker),
+		"post-commit": fmt.Sprintf("#!/bin/sh\nprintf 'post-commit\\n' >> %q\n", marker),
+	}
+	for name, body := range hooks {
+		if err := os.WriteFile(filepath.Join(root, ".git", "hooks", name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, root, "tracked.txt", "working change\n")
+	writeFile(t, root, "untracked.txt", "untracked\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+
+	if err := controller.Commit(context.Background(), app.CommitOptions{Message: "hooked all signed", All: true, SignOff: true}); err != nil {
+		t.Fatalf("Commit All+SignOff with successful hooks: %v", err)
+	}
+	if got := string(mustReadFile(t, marker)); got != "pre-commit\ncommit-msg\npost-commit\n" {
+		t.Fatalf("hook order = %q, want pre-commit, commit-msg, post-commit", got)
+	}
+	if got := git(t, root, "show", "HEAD:tracked.txt"); got != "working change\n" {
+		t.Fatalf("hooked commit-all blob = %q", got)
+	}
+	if got := git(t, root, "status", "--porcelain=v1", "--untracked-files=all"); got != "?? untracked.txt\n" {
+		t.Fatalf("hooked commit-all status = %q", got)
+	}
+	trailer := "Signed-off-by: bygit tests <tests@example.invalid>"
+	body := git(t, root, "log", "-1", "--format=%B")
+	if !strings.HasSuffix(strings.TrimRight(body, "\n"), trailer) {
+		t.Fatalf("hooked signed body = %q", body)
+	}
+
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "tracked.txt", "amended working change\n")
+	amend := app.CommitOptions{Message: "hooked amended signed", Amend: true, All: true, Empty: true, SignOff: true}
+	if err := controller.Commit(context.Background(), amend); err != nil {
+		t.Fatalf("Commit Amend+All+Empty+SignOff with successful hooks: %v", err)
+	}
+	if got := string(mustReadFile(t, marker)); got != "pre-commit\ncommit-msg\npost-commit\n" {
+		t.Fatalf("amend hook order = %q, want pre-commit, commit-msg, post-commit", got)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-list", "--count", "HEAD")); got != "2" {
+		t.Fatalf("composed amend count = %s, want 2", got)
+	}
+	if got := git(t, root, "show", "HEAD:tracked.txt"); got != "amended working change\n" {
+		t.Fatalf("composed amend blob = %q", got)
+	}
+	body = git(t, root, "log", "-1", "--format=%B")
+	if !strings.HasSuffix(strings.TrimRight(body, "\n"), trailer) {
+		t.Fatalf("composed amended body = %q", body)
+	}
+}
