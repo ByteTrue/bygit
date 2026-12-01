@@ -106,7 +106,7 @@ func (c *Controller) SelectStash(stash Stash) {
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = true
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.wg.Add(1)
 	c.mu.Unlock()
 	c.signal()
@@ -120,7 +120,7 @@ func (c *Controller) SelectStash(stash Stash) {
 		}
 		c.state.DiffLoading = false
 		if err != nil {
-			c.state.Notification = &Notification{Summary: "Could not load " + stash.Reference, Detail: err.Error()}
+			c.publishNotificationLocked(&Notification{Summary: "Could not load " + stash.Reference, Detail: err.Error()}, notificationOperation)
 			return
 		}
 		c.state.StashChanges = changes
@@ -144,7 +144,7 @@ func (c *Controller) SelectStashChange(change Change) {
 	c.state.Version = nil
 	c.state.CommitDiff = nil
 	c.state.Selected = &selected
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.startStashDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.signalLocked()
 }
@@ -169,7 +169,7 @@ func (c *Controller) startStashDiffLoadLocked(ignoreWhitespace bool, contextLine
 		}
 		c.state.DiffLoading = false
 		if err != nil {
-			c.state.Notification = &Notification{Summary: "Could not load stash diff for " + change.Path, Detail: err.Error()}
+			c.publishNotificationLocked(&Notification{Summary: "Could not load stash diff for " + change.Path, Detail: err.Error()}, notificationOperation)
 		} else {
 			diff.Layout = c.diffLayout
 			c.state.Diff = diff
@@ -274,11 +274,11 @@ func (c *Controller) CreateStash(ctx context.Context, options StashOptions) erro
 		return err
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{
+	c.publishNotificationLocked(&Notification{
 		Summary: "Stash created",
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
-	}
+	}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -394,7 +394,7 @@ func (c *Controller) restoreStash(ctx context.Context, stash Stash, pop bool) er
 		summary = "Stash popped"
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: summary, Detail: strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr), Success: true}
+	c.publishNotificationLocked(&Notification{Summary: summary, Detail: strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr), Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -465,7 +465,7 @@ func (c *Controller) ConfirmDeleteStash(ctx context.Context, confirmation StashD
 		return err
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: "Stash deleted", Detail: strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr), Success: true}
+	c.publishNotificationLocked(&Notification{Summary: "Stash deleted", Detail: strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr), Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil

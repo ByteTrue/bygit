@@ -146,10 +146,10 @@ func (c *Controller) documentsAfterBranchSwitchLocked(root, canonicalRoot string
 	}
 	c.setActiveDocumentLocked(active)
 	if len(reloadErrors) > 0 {
-		c.state.Notification = &Notification{
+		c.publishNotificationLocked(&Notification{
 			Summary: "Some documents could not be reloaded after switching branches",
 			Detail:  strings.Join(reloadErrors, "\n"),
-		}
+		}, notificationOperation)
 	}
 }
 
