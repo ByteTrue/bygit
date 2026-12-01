@@ -124,8 +124,8 @@ func TestSourceControlMultiDiffBlameAndTagsUseSharedController(t *testing.T) {
 		t.Fatalf("UI created %q tag, want annotated", got)
 	}
 	tt.Frame()
-	if !tt.HasText("v1.0.0 · annotated · Release") {
-		t.Fatalf("tag metadata is not rendered: %v", tt.Texts())
+	if !tt.HasText("v1.0.0 · annotated · Release · " + changed[:7]) {
+		t.Fatalf("tag metadata with target commit is not rendered: %v", tt.Texts())
 	}
 	if err := tt.Click("Tag diff v1.0.0"); err != nil {
 		t.Fatalf("tag diff control missing: %v", tt.Texts())

@@ -60,7 +60,7 @@ func (c *Controller) ShowBlame(ctx context.Context, path string) error {
 	c.state.DiffLoading = false
 	c.state.Version = nil
 	c.state.CommitDiff = nil
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.mu.Unlock()
 	c.signal()
 	return nil

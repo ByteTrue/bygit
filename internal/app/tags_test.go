@@ -37,6 +37,9 @@ func TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags(t *testing.T) {
 	if err := controller.CreateTag(context.Background(), "v1.0.0", head, "must not replace"); err == nil {
 		t.Fatal("duplicate tag unexpectedly replaced a ref")
 	}
+	if notification := controller.Snapshot().Notification; notification == nil || notification.Success || !strings.Contains(notification.Summary, "v1.0.0") || strings.TrimSpace(notification.Detail) == "" {
+		t.Fatalf("duplicate tag diagnostic = %+v", notification)
+	}
 	if got := strings.TrimSpace(git(t, root, "rev-parse", "v1.0.0")); got != head {
 		t.Fatalf("duplicate create changed tag target to %q", got)
 	}
@@ -138,6 +141,11 @@ func TestRemoteTagOperationsAreExplicitAndConfirmed(t *testing.T) {
 	if err := controller.PushTag(context.Background(), "origin", "v1.0.0"); err != nil {
 		t.Fatalf("explicit tag push: %v", err)
 	}
+	controller.RefreshSourceControl()
+	refreshed := waitForSourceControl(t, controller, func(state app.SourceControlState) bool { return !state.Loading })
+	if refreshed.Notification == nil || !refreshed.Notification.Success || refreshed.Notification.Summary != "Pushed tag v1.0.0 to origin" {
+		t.Fatalf("Source Control refresh erased the tag push result: %+v", refreshed.Notification)
+	}
 	head := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
 	if got := strings.TrimSpace(git(t, remote, "rev-parse", "refs/tags/v1.0.0^{}")); got != head {
 		t.Fatalf("pushed tag target = %q, want %q", got, head)
@@ -162,4 +170,35 @@ func TestRemoteTagOperationsAreExplicitAndConfirmed(t *testing.T) {
 		t.Fatalf("remote tag was not deleted: %q", got)
 	}
 	git(t, root, "rev-parse", "--verify", "refs/tags/v1.0.0")
+}
+
+func TestInvalidTagReferencesAreDiagnosed(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", "note.txt")
+	git(t, root, "commit", "-m", "base")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	for _, name := range []string{"bad..name", "bad name", ""} {
+		if err := controller.CreateTag(context.Background(), name, "", ""); err == nil {
+			t.Fatalf("invalid tag name %q was accepted", name)
+		}
+		notification := controller.Snapshot().Notification
+		if notification == nil || notification.Success || strings.TrimSpace(notification.Detail) == "" {
+			t.Fatalf("invalid tag name %q diagnostic = %+v", name, notification)
+		}
+	}
+	if err := controller.PushTag(context.Background(), "origin", "bad..name"); err == nil {
+		t.Fatal("invalid tag name was pushed")
+	}
+	notification := controller.Snapshot().Notification
+	if notification == nil || notification.Success || strings.TrimSpace(notification.Detail) == "" {
+		t.Fatalf("invalid tag push diagnostic = %+v", notification)
+	}
 }

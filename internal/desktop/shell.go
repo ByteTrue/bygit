@@ -53,6 +53,8 @@ type shell struct {
 	projectPath            string
 	cloneSource            string
 	cloneDestination       string
+	cloneSubmodules        bool
+	projectWindowOpener    func(string)
 	restoredProject        string
 	closeDialogOpen        bool
 	pathInput              string
@@ -101,12 +103,13 @@ type shell struct {
 
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
-		controller: controller,
-		run:        func(fn func()) { go fn() },
-		update:     func(fn func()) { fn() },
-		expanded:   make(map[string]bool),
-		diffStates: make(map[string]*editor.DiffState),
-		diffTexts:  make(map[string]string),
+		controller:      controller,
+		run:             func(fn func()) { go fn() },
+		update:          func(fn func()) { fn() },
+		cloneSubmodules: true,
+		expanded:        make(map[string]bool),
+		diffStates:      make(map[string]*editor.DiffState),
+		diffTexts:       make(map[string]string),
 	}
 	s.confirmForcePush = func(remote, branch string) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -229,6 +232,13 @@ func (s *shell) ChooseProject() {
 
 func (s *shell) OpenProject(path string) {
 	s.openProject(path)
+}
+
+// SetProjectWindowOpener installs the host callback that creates an
+// independent Project window. The shell never opens a submodule inside the
+// parent Project or aggregates their Source Control changes.
+func (s *shell) SetProjectWindowOpener(open func(string)) {
+	s.projectWindowOpener = open
 }
 
 func (s *shell) Save() {
@@ -418,6 +428,7 @@ func (s *shell) welcome(c *ui.Context, messages app.Messages) {
 		ui.Text(c, "Clone a repository").Bold()
 		ui.TextInput(c.Key("clone-source"), &s.cloneSource).Label("Clone source").Placeholder("Repository URL or local path").Width(420)
 		ui.TextInput(c.Key("clone-destination"), &s.cloneDestination).Label("Clone destination").Placeholder("/path/to/new-project").Width(420)
+		ui.Checkbox(c, &s.cloneSubmodules, "Include submodules")
 		if ui.Button(c, "Clone and Open").Disabled(s.cloneSource == "" || s.cloneDestination == "").Clicked() {
 			s.cloneProject(s.cloneSource, s.cloneDestination)
 		}
@@ -621,11 +632,33 @@ func (s *shell) initializeProject(path string) {
 
 func (s *shell) cloneProject(source, destination string) {
 	s.run(func() {
-		if err := s.controller.CloneProject(context.Background(), source, destination); err != nil {
+		err := s.controller.CloneProjectWithOptions(context.Background(), app.CloneOptions{
+			Source:            source,
+			Destination:       destination,
+			RecurseSubmodules: s.cloneSubmodules,
+		})
+		if err != nil {
 			s.setError(err)
 			return
 		}
 		s.update(func() {})
+	})
+}
+
+func (s *shell) openSubmoduleProject(relative string) {
+	s.run(func() {
+		root, err := s.controller.SubmoduleProjectRoot(context.Background(), relative)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			if s.projectWindowOpener == nil {
+				s.err = fmt.Sprint(fmt.Errorf("opening %s in a new window is unavailable", relative))
+				return
+			}
+			s.projectWindowOpener(root)
+		})
 	})
 }
 

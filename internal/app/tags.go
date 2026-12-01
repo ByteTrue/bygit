@@ -36,7 +36,7 @@ func (c *Controller) ListTags(ctx context.Context) error {
 		return fmt.Errorf("list tags: Project changed")
 	}
 	c.state.Tags = tags
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -72,7 +72,7 @@ func (c *Controller) CreateTag(ctx context.Context, name, target, message string
 	c.mu.Lock()
 	if c.state.Project.Root == root && !c.closed {
 		c.state.Tags = tags
-		c.state.Notification = nil
+		c.clearNotificationLocked()
 	}
 	c.mu.Unlock()
 	c.signal()
@@ -146,7 +146,7 @@ func (c *Controller) ConfirmDeleteLocalTag(ctx context.Context, confirmation Loc
 	c.mu.Lock()
 	if c.state.Project.Root == root && !c.closed {
 		c.state.Tags = tags
-		c.state.Notification = nil
+		c.clearNotificationLocked()
 	}
 	c.mu.Unlock()
 	c.signal()
@@ -171,7 +171,7 @@ func (c *Controller) PushTag(ctx context.Context, remote, name string) error {
 		return c.publishGitError("Could not push tag "+name+" to "+remote, result, err)
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: "Pushed tag " + name + " to " + remote, Success: true}
+	c.publishNotificationLocked(&Notification{Summary: "Pushed tag " + name + " to " + remote, Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -227,7 +227,7 @@ func (c *Controller) ConfirmDeleteRemoteTag(ctx context.Context, confirmation Re
 		return c.publishGitError("Could not delete tag "+confirmation.Name+" from "+confirmation.Remote, result, err)
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: "Deleted tag " + confirmation.Name + " from " + confirmation.Remote, Success: true}
+	c.publishNotificationLocked(&Notification{Summary: "Deleted tag " + confirmation.Name + " from " + confirmation.Remote, Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil

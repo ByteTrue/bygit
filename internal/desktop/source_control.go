@@ -27,6 +27,27 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		if state.IsRepository {
 			ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
 			s.remoteControls(c, state)
+			if len(state.Submodules) > 0 {
+				ui.Text(c, "Submodules").FontSize(11).Bold().Padding(4, 2)
+				ui.Column(c).Gap(3).FillWidth().Children(func() {
+					for _, submodule := range state.Submodules {
+						submodule := submodule
+						ui.Text(c, submodule.Path).FontSize(11).Bold()
+						ui.Text(c, "Submodule: "+submodule.State.Label()).FontSize(10)
+						if submodule.Detail != "" {
+							ui.Text(c, submodule.Detail).FontSize(10).TextColor(t.TextMuted)
+						}
+						if submodule.Resolution != "" {
+							ui.Text(c, submodule.Resolution).FontSize(10).TextColor(t.TextMuted)
+						}
+						if submodule.State == app.SubmoduleClean || submodule.State == app.SubmoduleModified || submodule.State == app.SubmoduleConflicted {
+							if ui.Button(c.Key("open-submodule-"+submodule.Path), "Open as Project").Clicked() {
+								s.openSubmoduleProject(submodule.Path)
+							}
+						}
+					}
+				})
+			}
 			ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
 			ui.Row(c).Gap(6).Children(func() {
 				if ui.Button(c, "New Branch").Clicked() {
@@ -231,6 +252,9 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 								if tag.Subject != "" {
 									label += " · " + tag.Subject
 								}
+								if tag.TargetCommit != "" {
+									label += " · " + shortRevision(tag.TargetCommit)
+								}
 								ui.Text(c, label).FontSize(10)
 								ui.Row(c).Gap(3).Children(func() {
 									if ui.Button(c.Key("tag-diff-"+tag.Name), "Tag diff "+tag.Name).Clicked() {
@@ -290,9 +314,14 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					lastArea = change.Area
 				}
 				change := change
-				if ui.Button(c, change.Path).FillWidth().Clicked() {
-					s.controller.SelectChange(change)
-				}
+				ui.Row(c).Gap(4).Children(func() {
+					if ui.Button(c, change.Path).FillWidth().Clicked() {
+						s.controller.SelectChange(change)
+					}
+					if change.Submodule != app.SubmoduleNone && change.Submodule != app.SubmoduleClean {
+						ui.Text(c, "Submodule: "+change.Submodule.Label()).FontSize(10).TextColor(t.TextMuted)
+					}
+				})
 			}
 		})
 		if state.Loading {

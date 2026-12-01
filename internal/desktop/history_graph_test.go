@@ -1,9 +1,11 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -118,12 +120,10 @@ func TestHistoryGraphRendersLanesReferencesSelectionAndScroll(t *testing.T) {
 
 func TestLongHistoryLoadIsDispatchedWithoutBlockingTheUI(t *testing.T) {
 	root := t.TempDir()
-	for _, args := range [][]string{{"init"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"}, {"commit", "--allow-empty", "-m", "base"}} {
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"}} {
 		desktopGit(t, root, args...)
 	}
-	for i := 0; i < 40; i++ {
-		desktopGit(t, root, "commit", "--allow-empty", "-m", fmt.Sprintf("commit %d", i))
-	}
+	importLinearHistory(t, root, 5000)
 	controller := app.NewControllerWithStateDir(t.TempDir())
 	defer controller.Close()
 	if err := controller.OpenProject(context.Background(), root); err != nil {
@@ -161,13 +161,98 @@ func TestLongHistoryLoadIsDispatchedWithoutBlockingTheUI(t *testing.T) {
 		t.Fatalf("history load blocked the UI thread: %+v", history)
 	}
 	close(gate)
-	waitDesktopState(t, controller, func(state app.State) bool { return len(state.History) == 41 })
-	tt.Frame()
+	waitDesktopState(t, controller, func(state app.State) bool { return len(state.History) == 5000 })
 	state := controller.Snapshot()
-	if state.HistoryGraph == nil || len(state.HistoryGraph.Rows) != 41 || state.HistoryGraph.LaneCount != 1 {
-		t.Fatalf("long history graph = %+v", state.HistoryGraph)
+	if state.HistoryGraph == nil || len(state.HistoryGraph.Rows) != 5000 || state.HistoryGraph.LaneCount != 1 {
+		t.Fatalf("long history graph rows = %d, graph = %+v", len(state.History), state.HistoryGraph)
 	}
+	tt.Frame()
 	if !slices.Contains(tt.Texts(), "Commit Graph") {
 		t.Fatalf("long history graph is not rendered: %v", tt.Texts())
+	}
+}
+
+func importLinearHistory(t *testing.T, root string, commits int) {
+	t.Helper()
+	var stream bytes.Buffer
+	stream.WriteString("blob\nmark :1\ndata 5\nbase\n\n")
+	const baseTime int64 = 1700000000
+	firstSubject := "base"
+	fmt.Fprintf(&stream, "commit refs/heads/main\nmark :2\nauthor bygit tests <tests@example.invalid> %d +0000\ncommitter bygit tests <tests@example.invalid> %d +0000\ndata %d\n%s\nM 100644 :1 base.txt\n\n", baseTime, baseTime, len(firstSubject), firstSubject)
+	for i := 1; i < commits; i++ {
+		subject := fmt.Sprintf("commit %d", i)
+		stamp := baseTime + int64(i)
+		fmt.Fprintf(&stream, "commit refs/heads/main\nmark :%d\nauthor bygit tests <tests@example.invalid> %d +0000\ncommitter bygit tests <tests@example.invalid> %d +0000\ndata %d\n%s\nfrom :%d\n\n", i+2, stamp, stamp, len(subject), subject, i+1)
+	}
+	cmd := exec.Command("git", "fast-import", "--quiet")
+	cmd.Dir = root
+	cmd.Stdin = &stream
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git fast-import: %v: %s", err, output)
+	}
+	desktopGit(t, root, "reset", "--hard", "main")
+}
+
+func TestLargeMultiDiffLoadIsDispatchedWithoutBlockingTheUI(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"}} {
+		desktopGit(t, root, args...)
+	}
+	const files = 100
+	for i := 0; i < files; i++ {
+		name := fmt.Sprintf("file-%03d.txt", i)
+		if err := os.WriteFile(filepath.Join(root, name), []byte("base\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	desktopGit(t, root, "add", ".")
+	desktopGit(t, root, "commit", "-m", "base")
+	for i := 0; i < files; i++ {
+		name := fmt.Sprintf("file-%03d.txt", i)
+		if err := os.WriteFile(filepath.Join(root, name), []byte("base\nchanged\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1500, 1000)
+	tt.Frame()
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(state app.State) bool { return !state.Loading && len(state.Changes) == files })
+	tt.Frame()
+
+	gate := make(chan struct{})
+	started := make(chan struct{})
+	shell.run = func(fn func()) {
+		go func() {
+			close(started)
+			<-gate
+			fn()
+		}()
+	}
+	if err := tt.Click("Multi-Diff"); err != nil {
+		t.Fatalf("Multi-Diff control missing: %v", tt.Texts())
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("multi-diff load was not dispatched")
+	}
+	if multiDiff := controller.Snapshot().MultiDiff; multiDiff != nil {
+		t.Fatalf("multi-diff load blocked the UI thread: %+v", multiDiff)
+	}
+	close(gate)
+	waitDesktopState(t, controller, func(state app.State) bool { return state.MultiDiff != nil && len(state.MultiDiff.Files) == files })
+	tt.Frame()
+	if !tt.HasText(fmt.Sprintf("Multi-Diff · %d files", files)) {
+		t.Fatalf("large multi-diff is not rendered: %v", tt.Texts())
 	}
 }

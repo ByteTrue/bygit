@@ -57,7 +57,7 @@ func (c *Controller) ShowMultiDiff(ctx context.Context) error {
 	c.state.DiffLoading = false
 	c.state.Version = nil
 	c.state.CommitDiff = nil
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.mu.Unlock()
 	c.signal()
 	return nil
