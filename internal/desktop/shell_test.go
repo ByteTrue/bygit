@@ -1211,6 +1211,46 @@ func TestChineseProjectChromeUsesControllerMessages(t *testing.T) {
 	}
 }
 
+func TestChineseSmokeKeyPanelsAndDestructiveConfirmation(t *testing.T) {
+	root := t.TempDir()
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(), System: desktopTestSystem{locale: "zh-Hans-CN"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	tt := ui.NewTester(shell.view, 1000, 700)
+	tt.Frame()
+	for _, text := range []string{"资源管理器", "搜索", "源代码管理", "存储"} {
+		if !tt.HasText(text) {
+			t.Fatalf("Simplified Chinese chrome is missing %q: %v", text, tt.Texts())
+		}
+	}
+	if err := tt.Click("源代码管理"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, text := range []string{"源代码管理", "工作树", "远程", "正在读取 Git 状态…", "选择要审查的更改"} {
+		if !tt.HasText(text) {
+			t.Fatalf("Source Control panel is missing %q: %v", text, tt.Texts())
+		}
+	}
+	dialog := branchDeleteDialog(nil, controller.Snapshot().Messages, app.BranchDeleteConfirmation{Name: "feature"})
+	if dialog.Title != "删除分支？" || dialog.Message != "删除 feature？" {
+		t.Fatalf("destructive dialog = %+v", dialog)
+	}
+	if len(dialog.Buttons) != 2 || dialog.Buttons[0] != "取消" || dialog.Buttons[1] != "删除" {
+		t.Fatalf("destructive dialog buttons = %v", dialog.Buttons)
+	}
+	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 || len(dialog.DestructiveButtons) != 1 || dialog.DestructiveButtons[0] != 1 {
+		t.Fatalf("destructive dialog defaults = %+v", dialog)
+	}
+}
+
 func TestNativeTabsSwitchAndDirtyCloseConfirmation(t *testing.T) {
 	root := t.TempDir()
 	for name, text := range map[string]string{"a.txt": "alpha", "b.txt": "beta"} {

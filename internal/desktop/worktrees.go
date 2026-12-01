@@ -35,7 +35,7 @@ func (s *shell) worktreeControls(c *ui.Context) {
 			for _, worktree := range s.worktrees {
 				worktree := worktree
 				ui.Column(c).Gap(1).Children(func() {
-					if ui.Button(c.Key("select-worktree-"+worktree.Path), fmt.Sprintf(messages.Text(app.KeyWorktreeName), worktreeLabel(worktree))).FillWidth().Clicked() {
+					if ui.Button(c.Key("select-worktree-"+worktree.Path), fmt.Sprintf(messages.Text(app.KeyWorktreeName), worktreeLabel(worktree, messages))).FillWidth().Clicked() {
 						s.selectedWorktree = worktree.Path
 					}
 					ui.Text(c, worktree.Path).FontSize(10).TextColor(t.TextMuted)
@@ -62,12 +62,12 @@ func (s *shell) worktreeControls(c *ui.Context) {
 	})
 }
 
-func worktreeLabel(worktree app.Worktree) string {
+func worktreeLabel(worktree app.Worktree, messages app.Messages) string {
 	if worktree.Branch != "" {
 		return worktree.Branch
 	}
 	if worktree.Detached {
-		return "(detached " + shortRevision(worktree.Head) + ")"
+		return fmt.Sprintf(messages.Text(app.KeyDetachedWorktree), shortRevision(worktree.Head))
 	}
 	return filepath.Base(worktree.Path)
 }

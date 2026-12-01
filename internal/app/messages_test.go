@@ -1,6 +1,11 @@
 package app
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestMessageCatalogueHasMatchingNonEmptyKeys(t *testing.T) {
 	if len(englishMessages) != len(simplifiedChineseMessages) {
@@ -23,9 +28,36 @@ func TestMessageCatalogueHasMatchingNonEmptyKeys(t *testing.T) {
 	}
 }
 
+func TestMessageCatalogueHasNoUnusedKeys(t *testing.T) {
+	root := filepath.Join("..", "..")
+	var source strings.Builder
+	for _, directory := range []string{"internal/app", "internal/desktop"} {
+		entries, err := os.ReadDir(filepath.Join(root, directory))
+		if err != nil {
+			t.Fatalf("read %s: %v", directory, err)
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name == "messages.go" {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(root, directory, name))
+			if err != nil {
+				t.Fatalf("read %s/%s: %v", directory, name, err)
+			}
+			source.Write(data)
+		}
+	}
+	for key := range englishMessages {
+		if !strings.Contains(source.String(), string(key)) {
+			t.Errorf("message key %s is not referenced by production code", key)
+		}
+	}
+}
+
 func TestTextFallsBackToVisibleKeyAndZeroMessagesUseEnglish(t *testing.T) {
-	if got := Text(SimplifiedChinese, MessageKey("KeyMissing")); got != "KeyMissing" {
-		t.Fatalf("missing key = %q, want KeyMissing", got)
+	if got := Text(SimplifiedChinese, MessageKey("KeyDefinitelyMissing")); got != "KeyDefinitelyMissing" {
+		t.Fatalf("missing key = %q, want KeyDefinitelyMissing", got)
 	}
 	var messages Messages
 	if got := messages.Text(KeyPreferences); got != "Preferences" {

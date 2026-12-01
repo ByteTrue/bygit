@@ -215,6 +215,8 @@ const (
 	KeyStatusConflict                MessageKey = "KeyStatusConflict"
 	KeyStatusChanged                 MessageKey = "KeyStatusChanged"
 	KeyProjectSearch                 MessageKey = "KeyProjectSearch"
+	KeySearchMenu                    MessageKey = "KeySearchMenu"
+	KeyFindInProject                 MessageKey = "KeyFindInProject"
 	KeySearchQuery                   MessageKey = "KeySearchQuery"
 	KeySearchInProjectPlaceholder    MessageKey = "KeySearchInProjectPlaceholder"
 	KeyReplacement                   MessageKey = "KeyReplacement"
@@ -297,6 +299,7 @@ const (
 	KeyMergeEllipsis                 MessageKey = "KeyMergeEllipsis"
 	KeyRebaseOnto                    MessageKey = "KeyRebaseOnto"
 	KeyTargetBranchOrCommit          MessageKey = "KeyTargetBranchOrCommit"
+	KeyHeadOrCommit                  MessageKey = "KeyHeadOrCommit"
 	KeyCherryPickCommit              MessageKey = "KeyCherryPickCommit"
 	KeyCommitToApply                 MessageKey = "KeyCommitToApply"
 	KeyCherryPick                    MessageKey = "KeyCherryPick"
@@ -591,6 +594,8 @@ var englishMessages = map[MessageKey]string{
 	KeyStatusConflict:                "conflict",
 	KeyStatusChanged:                 "changed",
 	KeyProjectSearch:                 "Project Search",
+	KeySearchMenu:                    "Search",
+	KeyFindInProject:                 "Find in Project…",
 	KeySearchQuery:                   "Search query",
 	KeySearchInProjectPlaceholder:    "Search in Project",
 	KeyReplacement:                   "Replacement",
@@ -673,6 +678,7 @@ var englishMessages = map[MessageKey]string{
 	KeyMergeEllipsis:                 "Merge…",
 	KeyRebaseOnto:                    "Rebase onto",
 	KeyTargetBranchOrCommit:          "Target branch or commit",
+	KeyHeadOrCommit:                  "HEAD or commit",
 	KeyCherryPickCommit:              "Cherry-pick commit",
 	KeyCommitToApply:                 "Commit to apply",
 	KeyCherryPick:                    "Cherry Pick",
@@ -967,6 +973,8 @@ var simplifiedChineseMessages = map[MessageKey]string{
 	KeyStatusConflict:                "冲突",
 	KeyStatusChanged:                 "已更改",
 	KeyProjectSearch:                 "项目搜索",
+	KeySearchMenu:                    "搜索",
+	KeyFindInProject:                 "在项目中查找…",
 	KeySearchQuery:                   "搜索查询",
 	KeySearchInProjectPlaceholder:    "在项目中搜索",
 	KeyReplacement:                   "替换",
@@ -1049,6 +1057,7 @@ var simplifiedChineseMessages = map[MessageKey]string{
 	KeyMergeEllipsis:                 "合并…",
 	KeyRebaseOnto:                    "变基到",
 	KeyTargetBranchOrCommit:          "目标分支或提交",
+	KeyHeadOrCommit:                  "HEAD 或提交",
 	KeyCherryPickCommit:              "拣选提交",
 	KeyCommitToApply:                 "要应用的提交",
 	KeyCherryPick:                    "拣选",

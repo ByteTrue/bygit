@@ -293,8 +293,8 @@ func menuItems(messages app.Messages, mac bool, actions menuActions) []*mygo.Men
 	items = append(items,
 		&mygo.MenuItem{Label: messages.Text(app.KeyFile), Submenu: file},
 		&mygo.MenuItem{Role: mygo.RoleEditMenu},
-		&mygo.MenuItem{Label: "Search", Submenu: []*mygo.MenuItem{
-			{Label: "Find in Project…", Accelerator: "CmdOrCtrl+Shift+F", Click: menuClick(actions.search)},
+		&mygo.MenuItem{Label: messages.Text(app.KeySearchMenu), Submenu: []*mygo.MenuItem{
+			{Label: messages.Text(app.KeyFindInProject), Accelerator: "CmdOrCtrl+Shift+F", Click: menuClick(actions.search)},
 		}},
 		&mygo.MenuItem{Label: messages.Text(app.KeyCommands), Submenu: []*mygo.MenuItem{
 			{Label: messages.Text(app.KeyCommands), Accelerator: "CmdOrCtrl+Shift+P", Click: menuClick(actions.commands)},

@@ -271,7 +271,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					}
 					if s.showTags {
 						ui.TextInput(c.Key("tag-name"), &s.tagName).Label(messages.Text(app.KeyTagName)).Placeholder("v1.0.0").FillWidth()
-						ui.TextInput(c.Key("tag-target"), &s.tagTarget).Label(messages.Text(app.KeyTagTarget)).Placeholder("HEAD or commit").FillWidth()
+						ui.TextInput(c.Key("tag-target"), &s.tagTarget).Label(messages.Text(app.KeyTagTarget)).Placeholder(messages.Text(app.KeyHeadOrCommit)).FillWidth()
 						ui.TextInput(c.Key("tag-message"), &s.tagMessage).Label(messages.Text(app.KeyTagMessage)).Placeholder(messages.Text(app.KeyEmptyLightweight)).FillWidth()
 						ui.TextInput(c.Key("remote-name"), &s.remoteName).Label(messages.Text(app.KeyRemote)).Placeholder("origin").FillWidth()
 						pushRemote := strings.TrimSpace(s.remoteName)
