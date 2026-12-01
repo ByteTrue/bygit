@@ -173,6 +173,9 @@ func (c *Controller) openCommitDiff(ctx context.Context, commit, path string) er
 		c.mu.Unlock()
 		return fmt.Errorf("open commit diff: Project changed")
 	}
+	for i := range result.Files {
+		c.prepareDiffViewLocked(result.Files[i].Diff)
+	}
 	c.state.CommitDiff = result
 	c.state.Blame = nil
 	c.state.MultiDiff = nil
