@@ -23,6 +23,30 @@ type Notification struct {
 	Success bool
 }
 
+// notificationSource records which subsystem published State.Notification.
+// Background status refreshes are bookkeeping, so they may clear a status
+// error they own but must not erase an operation result that raced with them.
+type notificationSource uint8
+
+const (
+	notificationUnowned notificationSource = iota
+	notificationOperation
+	notificationStatus
+)
+
+// publishNotificationLocked replaces the notification and records its owner.
+// c.mu must be held.
+func (c *Controller) publishNotificationLocked(notification *Notification, source notificationSource) {
+	c.state.Notification = notification
+	c.notificationSource = source
+}
+
+// clearNotificationLocked removes any notification and its owner. c.mu must be held.
+func (c *Controller) clearNotificationLocked() {
+	c.state.Notification = nil
+	c.notificationSource = notificationUnowned
+}
+
 // OpenProject is a convenience constructor; the established Controller seam remains method-based.
 func OpenProject(root string) (*Controller, error) {
 	controller := NewController()
@@ -106,7 +130,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = false
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.state.ExternalChangeNotification = nil
 	c.state.Watching = false
 }
@@ -188,7 +212,9 @@ func (c *Controller) RefreshSourceControl() {
 			}
 			c.state.Branches = branches
 			c.state.CurrentBranch = currentBranch
-			c.state.Notification = nil
+			if c.notificationSource == notificationStatus {
+				c.clearNotificationLocked()
+			}
 		} else {
 			err := parseErr
 			if commandErr != nil {
@@ -196,7 +222,7 @@ func (c *Controller) RefreshSourceControl() {
 			} else if branchErr != nil {
 				err = branchErr
 			}
-			c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
+			c.publishNotificationLocked(&Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}, notificationStatus)
 		}
 		c.signalLocked()
 	}()
@@ -226,7 +252,7 @@ func (c *Controller) SelectChange(change Change) {
 	c.state.Selected = &selected
 	c.state.Version = nil
 	c.state.CommitDiff = nil
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.mu.Unlock()
 	c.signal()
@@ -252,7 +278,7 @@ func (c *Controller) startDiffLoadLocked(ignoreWhitespace bool, contextLines int
 		}
 		c.state.DiffLoading = false
 		if err != nil {
-			c.state.Notification = &Notification{Summary: fmt.Sprintf("Could not load diff for %s", change.Path), Detail: err.Error()}
+			c.publishNotificationLocked(&Notification{Summary: fmt.Sprintf("Could not load diff for %s", change.Path), Detail: err.Error()}, notificationOperation)
 		} else {
 			diff.Layout = c.diffLayout
 			c.state.Diff = diff
@@ -350,7 +376,7 @@ func (c *Controller) UnstageChange(ctx context.Context, change Change) error {
 func (c *Controller) publishGitError(summary string, result gitResult, commandErr error) error {
 	err := gitCommandError(result, commandErr)
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: summary, Detail: err.Error()}
+	c.publishNotificationLocked(&Notification{Summary: summary, Detail: err.Error()}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return err
@@ -384,13 +410,13 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 		if commandErr != nil {
 			err = gitCommandError(result, commandErr)
 		}
-		c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
+		c.publishNotificationLocked(&Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}, notificationStatus)
 		c.signalLocked()
 		return err
 	}
 	c.state.Changes = changes
 	c.state.Stashes = stashes
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
 		c.signalLocked()
 		return nil

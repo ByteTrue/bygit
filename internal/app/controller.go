@@ -171,6 +171,7 @@ type Controller struct {
 	browser              Browser
 	closed               bool
 	statusVersion        uint64
+	notificationSource   notificationSource
 	diffVersion          uint64
 	stashVersion         uint64
 	refreshVersion       uint64
