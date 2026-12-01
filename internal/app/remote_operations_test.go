@@ -470,7 +470,7 @@ func TestRenameRemoteRefreshesBranchUpstream(t *testing.T) {
 		return !state.Loading && len(state.Branches) > 0
 	})
 
-	if err := fixture.controller.RenameRemote(context.Background(), "origin", "backup"); err != nil {
+	if err := confirmRemoteChange(t, fixture.controller, app.RemoteChangeRename, "origin", "backup", ""); err != nil {
 		t.Fatal(err)
 	}
 	state := fixture.controller.SourceControlState()
@@ -495,7 +495,7 @@ func TestRemoveRemoteRefreshesDeletedUpstream(t *testing.T) {
 		return !state.Loading && len(state.Branches) > 0
 	})
 
-	if err := fixture.controller.RemoveRemote(context.Background(), "origin"); err != nil {
+	if err := confirmRemoteChange(t, fixture.controller, app.RemoteChangeRemove, "origin", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	state := fixture.controller.SourceControlState()
@@ -503,5 +503,85 @@ func TestRemoveRemoteRefreshesDeletedUpstream(t *testing.T) {
 		if branch.Current && branch.Upstream != "" {
 			t.Fatalf("deleted upstream remains = %q", branch.Upstream)
 		}
+	}
+}
+
+func TestSyncPullsRemoteChangesAndPushesLocalCommits(t *testing.T) {
+	fixture := newRemoteFixture(t)
+	writeFile(t, fixture.root, "local.txt", "local\n")
+	git(t, fixture.root, "add", "local.txt")
+	git(t, fixture.root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "local")
+	writeFile(t, fixture.seed, "remote.txt", "remote\n")
+	git(t, fixture.seed, "add", "remote.txt")
+	git(t, fixture.seed, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "remote")
+	git(t, fixture.seed, "push", "origin", "main")
+
+	if err := fixture.controller.Sync(context.Background()); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	for _, name := range []string{"local.txt", "remote.txt"} {
+		if _, err := os.Stat(filepath.Join(fixture.root, name)); err != nil {
+			t.Fatalf("merged %s: %v", name, err)
+		}
+	}
+	localHead := strings.TrimSpace(git(t, fixture.root, "rev-parse", "HEAD"))
+	remoteHead := strings.TrimSpace(git(t, fixture.remote, "rev-parse", "refs/heads/main"))
+	if remoteHead != localHead {
+		t.Fatalf("remote main = %s, local HEAD = %s", remoteHead, localHead)
+	}
+	state := fixture.controller.SourceControlState()
+	if state.Notification == nil || !state.Notification.Success || state.Notification.Summary != "Synced origin/main" {
+		t.Fatalf("sync notification = %+v", state.Notification)
+	}
+	if state.RemoteOperation != nil || state.Merge.InProgress {
+		t.Fatalf("sync left operation=%+v merge=%+v", state.RemoteOperation, state.Merge)
+	}
+}
+
+func TestRenamedRemoteIsUsedByFetchPullPush(t *testing.T) {
+	fixture := newRemoteFixture(t)
+	fixture.controller.RefreshSourceControl()
+	waitForSourceControl(t, fixture.controller, func(state app.SourceControlState) bool {
+		return !state.Loading && len(state.Branches) > 0
+	})
+	if err := confirmRemoteChange(t, fixture.controller, app.RemoteChangeRename, "origin", "backup", ""); err != nil {
+		t.Fatal(err)
+	}
+	fixture.commit("two\n", "two")
+	git(t, fixture.seed, "push", "origin", "main")
+	want := strings.TrimSpace(git(t, fixture.seed, "rev-parse", "HEAD"))
+
+	if err := fixture.controller.Fetch(context.Background(), "backup"); err != nil {
+		t.Fatalf("Fetch backup: %v", err)
+	}
+	if got := strings.TrimSpace(git(t, fixture.root, "rev-parse", "refs/remotes/backup/main")); got != want {
+		t.Fatalf("backup/main = %s, want %s", got, want)
+	}
+	if err := fixture.controller.Pull(context.Background()); err != nil {
+		t.Fatalf("Pull: %v", err)
+	}
+	contents, err := os.ReadFile(filepath.Join(fixture.root, "note.txt"))
+	if err != nil || string(contents) != "two\n" {
+		t.Fatalf("pulled contents = %q, %v", contents, err)
+	}
+	state := fixture.controller.SourceControlState()
+	if state.Notification == nil || !state.Notification.Success || state.Notification.Summary != "Pulled backup/main" {
+		t.Fatalf("pull notification = %+v", state.Notification)
+	}
+
+	writeFile(t, fixture.root, "local.txt", "local\n")
+	git(t, fixture.root, "add", "local.txt")
+	git(t, fixture.root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "local")
+	if err := fixture.controller.Push(context.Background(), app.PushOptions{}); err != nil {
+		t.Fatalf("Push after rename: %v", err)
+	}
+	localHead := strings.TrimSpace(git(t, fixture.root, "rev-parse", "HEAD"))
+	remoteHead := strings.TrimSpace(git(t, fixture.remote, "rev-parse", "refs/heads/main"))
+	if remoteHead != localHead {
+		t.Fatalf("remote main = %s, local HEAD = %s", remoteHead, localHead)
+	}
+	state = fixture.controller.SourceControlState()
+	if state.Notification == nil || !state.Notification.Success || state.Notification.Summary != "Pushed main to backup" {
+		t.Fatalf("push notification = %+v", state.Notification)
 	}
 }

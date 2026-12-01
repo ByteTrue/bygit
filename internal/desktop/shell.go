@@ -23,6 +23,7 @@ type shell struct {
 	confirmBranchDelete   func(app.BranchDeleteConfirmation) (bool, error)
 	confirmStashDelete    func(app.StashDeletionConfirmation) (bool, error)
 	confirmForcePush      func(string, string) (bool, error)
+	confirmRemoteChange   func(app.RemoteChange) (bool, error)
 	branchName            string
 	remotesExpanded       bool
 	remoteName            string
@@ -61,6 +62,13 @@ type shell struct {
 	commitAmend           bool
 	commitNoVerify        bool
 	commitRunning         bool
+	mergeRevision         string
+	mergeVisible          bool
+	mergeFFOnly           bool
+	mergeNoFF             bool
+	mergeSquash           bool
+	mergeNoVerify         bool
+	mergeRunning          bool
 	stashMessage          string
 	stashStagedOnly       bool
 	stashIncludeUntracked bool
@@ -96,6 +104,18 @@ func newShell(controller *app.Controller) *shell {
 			Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
 			Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
 			Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmRemoteChange = func(change app.RemoteChange) (bool, error) {
+		title := "Change remote configuration?"
+		if change.Kind == app.RemoteChangeRemove {
+			title = "Remove remote?"
+		}
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: title,
+			Message: remoteChangeMessage(change), Detail: change.Impact,
+			Buttons: []string{"Cancel", "Apply"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}

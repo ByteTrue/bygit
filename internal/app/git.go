@@ -104,10 +104,15 @@ func runGit(ctx context.Context, root string, args ...string) (gitResult, error)
 }
 
 func runGitInput(ctx context.Context, root, input string, args ...string) (gitResult, error) {
+	return runGitInputEnv(ctx, root, input, nil, args...)
+}
+
+func runGitInputEnv(ctx context.Context, root, input string, environment []string, args ...string) (gitResult, error) {
 	allArgs := append([]string{"--no-optional-locks"}, args...)
 	cmd := exec.CommandContext(ctx, "git", allArgs...)
 	cmd.Dir = root
-	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(cmd.Environ(), environment...)
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.Stdin = strings.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

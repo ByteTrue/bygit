@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,6 +57,7 @@ type DiffView struct {
 	Editable         bool
 	Dirty            bool
 	OldText          string
+	TheirsText       string
 	CurrentText      string
 	Hunks            []DiffHunk
 }
@@ -133,7 +135,10 @@ func loadDiffTexts(ctx context.Context, root string, change Change, diff *DiffVi
 	case Staged:
 		diff.OldText, err = readBlob("HEAD", change.OldPathOrPath(), change.Status == Added)
 	case Conflicts:
-		diff.OldText, err = readBlob(":2", change.Path, false)
+		diff.OldText, err = readBlob(":2", change.Path, true)
+		if err == nil {
+			diff.TheirsText, err = readBlob(":3", change.Path, true)
+		}
 	case Untracked:
 		diff.OldText = ""
 	}
@@ -154,10 +159,13 @@ func loadDiffTexts(ctx context.Context, root string, change Change, diff *DiffVi
 			return pathErr
 		}
 		contents, readErr := os.ReadFile(path)
-		if readErr != nil {
+		if errors.Is(readErr, os.ErrNotExist) && change.Area == Conflicts {
+			diff.CurrentText = ""
+		} else if readErr != nil {
 			return fmt.Errorf("read current text for %s: %w", change.Path, readErr)
+		} else {
+			diff.CurrentText = string(contents)
 		}
-		diff.CurrentText = string(contents)
 	}
 	if err != nil {
 		return fmt.Errorf("load current text for %s: %w", change.Path, err)
@@ -182,7 +190,7 @@ func gitCommandError(result gitResult, err error) error {
 	if detail == "" {
 		detail = err.Error()
 	}
-	return fmt.Errorf("%s failed: %s", result.command, detail)
+	return fmt.Errorf("%s failed: %s", redactCredentialText(result.command), redactCredentialText(detail))
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@(?: (.*))?$`)

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"bygit/internal/app"
@@ -9,6 +10,16 @@ import (
 )
 
 func (s *shell) remoteControls(c *ui.Context, state app.State) {
+	t := c.Theme()
+	current := state.CurrentBranch
+	upstream := currentUpstream(state)
+	if current != "" {
+		if upstream == "" {
+			ui.Text(c, "No upstream for "+current+"; choose a remote and branch, then Publish Branch.").FontSize(10).TextColor(t.TextMuted)
+		} else {
+			ui.Text(c, "Upstream: "+upstream).FontSize(10).TextColor(t.TextMuted)
+		}
+	}
 	if ui.Button(c, "Remotes").Clicked() {
 		s.remotesExpanded = !s.remotesExpanded
 	}
@@ -51,12 +62,42 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 		if ui.Button(c, "Push").Clicked() {
 			s.pushRemote()
 		}
+		if ui.Button(c, "Sync").Clicked() {
+			s.syncRemote()
+		}
 	})
+	if upstream == "" {
+		if ui.Button(c, "Publish Branch").Clicked() {
+			s.publishBranch()
+		}
+	}
 	if state.RemoteOperation != nil && state.RemoteOperation.Running {
 		ui.Text(c, state.RemoteOperation.Progress)
 		if ui.Button(c, "Cancel Remote Operation").Clicked() {
 			s.controller.CancelRemoteOperation()
 		}
+	}
+}
+
+func currentUpstream(state app.State) string {
+	for _, branch := range state.Branches {
+		if branch.Name == state.CurrentBranch {
+			return branch.Upstream
+		}
+	}
+	return ""
+}
+
+func remoteChangeMessage(change app.RemoteChange) string {
+	switch change.Kind {
+	case app.RemoteChangeSetURL:
+		return fmt.Sprintf("Change %s URL?", change.Name)
+	case app.RemoteChangeRename:
+		return fmt.Sprintf("Rename %s to %s?", change.Name, change.NewName)
+	case app.RemoteChangeRemove:
+		return fmt.Sprintf("Remove %s?", change.Name)
+	default:
+		return "Change remote configuration?"
 	}
 }
 
@@ -71,36 +112,41 @@ func (s *shell) addRemote() {
 	})
 }
 
-func (s *shell) setRemoteURL(name string) {
-	url := s.remoteURL
+func (s *shell) applyRemoteChange(kind app.RemoteChangeKind, name, newName, url string) {
 	s.run(func() {
-		if err := s.controller.SetRemoteURL(context.Background(), name, url); err != nil {
+		change, err := s.controller.RequestRemoteChange(context.Background(), kind, name, newName, url)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		confirmed, err := s.confirmRemoteChange(change)
+		if err != nil {
+			s.controller.CancelRemoteChange()
+			s.setError(err)
+			return
+		}
+		if !confirmed {
+			s.controller.CancelRemoteChange()
+			return
+		}
+		if err := s.controller.ConfirmRemoteChange(context.Background(), change); err != nil {
 			s.setError(err)
 			return
 		}
 		s.update(func() {})
 	})
+}
+
+func (s *shell) setRemoteURL(name string) {
+	s.applyRemoteChange(app.RemoteChangeSetURL, name, "", s.remoteURL)
 }
 
 func (s *shell) renameRemote(name string) {
-	newName := s.remoteName
-	s.run(func() {
-		if err := s.controller.RenameRemote(context.Background(), name, newName); err != nil {
-			s.setError(err)
-			return
-		}
-		s.update(func() { s.remoteName = "" })
-	})
+	s.applyRemoteChange(app.RemoteChangeRename, name, s.remoteName, "")
 }
 
 func (s *shell) removeRemote(name string) {
-	s.run(func() {
-		if err := s.controller.RemoveRemote(context.Background(), name); err != nil {
-			s.setError(err)
-			return
-		}
-		s.update(func() {})
-	})
+	s.applyRemoteChange(app.RemoteChangeRemove, name, "", "")
 }
 
 func (s *shell) fetchRemote(name string) {
@@ -123,6 +169,27 @@ func (s *shell) pullRemote() {
 	})
 }
 
+func (s *shell) syncRemote() {
+	s.run(func() {
+		if err := s.controller.Sync(context.Background()); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) publishBranch() {
+	options := app.PushOptions{Remote: s.remoteName, Branch: s.remoteBranch, SetUpstream: true}
+	s.run(func() {
+		if err := s.controller.Push(context.Background(), options); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() { s.remoteSetUpstream = false })
+	})
+}
+
 func (s *shell) pushRemote() {
 	options := app.PushOptions{
 		Remote: s.remoteName, Branch: s.remoteBranch,
@@ -138,7 +205,10 @@ func (s *shell) pushRemote() {
 			if remote == "" {
 				for _, candidate := range state.Branches {
 					if candidate.Name == state.CurrentBranch {
-						remote, _, _ = strings.Cut(candidate.Upstream, "/")
+						remote = candidate.UpstreamRemote
+						if remote == "" {
+							remote, _, _ = strings.Cut(candidate.Upstream, "/")
+						}
 					}
 				}
 			}

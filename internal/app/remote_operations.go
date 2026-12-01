@@ -49,6 +49,10 @@ func (c *Controller) Fetch(ctx context.Context, remote string) error {
 func (c *Controller) Pull(ctx context.Context) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
+	return c.pullLocked(ctx)
+}
+
+func (c *Controller) pullLocked(ctx context.Context) error {
 	c.mu.RLock()
 	root := c.state.Project.Root
 	canonicalRoot := c.resolvedRoot
@@ -70,7 +74,7 @@ func (c *Controller) Pull(ctx context.Context) error {
 		return fmt.Errorf("pull: save or discard unsaved changes before pulling: %s", strings.Join(unsaved, ", "))
 	}
 	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "pull", Remote: upstream, Branch: current, Running: true, Progress: "Pulling " + upstream + "…"})
-	result, err := c.runRemoteGit(operationCtx, root, "pull", "--progress", "--no-edit", "--")
+	result, err := c.runRemoteGit(operationCtx, root, "pull", "--progress", "--no-edit", "--no-rebase", "--")
 	canceled := operationCtx.Err()
 	finish()
 	if err != nil {
@@ -113,23 +117,60 @@ type PushOptions struct {
 	ForceWithLease bool
 }
 
+// Sync explicitly pulls and then pushes the configured upstream.
+func (c *Controller) Sync(ctx context.Context) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	if err := c.pullLocked(ctx); err != nil {
+		return err
+	}
+	result, err := c.pushLocked(ctx, PushOptions{})
+	if err != nil {
+		return err
+	}
+	c.mu.RLock()
+	root := c.state.Project.Root
+	current := c.state.CurrentBranch
+	c.mu.RUnlock()
+	branches, _, branchErr := readBranches(ctx, root)
+	if branchErr != nil {
+		return branchErr
+	}
+	upstream := current
+	for _, branch := range branches {
+		if branch.Name == current && branch.Upstream != "" {
+			upstream = branch.Upstream
+		}
+	}
+	c.publishRemoteSuccess("Synced "+upstream, result)
+	return nil
+}
+
 // Push explicitly publishes commits, using --force-with-lease only when requested.
 func (c *Controller) Push(ctx context.Context, options PushOptions) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
+	_, err := c.pushLocked(ctx, options)
+	return err
+}
+
+func (c *Controller) pushLocked(ctx context.Context, options PushOptions) (gitResult, error) {
 	c.mu.RLock()
 	root := c.state.Project.Root
 	c.mu.RUnlock()
 	branches, current, err := readBranches(ctx, root)
 	if err != nil {
-		return err
+		return gitResult{}, err
 	}
 	remote, branch := options.Remote, options.Branch
 	upstreamConfigured := false
 	if remote == "" {
 		for _, candidate := range branches {
 			if candidate.Name == current {
-				remote, _, _ = strings.Cut(candidate.Upstream, "/")
+				remote = candidate.UpstreamRemote
+				if remote == "" {
+					remote, _, _ = strings.Cut(candidate.Upstream, "/")
+				}
 				upstreamConfigured = candidate.Upstream != ""
 			}
 		}
@@ -137,7 +178,7 @@ func (c *Controller) Push(ctx context.Context, options PushOptions) error {
 	if options.Remote == "" && options.Branch == "" && !upstreamConfigured {
 		remotes, remoteErr := readRemotes(ctx, root)
 		if remoteErr != nil {
-			return remoteErr
+			return gitResult{}, remoteErr
 		}
 		names := make([]string, 0, len(remotes))
 		for _, candidate := range remotes {
@@ -152,7 +193,7 @@ func (c *Controller) Push(ctx context.Context, options PushOptions) error {
 		c.state.Notification = &Notification{Summary: "Push needs an upstream", Detail: err.Error()}
 		c.signalLocked()
 		c.mu.Unlock()
-		return err
+		return gitResult{}, err
 	}
 	if branch == "" {
 		branch = current
@@ -177,19 +218,19 @@ func (c *Controller) Push(ctx context.Context, options PushOptions) error {
 	finish()
 	if err != nil {
 		if canceled != nil {
-			return c.publishRemoteCancellation("Push canceled", result, err, canceled)
+			return result, c.publishRemoteCancellation("Push canceled", result, err, canceled)
 		}
-		return c.publishGitError("Could not push "+branch, result, err)
+		return result, c.publishGitError("Could not push "+branch, result, err)
 	}
 	if err := c.refreshBranches(ctx, root); err != nil {
-		return err
+		return result, err
 	}
 	summary := "Pushed " + branch
 	if remote != "" {
 		summary += " to " + remote
 	}
 	c.publishRemoteSuccess(summary, result)
-	return nil
+	return result, nil
 }
 
 type remoteStream struct {

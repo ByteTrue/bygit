@@ -34,6 +34,8 @@ func TestSourceControlRemoteManagementUsesSharedController(t *testing.T) {
 	shell := newShell(controller)
 	shell.run = func(fn func()) { fn() }
 	shell.update = func(fn func()) { fn() }
+	allowRemoteChange := true
+	shell.confirmRemoteChange = func(app.RemoteChange) (bool, error) { return allowRemoteChange, nil }
 	tt := ui.NewTester(shell.view, 1500, 1000)
 	tt.Frame()
 	if err := tt.Click("Source Control"); err != nil {
@@ -79,9 +81,16 @@ func TestSourceControlRemoteManagementUsesSharedController(t *testing.T) {
 	if got := strings.TrimSpace(desktopGit(t, root, "remote")); got != "upstream" {
 		t.Fatalf("UI renamed remotes = %q", got)
 	}
-	tt.Frame()
+	allowRemoteChange = false
 	if err := tt.Click("Remove upstream"); err != nil {
 		t.Fatalf("Remove upstream is missing: %v", err)
+	}
+	if got := strings.TrimSpace(desktopGit(t, root, "remote")); got != "upstream" {
+		t.Fatalf("declined confirmation removed remote = %q", got)
+	}
+	allowRemoteChange = true
+	if err := tt.Click("Remove upstream"); err != nil {
+		t.Fatal(err)
 	}
 	if got := strings.TrimSpace(desktopGit(t, root, "remote")); got != "" {
 		t.Fatalf("UI removal retained remotes = %q", got)
@@ -120,6 +129,7 @@ func TestSourceControlFetchPullPushAndForceConfirmationUseSharedController(t *te
 	shell := newShell(controller)
 	shell.run = func(fn func()) { fn() }
 	shell.update = func(fn func()) { fn() }
+	shell.confirmRemoteChange = func(app.RemoteChange) (bool, error) { return true, nil }
 	forceConfirmations := 0
 	allowForce := false
 	shell.confirmForcePush = func(remote, branch string) (bool, error) {
@@ -197,15 +207,24 @@ func TestSourceControlFetchPullPushAndForceConfirmationUseSharedController(t *te
 	desktopGit(t, root, "commit", "-m", "feature")
 	shell.remoteName = "origin"
 	shell.remoteBranch = "feature"
+	controller.RefreshSourceControl()
+	waitDesktopState(t, controller, func(state app.State) bool {
+		return state.CurrentBranch == "feature" && currentUpstream(state) == ""
+	})
 	tt.Frame()
-	if err := tt.Click("Set upstream"); err != nil {
-		t.Fatalf("Set upstream is missing: %v", err)
+	if !tt.HasText("No upstream for feature; choose a remote and branch, then Publish Branch.") {
+		t.Fatalf("missing publish guidance: %v", tt.Texts())
 	}
-	if err := tt.Click("Push"); err != nil {
-		t.Fatal(err)
+	if err := tt.Click("Publish Branch"); err != nil {
+		t.Fatalf("Publish Branch is missing: %v", err)
 	}
 	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")); got != "origin/feature" {
 		t.Fatalf("UI publish upstream = %q", got)
+	}
+	waitDesktopState(t, controller, func(state app.State) bool { return currentUpstream(state) == "origin/feature" })
+	tt.Frame()
+	if !tt.HasText("Upstream: origin/feature") {
+		t.Fatalf("published upstream relation is not visible: %v", tt.Texts())
 	}
 	if forceConfirmations != 2 {
 		t.Fatalf("ordinary publish requested force confirmation: %d", forceConfirmations)
