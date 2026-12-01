@@ -121,19 +121,36 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	return err
 }
 
+// CloneOptions describes one explicit system Git clone.
+type CloneOptions struct {
+	Source            string
+	Destination       string
+	RecurseSubmodules bool
+}
+
 // CloneProject clones the explicitly requested source and opens the new Project.
 func (c *Controller) CloneProject(ctx context.Context, source, destination string) error {
-	if source == "" {
+	return c.CloneProjectWithOptions(ctx, CloneOptions{Source: source, Destination: destination})
+}
+
+// CloneProjectWithOptions delegates clone and submodule checkout behavior to Git.
+func (c *Controller) CloneProjectWithOptions(ctx context.Context, options CloneOptions) error {
+	if options.Source == "" {
 		return errors.New("clone source is required")
 	}
-	if destination == "" {
+	if options.Destination == "" {
 		return errors.New("clone destination is required")
 	}
-	root, err := filepath.Abs(destination)
+	root, err := filepath.Abs(options.Destination)
 	if err != nil {
 		return fmt.Errorf("resolve clone destination: %w", err)
 	}
-	if _, err := c.git.run(ctx, "", "clone", "clone", "--", source, root); err != nil {
+	args := []string{"clone"}
+	if options.RecurseSubmodules {
+		args = append(args, "--recurse-submodules")
+	}
+	args = append(args, "--", options.Source, root)
+	if _, err := c.git.run(ctx, "", "clone", args...); err != nil {
 		return err
 	}
 	return c.OpenProject(ctx, filepath.Clean(root))

@@ -116,6 +116,7 @@ type State struct {
 	IsRepository               bool
 	Loading                    bool
 	Changes                    []Change
+	Submodules                 []Submodule
 	Stashes                    []Stash
 	SelectedStash              *Stash
 	StashChanges               []Change
