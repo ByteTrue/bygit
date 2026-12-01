@@ -28,6 +28,7 @@ type shell struct {
 	confirmRemoteTagDelete    func(app.RemoteTagDeleteConfirmation) (bool, error)
 	confirmPushAllTags        func(app.PushAllTagsConfirmation) (bool, error)
 	confirmForcePush          func(string, string) (bool, error)
+	confirmPlainForcePush     func(app.ForcePushConfirmation) (bool, error)
 	confirmRemoteChange       func(app.RemoteChange) (bool, error)
 	confirmWorktreeRemove     func(app.WorktreeRemoveConfirmation) (bool, error)
 	confirmUndoMerge          func(app.UndoCommitConfirmation) (bool, error)
@@ -154,6 +155,28 @@ func remoteBranchDeleteDialog(parent *mygo.Window, confirmation app.RemoteBranch
 	}
 }
 
+func forcePushWithLeaseDialog(parent *mygo.Window, remote, branch string) mygo.MessageOptions {
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Force push with lease?",
+		Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
+		Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
+		Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+}
+
+func forcePushDialog(parent *mygo.Window, confirmation app.ForcePushConfirmation) mygo.MessageOptions {
+	destination := confirmation.Remote
+	if destination == "" {
+		destination = "the configured upstream"
+	}
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Force push and overwrite remote history?",
+		Message: fmt.Sprintf("Force push %s to %s?", confirmation.Branch, destination),
+		Detail:  confirmation.Impact,
+		Buttons: []string{"Cancel", "Force Push"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+}
+
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
 		controller:      controller,
@@ -181,12 +204,11 @@ func newShell(controller *app.Controller) *shell {
 		return result.Button == 1, err
 	}
 	s.confirmForcePush = func(remote, branch string) (bool, error) {
-		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Force push with lease?",
-			Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
-			Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
-			Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
-		})
+		result, err := mygo.Dialog.Message(forcePushWithLeaseDialog(s.window, remote, branch))
+		return result.Button == 1, err
+	}
+	s.confirmPlainForcePush = func(confirmation app.ForcePushConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(forcePushDialog(s.window, confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmRemoteChange = func(change app.RemoteChange) (bool, error) {
