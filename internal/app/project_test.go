@@ -1,4 +1,4 @@
-package app
+package app_test
 
 import (
 	"context"
@@ -8,16 +8,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"bygit/internal/app"
 )
 
 func TestInitializeProjectMakesSourceControlAvailable(t *testing.T) {
 	root := t.TempDir()
-	controller := NewController()
+	controller := app.NewController()
 
-	project, err := controller.InitializeProject(context.Background(), root)
-	if err != nil {
+	if err := controller.InitializeProject(context.Background(), root); err != nil {
 		t.Fatalf("InitializeProject() error = %v", err)
 	}
+	project := controller.Snapshot().Project
 	if project.Root != root {
 		t.Errorf("Project.Root = %q, want %q", project.Root, root)
 	}
@@ -49,13 +51,13 @@ func TestCloneProjectOpensClonedRepository(t *testing.T) {
 	runGit(t, source, "commit", "-m", "initial")
 
 	destination := filepath.Join(t.TempDir(), "clone")
-	controller := NewController()
-	project, err := controller.CloneProject(context.Background(), source, destination)
-	if err != nil {
+	controller := app.NewController()
+	if err := controller.CloneProject(context.Background(), source, destination); err != nil {
 		t.Fatalf("CloneProject() error = %v", err)
 	}
+	project := controller.Snapshot().Project
 	if project.Root != destination || project.RepositoryRoot != destination {
-		t.Errorf("CloneProject() Project = %+v, want root and repository %q", project, destination)
+		t.Errorf("Project = %+v, want root and repository %q", project, destination)
 	}
 	contents, err := os.ReadFile(filepath.Join(destination, "README.md"))
 	if err != nil {
@@ -81,11 +83,11 @@ func TestOpenProjectFindsEnclosingRepositoryRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	controller := NewController()
-	project, err := controller.OpenProject(context.Background(), nested)
-	if err != nil {
+	controller := app.NewController()
+	if err := controller.OpenProject(context.Background(), nested); err != nil {
 		t.Fatalf("OpenProject() error = %v", err)
 	}
+	project := controller.Snapshot().Project
 	if project.Root != nested {
 		t.Errorf("Project.Root = %q, want selected directory %q", project.Root, nested)
 	}
@@ -106,19 +108,19 @@ func TestOpenProjectFindsEnclosingRepositoryRoot(t *testing.T) {
 
 func TestOpenOrdinaryDirectoryDoesNotInitializeRepository(t *testing.T) {
 	root := t.TempDir()
-	controller := NewController()
+	controller := app.NewController()
 
-	project, err := controller.OpenProject(context.Background(), root)
-	if err != nil {
+	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatalf("OpenProject() error = %v", err)
 	}
+	project := controller.Snapshot().Project
 	if project.IsRepository() {
 		t.Errorf("Project = %+v, want ordinary directory without repository", project)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".git")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf(".git Stat() error = %v, want not exist", err)
 	}
-	if _, err := controller.SourceControl(context.Background()); !errors.Is(err, ErrNotRepository) {
+	if _, err := controller.SourceControl(context.Background()); !errors.Is(err, app.ErrNotRepository) {
 		t.Errorf("SourceControl() error = %v, want ErrNotRepository", err)
 	}
 }
@@ -128,27 +130,27 @@ func TestFailedInitializeDoesNotOpenProjectAndReturnsGitDiagnostics(t *testing.T
 	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("not a repository"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	controller := NewController()
+	controller := app.NewController()
 
-	_, err := controller.InitializeProject(context.Background(), root)
+	err := controller.InitializeProject(context.Background(), root)
 	assertFailedCommandHasNoProject(t, controller, err, "init")
 }
 
 func TestFailedCloneDoesNotOpenProjectAndReturnsGitDiagnostics(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "missing-source")
 	destination := filepath.Join(t.TempDir(), "clone")
-	controller := NewController()
+	controller := app.NewController()
 
-	_, err := controller.CloneProject(context.Background(), source, destination)
+	err := controller.CloneProject(context.Background(), source, destination)
 	assertFailedCommandHasNoProject(t, controller, err, "clone")
 }
 
-func assertFailedCommandHasNoProject(t *testing.T, controller *Controller, err error, operation string) {
+func assertFailedCommandHasNoProject(t *testing.T, controller *app.Controller, err error, operation string) {
 	t.Helper()
 	if err == nil {
 		t.Fatal("Git command error = nil, want failure")
 	}
-	var commandError *CommandError
+	var commandError *app.CommandError
 	if !errors.As(err, &commandError) {
 		t.Fatalf("error type = %T, want *CommandError: %v", err, err)
 	}
@@ -161,8 +163,8 @@ func assertFailedCommandHasNoProject(t *testing.T, controller *Controller, err e
 	if !strings.Contains(err.Error(), commandError.Output) {
 		t.Errorf("error %q does not preserve Git output %q", err, commandError.Output)
 	}
-	if project, ok := controller.CurrentProject(); ok {
-		t.Errorf("CurrentProject() = %+v, true after failed Git command; want no Project", project)
+	if project := controller.Snapshot().Project; project.Root != "" {
+		t.Errorf("Project = %+v after failed Git command; want no Project", project)
 	}
 }
 
