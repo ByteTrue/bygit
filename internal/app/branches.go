@@ -105,6 +105,9 @@ func (c *Controller) reloadDocumentsAfterBranchSwitch(root, canonicalRoot string
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = false
+	c.mergeEditorVersion++
+	c.state.MergeEditor = nil
+	c.state.MergeEditorLoading = false
 	return c.saveSessionLocked()
 }
 

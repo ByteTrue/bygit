@@ -110,6 +110,13 @@ func (c *Controller) ContinueMerge(ctx context.Context) error {
 	if len(unsaved) > 0 {
 		return fmt.Errorf("continue merge: save or discard unsaved changes before continuing: %s", strings.Join(unsaved, ", "))
 	}
+	remaining, err := unmergedPaths(ctx, root)
+	if err != nil {
+		return err
+	}
+	if len(remaining) > 0 {
+		return fmt.Errorf("continue merge: resolve and stage conflicted files first: %s", strings.Join(remaining, ", "))
+	}
 	result, err := runGitInputEnv(ctx, root, "", []string{"GIT_EDITOR=true"}, "merge", "--continue")
 	if err != nil {
 		if refreshErr := c.refreshSourceControlNow(ctx, nil); refreshErr != nil {

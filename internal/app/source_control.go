@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -90,6 +91,11 @@ func cloneState(state State) State {
 		state.Selected = &selected
 	}
 	state.Diff = cloneDiff(state.Diff)
+	if state.MergeEditor != nil {
+		editor := *state.MergeEditor
+		editor.Conflicts = slices.Clone(state.MergeEditor.Conflicts)
+		state.MergeEditor = &editor
+	}
 	if state.Notification != nil {
 		notification := *state.Notification
 		state.Notification = &notification
@@ -124,6 +130,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.pendingRemoteChange = nil
 	c.statusVersion++
 	c.diffVersion++
+	c.mergeEditorVersion++
 	c.refreshVersion++
 	c.state.IsRepository = false
 	c.state.Loading = false
@@ -144,6 +151,8 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = false
+	c.state.MergeEditor = nil
+	c.state.MergeEditorLoading = false
 	c.clearNotificationLocked()
 	c.state.RemoteOperation = nil
 	c.state.ExternalChangeNotification = nil
@@ -224,6 +233,7 @@ func (c *Controller) RefreshSourceControl() {
 		c.state.IsRepository = commandErr == nil && parseErr == nil
 		if commandErr == nil && parseErr == nil && branchErr == nil && mergeErr == nil && operationErr == nil && remoteErr == nil {
 			c.state.Changes = changes
+			c.reconcileMergeEditorLocked()
 			c.state.Stashes = stashes
 			if c.state.SelectedStash != nil && !slices.Contains(stashes, *c.state.SelectedStash) {
 				c.stashVersion++
@@ -278,6 +288,23 @@ func (c *Controller) SelectChange(change Change) {
 	if !found {
 		c.mu.Unlock()
 		return
+	}
+	if c.state.MergeEditor != nil && c.state.MergeEditor.Path != change.Path {
+		if c.mergeEditorDirtyLocked() {
+			c.publishNotificationLocked(&Notification{
+				Summary: "Merge Editor has unsaved changes",
+				Detail:  "Save or discard the result for " + c.state.MergeEditor.Path + " before selecting another change.",
+			}, notificationOperation)
+			c.mu.Unlock()
+			c.signal()
+			return
+		}
+		c.mergeEditorVersion++
+		c.state.MergeEditor = nil
+		c.state.MergeEditorLoading = false
+	} else if c.state.MergeEditor == nil && c.state.MergeEditorLoading {
+		c.mergeEditorVersion++
+		c.state.MergeEditorLoading = false
 	}
 	selected := change
 	c.state.SelectedStash = nil
@@ -370,6 +397,17 @@ func (c *Controller) StageChange(ctx context.Context, change Change) error {
 	if dirty {
 		return fmt.Errorf("stage change: %s has unsaved edits; save or keep editing before staging", change.Path)
 	}
+	if change.Area == Conflicts {
+		if path, pathErr := projectPath(root, change.Path); pathErr != nil {
+			return pathErr
+		} else if contents, readErr := os.ReadFile(path); readErr == nil {
+			if _, hasMarkers := parseMergeConflicts(string(contents)); hasMarkers {
+				return fmt.Errorf("stage change: resolve conflict markers in %s before marking it resolved", change.Path)
+			}
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			return fmt.Errorf("stage change: read %s: %w", change.Path, readErr)
+		}
+	}
 	args := []string{"add", "-A", "--"}
 	if change.OldPath != "" {
 		args = append(args, change.OldPath)
@@ -458,6 +496,7 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 		return err
 	}
 	c.state.Changes = changes
+	c.reconcileMergeEditorLocked()
 	c.state.Merge = mergeState
 	c.state.Stashes = stashes
 	c.state.Operation = operation
@@ -571,6 +610,7 @@ func (c *Controller) EditDiff(text string) error {
 			}
 		}
 	}
+	c.refreshMergeEditorLocked(c.state.Document.Path)
 	return nil
 }
 

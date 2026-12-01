@@ -243,6 +243,12 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					s.deleteSelectedStash()
 				}
 			}
+			if state.Selected.Area == app.Conflicts {
+				disabled := state.MergeEditor != nil && state.MergeEditor.Path == state.Selected.Path
+				if ui.Button(c, "Merge Editor").Disabled(disabled).Clicked() {
+					s.openMergeEditor(*state.Selected)
+				}
+			}
 			if state.Diff == nil {
 				return
 			}
@@ -277,6 +283,14 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				}
 			}
 		})
+		if state.MergeEditorLoading {
+			ui.Text(c, "Loading Merge Editor…").Padding(12, 12).TextColor(t.TextMuted)
+			return
+		}
+		if state.MergeEditor != nil && state.MergeEditor.Path == state.Selected.Path {
+			s.mergeEditorPanel(c, state)
+			return
+		}
 		if state.DiffLoading {
 			ui.Text(c, "Loading diff…").Padding(12, 12).TextColor(t.TextMuted)
 			return

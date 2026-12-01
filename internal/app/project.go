@@ -278,6 +278,7 @@ func (c *Controller) editDocumentLocked(text string) error {
 	if c.markdown.document != nil {
 		c.refreshMarkdownLocked()
 	}
+	c.refreshMergeEditorLocked(c.state.Document.Path)
 	return nil
 }
 
@@ -349,6 +350,7 @@ func (c *Controller) activateDocumentLocked(path string, area ChangeArea, saved 
 		c.savedTexts[path] = saved
 	}
 	c.setActiveDocumentLocked(document)
+	c.refreshMergeEditorLocked(path)
 }
 
 func (c *Controller) completeSaveLocked(document Document) {

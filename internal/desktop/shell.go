@@ -61,6 +61,13 @@ type shell struct {
 	diffKey               string
 	diffStates            map[string]*editor.DiffState
 	diffTexts             map[string]string
+	mergeBase             *editor.State
+	mergeCurrent          *editor.State
+	mergeIncoming         *editor.State
+	mergeResult           *editor.State
+	mergeEditorPath       string
+	mergeEditorText       string
+	mergeEditorRunning    bool
 	commitMessage         string
 	commitAmend           bool
 	commitNoVerify        bool
