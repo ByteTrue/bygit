@@ -116,6 +116,9 @@ type State struct {
 	IsRepository               bool
 	Loading                    bool
 	Changes                    []Change
+	Stashes                    []Stash
+	SelectedStash              *Stash
+	StashChanges               []Change
 	Selected                   *Change
 	Diff                       *DiffView
 	DiffLoading                bool
@@ -141,6 +144,7 @@ type Controller struct {
 	savedTexts           map[string]string
 	drafts               map[documentKey]documentDraft
 	pendingDiscard       *DiscardConfirmation
+	pendingStashDeletion *StashDeletionConfirmation
 	diffLayout           DiffLayout
 	diffIgnoreWhitespace bool
 	diffContextLines     int
@@ -160,6 +164,7 @@ type Controller struct {
 	closed               bool
 	statusVersion        uint64
 	diffVersion          uint64
+	stashVersion         uint64
 	refreshVersion       uint64
 	updates              chan struct{}
 	ctx                  context.Context

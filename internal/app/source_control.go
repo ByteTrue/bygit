@@ -40,6 +40,12 @@ func (c *Controller) SourceControlState() State {
 func cloneState(state State) State {
 	state.Entries = cloneEntries(state.Entries)
 	state.Changes = slices.Clone(state.Changes)
+	state.Stashes = slices.Clone(state.Stashes)
+	state.StashChanges = slices.Clone(state.StashChanges)
+	if state.SelectedStash != nil {
+		selected := *state.SelectedStash
+		state.SelectedStash = &selected
+	}
 	if state.Selected != nil {
 		selected := *state.Selected
 		state.Selected = &selected
@@ -76,6 +82,10 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.IsRepository = false
 	c.state.Loading = false
 	c.state.Changes = nil
+	c.state.Stashes = nil
+	c.pendingStashDeletion = nil
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = false
@@ -129,6 +139,14 @@ func (c *Controller) RefreshSourceControl() {
 		defer c.wg.Done()
 		result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 		changes, parseErr := parseGitStatus(result.stdout)
+		var stashes []Stash
+		if commandErr == nil && parseErr == nil {
+			var stashErr error
+			stashes, stashErr = loadStashes(ctx, root)
+			if stashErr != nil {
+				parseErr = stashErr
+			}
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.closed || version != c.statusVersion {
@@ -138,6 +156,16 @@ func (c *Controller) RefreshSourceControl() {
 		c.state.IsRepository = commandErr == nil && parseErr == nil
 		if commandErr == nil && parseErr == nil {
 			c.state.Changes = changes
+			c.state.Stashes = stashes
+			if c.state.SelectedStash != nil && !slices.Contains(stashes, *c.state.SelectedStash) {
+				c.stashVersion++
+				c.diffVersion++
+				c.state.SelectedStash = nil
+				c.state.StashChanges = nil
+				c.state.Selected = nil
+				c.state.Diff = nil
+				c.state.DiffLoading = false
+			}
 			c.state.Notification = nil
 		} else {
 			err := parseErr
@@ -169,6 +197,8 @@ func (c *Controller) SelectChange(change Change) {
 		return
 	}
 	selected := change
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	c.state.Selected = &selected
 	c.state.Notification = nil
 	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
@@ -308,6 +338,14 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	c.mu.Unlock()
 	result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	changes, parseErr := parseGitStatus(result.stdout)
+	var stashes []Stash
+	if commandErr == nil && parseErr == nil {
+		var stashErr error
+		stashes, stashErr = loadStashes(ctx, root)
+		if stashErr != nil {
+			commandErr = stashErr
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if root != c.state.Project.Root || c.closed {
@@ -325,7 +363,14 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 		return err
 	}
 	c.state.Changes = changes
+	c.state.Stashes = stashes
 	c.state.Notification = nil
+	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
+		c.signalLocked()
+		return nil
+	}
+	c.state.SelectedStash = nil
+	c.state.StashChanges = nil
 	if preferred != nil {
 		for _, candidate := range changes {
 			matchesArea := candidate.Area == preferred.Area || (preferred.Area == WorkingTree && candidate.Area == Untracked)
