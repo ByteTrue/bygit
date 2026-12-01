@@ -17,7 +17,7 @@ other extension as part of the reference product.
 | Built-in Git extension version | 10.0.0 |
 | VS Code documentation commit | d4293d9dff92ac20e9efded4bb85fc2b0ed3d81a |
 | Documentation DateApproved | 11/25/2026 |
-| bygit branch | ticket/23-vscode-git-parity |
+| bygit branch | ticket/25-hunk-staging |
 | Host | macOS 27.0.1 (build 26A434), arm64 |
 | Go | go1.27.3 darwin/arm64 |
 | Git | 2.54.0 (Apple Git-157) |
@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 115 |
-| Difference | 26 |
+| Match, including Match (superset) | 119 |
+| Difference | 22 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -112,10 +112,10 @@ and line endings stay Git's responsibility.
 | D5 | Undo the repository first commit; files become untracked | staging-commits, Undo the last commit; commands.ts:2803 root path deletes HEAD then unstages | UndoCommit deletes HEAD for a root commit, resets the index, and leaves files untracked | internal/app/commit_test.go:351 TestUndoCommitRemovesRootCommitAndLeavesFilesUntracked | Match: fixed in this ticket |
 | D6 | Hook failure keeps the index and reports complete diagnostics | Built-in Git runs hooks and surfaces stdout/stderr | A failing hook keeps the index and publishes full command output | internal/app/commit_test.go:55 TestCommitHookFailureKeepsIndexAndPublishesCompleteDiagnostics | Match |
 | D7 | Commit with nothing staged fails like system Git | Built-in Git reports the Git error | The Controller returns the real git commit failure without inventing a commit | internal/app/commit_test.go:323 TestCommitWithoutStagedChangesFailsLikeSystemGit | Match |
-| D8 | Undo a merge commit asks for confirmation | commands.ts:2803-2827 asks before undoing a merge commit | UndoCommit soft-resets the merge commit without a separate merge-commit confirmation | No executable test: source audit of internal/app/commit.go; internal/app/commit_test.go:193 covers ordinary commits | Difference: a merge commit can be undone without the extra prompt |
-| D9 | Commit all tracked working-tree changes | package.json:382 git.commitAll | CommitOptions has Message, Amend, and NoVerify only; no commit-all | No executable test: source audit of internal/app/commit.go and CommitOptions | Difference: not implemented |
-| D10 | Create an empty commit | package.json:364 git.commitEmpty | CommitOptions has no empty or allow-empty option | No executable test: source audit of internal/app/commit.go | Difference: not implemented |
-| D11 | Create a signed-off commit | package.json:351 git.commitSigned | CommitOptions has no signoff option | No executable test: source audit of internal/app/commit.go | Difference: not implemented |
+| D8 | Undo a merge commit asks for confirmation | commands.ts:2803-2827 asks before undoing a merge commit | RequestUndoCommit reports the merge and its impact; UndoCommit refuses a merge and ConfirmUndoCommit checks the pending nonce and HEAD before resetting to the first parent. A pending confirmation is cleared when the Project changes. The native Source Control panel shows a separate destructive confirmation. | internal/app/commit_test.go:493 TestUndoMergeCommitRequiresSeparateConfirmation; internal/app/commit_test.go:676 TestUndoMergeCommitRejectsStaleAndTamperedConfirmations; internal/app/commit_test.go:754 TestConfirmUndoCommitIsClearedOnProjectChange; internal/desktop/commit_test.go:153 TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController | Match |
+| D9 | Commit all tracked working-tree changes | package.json:382 git.commitAll | CommitOptions.All runs git commit --all; unstaged tracked changes are committed and untracked files remain untracked | internal/app/commit_test.go:389 TestCommitAllIncludesTrackedChangesAndLeavesUntrackedFiles; internal/app/commit_test.go:575 TestCommitOptionsComposeWithHooksAmendAndNoVerify; internal/desktop/commit_test.go:153 TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController | Match |
+| D10 | Create an empty commit | package.json:364 git.commitEmpty | CommitOptions.Empty runs git commit --allow-empty; without it Git's nothing-to-commit failure is surfaced with diagnostics | internal/app/commit_test.go:424 TestCommitEmptyCreatesCommitWithUnchangedTreeAndRefusesWithoutOption; internal/desktop/commit_test.go:153 TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController | Match |
+| D11 | Create a signed-off commit | package.json:351 git.commitSigned | CommitOptions.SignOff runs git commit --signoff; Git appends the Signed-off-by trailer | internal/app/commit_test.go:467 TestCommitSignOffAppendsGitTrailer; internal/app/commit_test.go:575 TestCommitOptionsComposeWithHooksAmendAndNoVerify; internal/desktop/commit_test.go:153 TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController | Match |
 
 ## E. Diff
 
@@ -296,7 +296,7 @@ products that are not part of VS Code's built-in Git.
 | --- | --- | --- | --- | --- | --- |
 | N1 | Automatic background fetch | repos-remotes documents the autofetch setting | No automatic fetch; every fetch is explicit | internal/app/remote_operations_test.go:441 TestRefreshSourceControlNeverFetchesAutomatically | Excluded: bygit spec requires explicit network actions |
 
-[ACP guardrail: output capped at 48.8KB (~1.3KB dropped). To see more, narrow the query or redirect output to a file and read the relevant slice.]| N2 | Multi-root or multi-repository aggregation | repos-remotes documents the Repositories view for multiple folders | One Project and one repository root per window | internal/app/controller_test.go:131 TestOpeningAnotherProjectReplacesTheSingleWindowRoot | Excluded: single-root specification |
+| N2 | Multi-root or multi-repository aggregation | repos-remotes documents the Repositories view for multiple folders | One Project and one repository root per window | internal/app/controller_test.go:131 TestOpeningAnotherProjectReplacesTheSingleWindowRoot | Excluded: single-root specification |
 | N3 | GitHub identity, pull requests, and issues | github documentation; provided by the GitHub Pull Requests extension, not built-in Git | Not implemented | No executable test: product scope excludes non-Git provider features | Excluded: not built-in Git |
 | N4 | GitLens, blame extensions, and arbitrary Git extensions | Extension marketplace features, not built-in Git | Not implemented | No executable test: product scope excludes extension-provided features | Excluded: not built-in Git |
 | N5 | AI or Copilot conflict resolution | merge-conflicts, experimental AI conflict resolution | Not implemented | No executable test: product scope excludes AI integration | Excluded: outside specification |
@@ -369,16 +369,17 @@ standard.
    TestUnstageAllRejectsConflictPathsWithoutResettingThem; internal/desktop/shell_test.go
    TestSourceControlStagesHunkThenAllAndUnstagesAll.
 
-No other production behavior was changed by those acceptance passes. The remaining gaps
-below are deliberately recorded rather than hidden or silently dropped.
+No other production behavior was changed by the ticket 25 acceptance pass. Ticket 26's
+commit-option and merge-undo work is recorded in D8-D11 rather than repeated here. The
+remaining gaps below are deliberately recorded rather than hidden or silently dropped.
 
 ## Documented differences and rationale
 
-Commit-all, commit-empty, and signoff remain absent because they are outside the
-implemented command surface and are owned by a separate follow-up ticket; they are
-recorded as gaps rather than expanded during an acceptance pass. Per-hunk and per-line
-stage, unstage, and discard, plus Stage All and Unstage All, are no longer differences;
-the fixed-gaps record above names their executable evidence.
+Commit-all, empty commit, signoff, and the separate merge-commit undo confirmation were
+implemented by ticket 26 and are recorded in D8-D11 with executable evidence. Per-hunk
+and per-line stage, unstage, and discard, plus Stage All and Unstage All, were implemented
+by ticket 25 and are no longer differences; the fixed-gaps record above names their
+executable evidence.
 
 Branch creation deliberately does not switch branches. This is a bygit design choice:
 CreateBranch is a pure ref-creating command, and switching is a separate explicit action.
@@ -394,8 +395,9 @@ The push path is force-with-lease only; plain force push is absent by design. Fe
 single-remote and has no prune or fetch-all. Push-all-tags and follow-tags are absent;
 tag push is always one explicit tag.
 
-Undo of a merge commit does not ask for the extra merge-commit confirmation that VS Code
-shows. This is a safety difference, not a silent claim of parity. The merge editor also
+Undoing a merge commit asks for a separate destructive confirmation that states the merge
+result will be removed; the confirmed action resets to the first parent and keeps the
+merged contents staged. Ordinary undo does not prompt. The merge editor also
 auto-finishes the merge when the last unresolved file is completed; VS Code stages that
 file and requires a separate commit or continue action. Merge-skip is excluded because
 Git 2.54.0 has no merge --skip operation, and VS Code's built-in Git has no such command.
@@ -410,12 +412,11 @@ differences and are listed individually above rather than folded into a general 
 
 Every remaining Difference row is owned by one of the follow-up tickets below. None is a
 catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Ticket 25 converted C5-C9 to Match, so its row was
-removed rather than left as a stale owner.
+documented bygit-specific decision. Tickets 25 and 26 converted C5-C9 and D8-D11 to
+Match, so their rows were removed rather than left as stale owners.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
-| 26: 提交选项补全 | D8, D9, D10, D11 |
 | 27: 分支操作补全 | F2, F3, F6, F8 |
 | 28: 远程同步补全 | G6, G7, G9, G13, G15 |
 | 29: Tag 推送补全 | G18, J4, J7 |
@@ -431,6 +432,7 @@ The acceptance gate was run on 2026-12-01 against the pinned environment above:
 - go test -race -count=1 ./... passed for bygit/internal/app, bygit/internal/desktop, and bygit/internal/release.
 - go vet ./... completed with no findings.
 - The root-undo and deleted/renamed evidence was also run directly with -run before the full suite.
+- The D8-D11 commit-option and desktop merge-undo evidence was also run directly with -run.
 
 No timeout was raised and no assertion was loosened to obtain these results.
 

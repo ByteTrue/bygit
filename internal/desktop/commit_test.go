@@ -149,3 +149,164 @@ func TestSourceControlCommitLifecycleAndDiagnosticsUseSharedController(t *testin
 		t.Fatalf("UI undo did not restore index: %q", got)
 	}
 }
+
+func TestSourceControlCommitOptionsAndMergeUndoConfirmationUseSharedController(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"}} {
+		desktopGit(t, root, args...)
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	desktopGit(t, root, "add", "note.txt")
+	desktopGit(t, root, "commit", "-m", "base")
+	controller, err := app.NewControllerWithOptions(app.Options{
+		ConfigDir: t.TempDir(),
+		WatcherFactory: func(string) (app.ProjectWatcher, error) {
+			return nil, fmt.Errorf("watcher unavailable for test")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("tracked from UI\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "untracked.txt"), []byte("leave me\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller.RefreshSourceControl()
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 2 })
+	tt.Frame()
+
+	shell.commitMessage = "all signed from UI"
+	if err := tt.Click("Commit All"); err != nil {
+		t.Fatalf("Commit All option is missing: %v; texts=%v", err, tt.Texts())
+	}
+	if err := tt.Click("Sign-off"); err != nil {
+		t.Fatalf("Sign-off option is missing: %v; texts=%v", err, tt.Texts())
+	}
+	if err := tt.Click("Commit"); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopGit(t, root, "log", "-1", "--format=%s"); got != "all signed from UI\n" {
+		t.Fatalf("UI commit-all subject = %q", got)
+	}
+	if got := desktopGit(t, root, "show", "HEAD:note.txt"); got != "tracked from UI\n" {
+		t.Fatalf("UI commit-all blob = %q", got)
+	}
+	if got := desktopGit(t, root, "status", "--porcelain=v1", "--untracked-files=all"); got != "?? untracked.txt\n" {
+		t.Fatalf("UI commit-all staged untracked work: %q", got)
+	}
+	body := desktopGit(t, root, "log", "-1", "--format=%B")
+	if !strings.Contains(body, "Signed-off-by: bygit tests <tests@example.invalid>") {
+		t.Fatalf("UI sign-off body = %q", body)
+	}
+
+	if err := tt.Click("Commit All"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Sign-off"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Empty"); err != nil {
+		t.Fatalf("Empty option is missing: %v; texts=%v", err, tt.Texts())
+	}
+	shell.commitMessage = "empty from UI"
+	tt.Frame()
+	if err := tt.Click("Commit"); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopGit(t, root, "log", "-1", "--format=%s"); got != "empty from UI\n" {
+		t.Fatalf("UI empty subject = %q", got)
+	}
+	if got := desktopGit(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD^", "HEAD"); got != "" {
+		t.Fatalf("UI empty commit changed the tree: %q", got)
+	}
+
+	baseBranch := strings.TrimSpace(desktopGit(t, root, "symbolic-ref", "--short", "HEAD"))
+	desktopGit(t, root, "checkout", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(root, "feature.txt"), []byte("merged\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	desktopGit(t, root, "add", "feature.txt")
+	desktopGit(t, root, "commit", "-m", "feature")
+	desktopGit(t, root, "checkout", baseBranch)
+	desktopGit(t, root, "merge", "--no-ff", "feature", "-m", "merge feature")
+	mergeHead := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD"))
+	firstParent := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD^1"))
+	controller.RefreshSourceControl()
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading })
+
+	confirmationCalls := 0
+	var seen app.UndoCommitConfirmation
+	shell.confirmUndoMerge = func(confirmation app.UndoCommitConfirmation) (bool, error) {
+		confirmationCalls++
+		seen = confirmation
+		return false, nil
+	}
+	tt.Frame()
+	if err := tt.Click("Undo Commit"); err != nil {
+		t.Fatal(err)
+	}
+	if confirmationCalls != 1 || !seen.Merge || !strings.Contains(seen.Impact, "merge result") {
+		t.Fatalf("merge undo confirmation = calls %d, %+v", confirmationCalls, seen)
+	}
+	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != mergeHead {
+		t.Fatalf("cancelled merge undo moved HEAD to %s", got)
+	}
+	if shell.commitRunning {
+		t.Fatal("cancelled merge undo left the commit action running")
+	}
+
+	shell.confirmUndoMerge = func(confirmation app.UndoCommitConfirmation) (bool, error) {
+		confirmationCalls++
+		return true, nil
+	}
+	tt.Frame()
+	if err := tt.Click("Undo Commit"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(desktopGit(t, root, "rev-parse", "HEAD")); got != firstParent {
+		t.Fatalf("confirmed merge undo HEAD = %s, want first parent %s", got, firstParent)
+	}
+	if got := desktopGit(t, root, "show", ":feature.txt"); got != "merged\n" {
+		t.Fatalf("merge undo did not keep the merged contents staged: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "feature.txt")); err != nil {
+		t.Fatalf("merge undo did not preserve the working tree: %v", err)
+	}
+	if confirmationCalls != 2 {
+		t.Fatalf("merge undo confirmation calls = %d, want 2", confirmationCalls)
+	}
+
+	confirmationCalls = 0
+	shell.confirmUndoMerge = func(confirmation app.UndoCommitConfirmation) (bool, error) {
+		confirmationCalls++
+		return true, nil
+	}
+	before := strings.TrimSpace(desktopGit(t, root, "rev-list", "--count", "HEAD"))
+	tt.Frame()
+	if err := tt.Click("Undo Commit"); err != nil {
+		t.Fatal(err)
+	}
+	if confirmationCalls != 0 {
+		t.Fatalf("ordinary undo prompted for merge confirmation %d times", confirmationCalls)
+	}
+	after := strings.TrimSpace(desktopGit(t, root, "rev-list", "--count", "HEAD"))
+	if before == after {
+		t.Fatalf("ordinary undo did not move HEAD; count stayed %s", after)
+	}
+}
