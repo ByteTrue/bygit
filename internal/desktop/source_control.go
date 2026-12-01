@@ -15,6 +15,9 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 	ui.Column(c).Width(290).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
 		ui.Row(c).Children(func() {
 			ui.Text(c, "Source Control").FontSize(12).Bold().Grow(1)
+			if ui.Button(c, "Remotes").Clicked() {
+				s.remotesExpanded = !s.remotesExpanded
+			}
 			if ui.Button(c, "Refresh").Clicked() {
 				s.controller.RefreshProject()
 			}
@@ -32,18 +35,16 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					s.renameCurrentBranch()
 				}
 			})
-			ui.Row(c).Gap(6).Children(func() {
-				if ui.Button(c, "Merge…").Disabled(s.mergeRunning).Clicked() {
-					s.mergeVisible = !s.mergeVisible
-				}
-				if state.Merge.InProgress && ui.Button(c, "Continue Merge").Disabled(s.mergeRunning).Clicked() {
-					s.continueMerge()
-				}
-				if state.Merge.InProgress && ui.Button(c, "Abort Merge").Disabled(s.mergeRunning).Clicked() {
-					s.abortMerge()
-				}
-			})
 			if state.Merge.InProgress {
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c, "Continue Merge").Disabled(s.mergeRunning).Clicked() {
+						s.continueMerge()
+					}
+					if ui.Button(c, "Abort Merge").Disabled(s.mergeRunning).Clicked() {
+						s.abortMerge()
+					}
+				})
+
 				ui.Text(c, "Merge in progress: "+shortRevision(state.Merge.Head)).FontSize(11).TextColor(t.TextMuted)
 			}
 			if s.mergeVisible {
@@ -86,7 +87,49 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				if ui.Button(c, "File History").Disabled(s.historyPath == "").Clicked() {
 					s.showFileHistory()
 				}
+				if ui.Button(c, "Merge…").Disabled(s.mergeRunning).Clicked() {
+					s.mergeVisible = !s.mergeVisible
+				}
 			})
+			if state.Operation == nil {
+				ui.Row(c).Gap(6).Children(func() {
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label("Rebase onto").Placeholder("Target branch or commit").FillWidth()
+						if ui.Button(c, "Rebase").Disabled(s.rebaseTarget == "").Clicked() {
+							s.rebase()
+						}
+					})
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label("Cherry-pick commit").Placeholder("Commit to apply").FillWidth()
+						if ui.Button(c, "Cherry Pick").Disabled(s.cherryPickRevision == "").Clicked() {
+							s.cherryPick()
+						}
+					})
+				})
+			}
+			if operation := state.Operation; operation != nil {
+				name := "Cherry-pick"
+				if operation.Kind == app.OperationRebase {
+					name = "Rebase"
+				}
+				ui.Text(c, name+" paused: "+operation.Subject).Bold()
+				progress := shortRevision(operation.Commit)
+				if operation.Total > 0 {
+					progress = fmt.Sprintf("%d/%d · %s", operation.Step, operation.Total, progress)
+				}
+				ui.Text(c, progress).FontSize(11).TextColor(t.TextMuted)
+				ui.Row(c).Gap(4).Children(func() {
+					if ui.Button(c, "Continue "+name).Clicked() {
+						s.continueHistoryOperation(operation.Kind)
+					}
+					if ui.Button(c, "Skip "+name).Clicked() {
+						s.skipHistoryOperation(operation.Kind)
+					}
+					if ui.Button(c, "Abort "+name).Clicked() {
+						s.abortHistoryOperation(operation.Kind)
+					}
+				})
+			}
 			ui.TextInput(c.Key("history-path"), &s.historyPath).Label("History path").Placeholder("Project-relative file").FillWidth()
 			if len(state.History) > 0 {
 				ui.Scroll(c).Height(150).FillWidth().Children(func() {

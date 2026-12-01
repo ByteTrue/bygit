@@ -124,6 +124,7 @@ type State struct {
 	CurrentBranch              string
 	Merge                      MergeState
 	History                    []HistoryCommit
+	Operation                  *HistoryOperation
 	HistoryPath                string
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
@@ -156,6 +157,8 @@ type Controller struct {
 	pendingStashDeletion *StashDeletionConfirmation
 	pendingBranchDelete  *BranchDeleteConfirmation
 	branchDeleteNonce    uint64
+	pendingRebase        *RebaseConfirmation
+	rebaseNonce          uint64
 	pendingRemoteChange  *RemoteChange
 	remoteChangeNonce    uint64
 	diffLayout           DiffLayout

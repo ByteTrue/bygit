@@ -20,9 +20,6 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 			ui.Text(c, "Upstream: "+upstream).FontSize(10).TextColor(t.TextMuted)
 		}
 	}
-	if ui.Button(c, "Remotes").Clicked() {
-		s.remotesExpanded = !s.remotesExpanded
-	}
 	if !s.remotesExpanded {
 		return
 	}

@@ -73,6 +73,10 @@ func cloneState(state State) State {
 	state.Branches = slices.Clone(state.Branches)
 	state.Remotes = slices.Clone(state.Remotes)
 	state.History = slices.Clone(state.History)
+	if state.Operation != nil {
+		operation := *state.Operation
+		state.Operation = &operation
+	}
 	if state.Version != nil {
 		version := *state.Version
 		state.Version = &version
@@ -116,6 +120,7 @@ func cloneEntries(entries []Entry) []Entry {
 func (c *Controller) resetSourceControlLocked() {
 	c.pendingDiscard = nil
 	c.pendingBranchDelete = nil
+	c.pendingRebase = nil
 	c.pendingRemoteChange = nil
 	c.statusVersion++
 	c.diffVersion++
@@ -132,6 +137,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.CurrentBranch = ""
 	c.state.Merge = MergeState{}
 	c.state.History = nil
+	c.state.Operation = nil
 	c.state.HistoryPath = ""
 	c.state.Version = nil
 	c.state.CommitDiff = nil
@@ -195,6 +201,8 @@ func (c *Controller) RefreshSourceControl() {
 		var branches []Branch
 		var currentBranch string
 		var stashErr, branchErr error
+		var operation *HistoryOperation
+		var operationErr error
 		var remotes []Remote
 		var remoteErr error
 		if commandErr == nil && parseErr == nil {
@@ -204,6 +212,7 @@ func (c *Controller) RefreshSourceControl() {
 				parseErr = stashErr
 			}
 			branches, currentBranch, branchErr = readBranches(ctx, root)
+			operation, operationErr = readHistoryOperation(ctx, root)
 			remotes, remoteErr = readRemotes(ctx, root)
 		}
 		c.mu.Lock()
@@ -213,7 +222,7 @@ func (c *Controller) RefreshSourceControl() {
 		}
 		c.state.Loading = false
 		c.state.IsRepository = commandErr == nil && parseErr == nil
-		if commandErr == nil && parseErr == nil && branchErr == nil && mergeErr == nil && remoteErr == nil {
+		if commandErr == nil && parseErr == nil && branchErr == nil && mergeErr == nil && operationErr == nil && remoteErr == nil {
 			c.state.Changes = changes
 			c.state.Stashes = stashes
 			if c.state.SelectedStash != nil && !slices.Contains(stashes, *c.state.SelectedStash) {
@@ -229,6 +238,7 @@ func (c *Controller) RefreshSourceControl() {
 			c.state.Remotes = remotes
 			c.state.CurrentBranch = currentBranch
 			c.state.Merge = mergeState
+			c.state.Operation = operation
 			if c.notificationSource == notificationStatus {
 				c.clearNotificationLocked()
 			}
@@ -240,6 +250,8 @@ func (c *Controller) RefreshSourceControl() {
 				err = branchErr
 			} else if mergeErr != nil {
 				err = mergeErr
+			} else if operationErr != nil {
+				err = operationErr
 			} else if remoteErr != nil {
 				err = remoteErr
 			}
@@ -414,6 +426,8 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	var mergeState MergeState
 	var mergeErr error
 	var stashes []Stash
+	var operation *HistoryOperation
+	var operationErr error
 	if commandErr == nil && parseErr == nil {
 		mergeState, mergeErr = readMergeState(ctx, root)
 		var stashErr error
@@ -421,6 +435,7 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 		if stashErr != nil {
 			commandErr = stashErr
 		}
+		operation, operationErr = readHistoryOperation(ctx, root)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -429,12 +444,14 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	}
 	c.state.Loading = false
 	c.state.IsRepository = commandErr == nil && parseErr == nil
-	if commandErr != nil || parseErr != nil || mergeErr != nil {
+	if commandErr != nil || parseErr != nil || mergeErr != nil || operationErr != nil {
 		err := parseErr
 		if commandErr != nil {
 			err = gitCommandError(result, commandErr)
 		} else if mergeErr != nil {
 			err = mergeErr
+		} else if operationErr != nil {
+			err = operationErr
 		}
 		c.publishNotificationLocked(&Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}, notificationStatus)
 		c.signalLocked()
@@ -443,6 +460,7 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	c.state.Changes = changes
 	c.state.Merge = mergeState
 	c.state.Stashes = stashes
+	c.state.Operation = operation
 	c.clearNotificationLocked()
 	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
 		c.signalLocked()
