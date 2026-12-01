@@ -2,25 +2,41 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"unicode/utf8"
 )
 
+var (
+	ErrNoProject     = errors.New("no Project is open")
+	ErrNotRepository = errors.New("the current Project is not a Git repository")
+)
+
+// RepositoryState describes the repository backing Source Control.
+type RepositoryState struct {
+	RepositoryRoot string
+}
+
+// InitializeProject initializes an existing directory and opens it as the Project.
+func (c *Controller) InitializeProject(ctx context.Context, path string) error {
+	root, err := existingDirectory(path)
+	if err != nil {
+		return err
+	}
+	if _, err := c.git.run(ctx, root, "init", "init"); err != nil {
+		return err
+	}
+	return c.OpenProject(ctx, root)
+}
+
 func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
-	root, err := filepath.Abs(path)
+	root, err := existingDirectory(path)
 	if err != nil {
-		return fmt.Errorf("resolve project path: %w", err)
-	}
-	info, err := os.Stat(root)
-	if err != nil {
-		return fmt.Errorf("open project: %w", err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("open project: %s is not a directory", root)
+		return err
 	}
 	canonicalRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -28,6 +44,16 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	}
 	entries, err := scanDirectory(ctx, root, "")
 	if err != nil {
+		return err
+	}
+	project := Project{Root: root, Name: filepath.Base(root)}
+	repositoryRoot, err := c.git.repositoryRoot(ctx, root)
+	if err == nil {
+		project.RepositoryRoot = repositoryRoot
+		if sameDirectory(root, repositoryRoot) {
+			project.RepositoryRoot = root
+		}
+	} else if !errors.Is(err, errNotGitRepository) {
 		return err
 	}
 	if c.configErr != nil {
@@ -64,7 +90,7 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 		session.Sidebar = SidebarExplorer
 	}
 	c.mu.Lock()
-	c.state.Project = Project{Root: root, Name: filepath.Base(root)}
+	c.state.Project = project
 	c.state.Sidebar = session.Sidebar
 	c.state.Entries = entries
 	c.state.Documents = documents
@@ -73,6 +99,11 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.state.Recoveries = recoveries
 	c.state.CloseRequest = nil
 	c.savedTexts = savedTexts
+	c.savedText = ""
+	c.drafts = make(map[documentKey]documentDraft)
+	c.diffLayout = Split
+	c.diffIgnoreWhitespace = false
+	c.diffContextLines = 3
 	c.resetSourceControlLocked()
 	c.resolvedRoot = canonicalRoot
 	c.markdownRoot = canonicalRoot
@@ -90,6 +121,65 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	return err
 }
 
+// CloneProject clones the explicitly requested source and opens the new Project.
+func (c *Controller) CloneProject(ctx context.Context, source, destination string) error {
+	if source == "" {
+		return errors.New("clone source is required")
+	}
+	if destination == "" {
+		return errors.New("clone destination is required")
+	}
+	root, err := filepath.Abs(destination)
+	if err != nil {
+		return fmt.Errorf("resolve clone destination: %w", err)
+	}
+	if _, err := c.git.run(ctx, "", "clone", "clone", "--", source, root); err != nil {
+		return err
+	}
+	return c.OpenProject(ctx, filepath.Clean(root))
+}
+
+// SourceControl verifies that Source Control can operate on the open Project.
+func (c *Controller) SourceControl(ctx context.Context) (RepositoryState, error) {
+	project := c.Snapshot().Project
+	if project.Root == "" {
+		return RepositoryState{}, ErrNoProject
+	}
+	if !project.IsRepository() {
+		return RepositoryState{}, ErrNotRepository
+	}
+	if _, err := c.git.run(ctx, project.RepositoryRoot, "status", "status", "--porcelain=v1", "--untracked-files=all"); err != nil {
+		return RepositoryState{}, err
+	}
+	return RepositoryState{RepositoryRoot: project.RepositoryRoot}, nil
+}
+
+func sameDirectory(a, b string) bool {
+	resolvedA, errA := filepath.EvalSymlinks(a)
+	resolvedB, errB := filepath.EvalSymlinks(b)
+	if errA == nil && errB == nil {
+		return resolvedA == resolvedB
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+func existingDirectory(path string) (string, error) {
+	if path == "" {
+		return "", errors.New("Project path is required")
+	}
+	root, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve Project path: %w", err)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return "", fmt.Errorf("open Project: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("open Project: %s is not a directory", root)
+	}
+	return filepath.Clean(root), nil
+}
 func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
@@ -141,9 +231,11 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 		Name: filepath.Base(canonical),
 		Text: string(contents),
 	}
+	c.preserveActiveDraftLocked()
 	c.setActiveDocumentLocked(document)
 	c.state.Documents = append(c.state.Documents, c.state.Document)
 	c.savedTexts[c.state.Document.Path] = string(contents)
+	c.savedText = string(contents)
 	return c.saveSessionLocked()
 }
 
@@ -202,6 +294,9 @@ func (c *Controller) SaveDocument(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if document.Area == Staged {
+		return c.saveStagedDocument(ctx, root, document)
+	}
 	path := filepath.Join(root, filepath.FromSlash(document.Path))
 	if err := os.WriteFile(path, []byte(document.Text), 0o644); err != nil {
 		return fmt.Errorf("save document %s: %w", document.Path, err)
@@ -209,27 +304,104 @@ func (c *Controller) SaveDocument(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Document.Path == document.Path {
-		c.savedTexts[document.Path] = document.Text
-		c.state.Document.Dirty = c.state.Document.Text != document.Text
-		c.state.Document.ExternalChangePending = false
-		for i := range c.state.Documents {
-			if c.state.Documents[i].Path == document.Path {
-				c.state.Documents[i] = c.state.Document
-			}
-		}
-		pending := false
-		for _, open := range c.state.Documents {
-			pending = pending || open.ExternalChangePending
-		}
-		if !pending && c.state.ExternalChangeNotification != nil &&
-			c.state.ExternalChangeNotification.Summary == "External Change detected; unsaved changes were preserved" {
-			c.state.ExternalChangeNotification = nil
-		}
+		c.completeSaveLocked(document)
 		if err := c.removeRecoveryLocked(c.state.Project.Root, document.Path); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (c *Controller) preserveActiveDraftLocked() {
+	current := c.state.Document
+	if current.Path != "" && current.Dirty {
+		c.drafts[documentKey{Path: current.Path, Area: current.Area}] = documentDraft{Text: current.Text}
+	}
+}
+
+// activateDocumentLocked switches diff files without discarding their unsaved drafts.
+func (c *Controller) activateDocumentLocked(path string, area ChangeArea, saved string) {
+	if current := c.state.Document; current.Path == path && current.Area == area && current.Dirty {
+		c.savedText = saved
+		c.state.Document.Dirty = current.Text != saved
+		return
+	}
+	c.preserveActiveDraftLocked()
+	document := Document{Path: path, Name: filepath.Base(path), Text: saved, Area: area}
+	if area != Staged {
+		for _, open := range c.state.Documents {
+			if open.Path == path && open.Dirty {
+				document.Text = open.Text
+				document.Dirty = true
+			}
+		}
+	}
+	key := documentKey{Path: path, Area: area}
+	if draft, ok := c.drafts[key]; ok {
+		document.Text = draft.Text
+		document.Dirty = draft.Text != saved
+		if !document.Dirty {
+			delete(c.drafts, key)
+		}
+	}
+	c.savedText = saved
+	if area != Staged {
+		c.savedTexts[path] = saved
+	}
+	c.setActiveDocumentLocked(document)
+}
+
+func (c *Controller) completeSaveLocked(document Document) {
+	key := documentKey{Path: document.Path, Area: document.Area}
+	if draft, ok := c.drafts[key]; ok && draft.Text == document.Text {
+		delete(c.drafts, key)
+	}
+	if c.state.Document.Path != document.Path || c.state.Document.Area != document.Area {
+		return
+	}
+	c.savedText = document.Text
+	c.state.Document.Dirty = c.state.Document.Text != document.Text
+	if document.Area == WorkingTree {
+		c.state.Document.ExternalChangePending = false
+	}
+	if c.state.Diff != nil && c.state.Diff.Path == document.Path && c.state.Diff.Area == document.Area {
+		c.state.Diff.Dirty = c.state.Document.Dirty
+	}
+	if document.Area == Staged {
+		return
+	}
+	c.savedTexts[document.Path] = document.Text
+	for i := range c.state.Documents {
+		if c.state.Documents[i].Path == document.Path {
+			c.state.Documents[i] = c.state.Document
+			c.state.Documents[i].Area = WorkingTree
+		}
+	}
+	pending := false
+	for _, open := range c.state.Documents {
+		pending = pending || open.ExternalChangePending
+	}
+	if !pending && c.state.ExternalChangeNotification != nil &&
+		c.state.ExternalChangeNotification.Summary == "External Change detected; unsaved changes were preserved" {
+		c.state.ExternalChangeNotification = nil
+	}
+}
+
+func (c *Controller) hasUnsavedLocked(path string) bool {
+	if c.state.Document.Path == path && c.state.Document.Dirty {
+		return true
+	}
+	for _, document := range c.state.Documents {
+		if document.Path == path && document.Dirty {
+			return true
+		}
+	}
+	for key := range c.drafts {
+		if key.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 func scanDirectory(ctx context.Context, root, relative string) ([]Entry, error) {

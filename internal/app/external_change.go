@@ -91,9 +91,14 @@ func (c *Controller) RefreshProject() {
 	}
 	root := c.state.Project.Root
 	canonicalRoot := c.resolvedRoot
-	paths := make([]string, 0, len(c.state.Documents))
+	paths := make([]string, 0, len(c.state.Documents)+1)
+	seen := make(map[string]bool, len(c.state.Documents)+1)
 	for _, document := range c.state.Documents {
 		paths = append(paths, document.Path)
+		seen[document.Path] = true
+	}
+	if active := c.state.Document; active.Path != "" && active.Area == WorkingTree && !seen[active.Path] {
+		paths = append(paths, active.Path)
 	}
 	ctx := c.ctx
 	c.refreshVersion++
@@ -136,6 +141,7 @@ func (c *Controller) RefreshProject() {
 			return
 		}
 		var conflicts []string
+		activeRefreshed := false
 		for i, document := range c.state.Documents {
 			text, ok := contents[document.Path]
 			if !ok || text == c.savedTexts[document.Path] {
@@ -151,10 +157,39 @@ func (c *Controller) RefreshProject() {
 				document.ExternalChangePending = false
 			}
 			c.state.Documents[i] = document
-			if c.state.Document.Path == document.Path {
+			if c.state.Document.Path == document.Path && c.state.Document.Area == WorkingTree {
+				activeRefreshed = true
 				c.state.Document = document
+				c.savedText = text
+				if c.state.Diff != nil && c.state.Diff.Path == document.Path && c.state.Diff.Area == WorkingTree {
+					c.state.Diff.CurrentText = document.Text
+					c.state.Diff.Dirty = document.Dirty
+				}
 				if !document.Dirty {
 					c.setActiveDocumentLocked(document)
+				}
+			}
+		}
+		if active := c.state.Document; !activeRefreshed && active.Path != "" && active.Area == WorkingTree {
+			text, ok := contents[active.Path]
+			if ok && text != c.savedTexts[active.Path] {
+				c.savedTexts[active.Path] = text
+				if active.Dirty {
+					active.ExternalChangePending = true
+					active.Dirty = active.Text != text
+					conflicts = append(conflicts, active.Path)
+				} else {
+					active.Text = text
+					active.ExternalChangePending = false
+				}
+				c.state.Document = active
+				c.savedText = text
+				if c.state.Diff != nil && c.state.Diff.Path == active.Path && c.state.Diff.Area == WorkingTree {
+					c.state.Diff.CurrentText = active.Text
+					c.state.Diff.Dirty = active.Dirty
+				}
+				if !active.Dirty {
+					c.setActiveDocumentLocked(active)
 				}
 			}
 		}

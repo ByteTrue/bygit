@@ -166,6 +166,40 @@ func TestExternalGitChangeAutomaticallyRefreshesSourceControl(t *testing.T) {
 	}
 }
 
+func TestExternalChangeRefreshesEditableWorkingTreeDiff(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "working")
+
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	controller.RefreshSourceControl()
+	state := waitForExternalChange(t, controller, func(state app.State) bool {
+		return !state.Loading && len(state.Changes) == 1
+	})
+	controller.SelectChange(state.Changes[0])
+	waitForExternalChange(t, controller, func(state app.State) bool {
+		return state.Document.Area == app.WorkingTree && state.Document.Text == "working" && state.Diff != nil
+	})
+
+	writeFile(t, root, "note.txt", "external diff edit")
+	controller.RefreshProject()
+	state = waitForExternalChange(t, controller, func(state app.State) bool {
+		return state.Document.Text == "external diff edit"
+	})
+	if state.Document.Dirty || state.Diff == nil || state.Diff.CurrentText != "external diff edit" {
+		t.Fatalf("editable diff was not refreshed consistently: document=%+v diff=%+v", state.Document, state.Diff)
+	}
+}
+
 func TestRefreshProjectWaitsForStableWrite(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "note.txt")

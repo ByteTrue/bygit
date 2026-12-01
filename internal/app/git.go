@@ -10,6 +10,48 @@ import (
 	"strings"
 )
 
+var errNotGitRepository = errors.New("not a Git repository")
+
+// CommandError preserves system Git's complete output for diagnosis.
+type CommandError struct {
+	Operation string
+	Output    string
+	Err       error
+}
+
+func (e *CommandError) Error() string {
+	message := fmt.Sprintf("git %s: %v", e.Operation, e.Err)
+	if e.Output != "" {
+		message += "\n" + e.Output
+	}
+	return message
+}
+
+func (e *CommandError) Unwrap() error { return e.Err }
+
+type systemGit struct{}
+
+func (systemGit) run(ctx context.Context, directory, operation string, args ...string) (string, error) {
+	result, err := runGit(ctx, directory, args...)
+	output := result.stdout + result.stderr
+	if err != nil {
+		return output, &CommandError{Operation: operation, Output: output, Err: err}
+	}
+	return output, nil
+}
+
+func (g systemGit) repositoryRoot(ctx context.Context, directory string) (string, error) {
+	output, err := g.run(ctx, directory, "rev-parse", "rev-parse", "--show-toplevel")
+	if err != nil {
+		var commandError *CommandError
+		if errors.As(err, &commandError) && strings.Contains(commandError.Output, "not a git repository") {
+			return "", errNotGitRepository
+		}
+		return "", err
+	}
+	return strings.TrimSpace(output), nil
+}
+
 // ChangeArea identifies which Git state a change belongs to.
 type ChangeArea uint8
 
@@ -41,6 +83,13 @@ type Change struct {
 	Status  ChangeStatus
 }
 
+func (c Change) OldPathOrPath() string {
+	if c.OldPath != "" {
+		return c.OldPath
+	}
+	return c.Path
+}
+
 type gitResult struct {
 	command  string
 	stdout   string
@@ -49,10 +98,15 @@ type gitResult struct {
 }
 
 func runGit(ctx context.Context, root string, args ...string) (gitResult, error) {
+	return runGitInput(ctx, root, "", args...)
+}
+
+func runGitInput(ctx context.Context, root, input string, args ...string) (gitResult, error) {
 	allArgs := append([]string{"--no-optional-locks"}, args...)
 	cmd := exec.CommandContext(ctx, "git", allArgs...)
 	cmd.Dir = root
 	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Stdin = strings.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

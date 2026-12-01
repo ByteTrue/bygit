@@ -23,8 +23,12 @@ type shell struct {
 	editor               *editor.State
 	editorPath           string
 	editorText           string
+	editorArea           app.ChangeArea
 	editorSyncPaused     bool
 	expanded             map[string]bool
+	projectPath          string
+	cloneSource          string
+	cloneDestination     string
 	restoredProject      string
 	closeDialogOpen      bool
 	pathInput            string
@@ -38,6 +42,8 @@ type shell struct {
 	markdown             markdown.Options
 	diff                 *editor.DiffState
 	diffKey              string
+	diffStates           map[string]*editor.DiffState
+	diffTexts            map[string]string
 	diagnostics          bool
 	page                 app.CommandEffect
 	query                string
@@ -59,6 +65,8 @@ func newShell(controller *app.Controller) *shell {
 		run:        func(fn func()) { go fn() },
 		update:     func(fn func()) { fn() },
 		expanded:   make(map[string]bool),
+		diffStates: make(map[string]*editor.DiffState),
+		diffTexts:  make(map[string]string),
 	}
 	s.pickProject = func() ([]string, error) {
 		return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: s.window, Directory: true, Title: "Open Project"})
@@ -288,6 +296,16 @@ func (s *shell) welcome(c *ui.Context, messages app.Messages) {
 		if ui.PrimaryButton(c, messages.OpenProject).Clicked() {
 			s.chooseProject()
 		}
+		ui.TextInput(c.Key("project-path"), &s.projectPath).Label("Project folder").Placeholder("/path/to/project").Width(420)
+		if ui.Button(c, "Initialize Git").Disabled(s.projectPath == "").Clicked() {
+			s.initializeProject(s.projectPath)
+		}
+		ui.Text(c, "Clone a repository").Bold()
+		ui.TextInput(c.Key("clone-source"), &s.cloneSource).Label("Clone source").Placeholder("Repository URL or local path").Width(420)
+		ui.TextInput(c.Key("clone-destination"), &s.cloneDestination).Label("Clone destination").Placeholder("/path/to/new-project").Width(420)
+		if ui.Button(c, "Clone and Open").Disabled(s.cloneSource == "" || s.cloneDestination == "").Clicked() {
+			s.cloneProject(s.cloneSource, s.cloneDestination)
+		}
 		s.commandButtons(c, messages)
 		if s.err != "" {
 			ui.Text(c, s.err).TextColor(t.Danger)
@@ -416,7 +434,7 @@ func (s *shell) syncEditor(document app.Document, preferences app.Preferences) {
 		s.editorText = ""
 		return
 	}
-	if s.editor != nil && s.editorPath == document.Path {
+	if s.editor != nil && s.editorPath == document.Path && s.editorArea == document.Area {
 		bufferText := s.editor.Buffer.String()
 		if bufferText == document.Text {
 			s.editorText = document.Text
@@ -439,6 +457,7 @@ func (s *shell) syncEditor(document app.Document, preferences app.Preferences) {
 	}
 	s.editorPath = document.Path
 	s.editorText = document.Text
+	s.editorArea = document.Area
 }
 
 func (s *shell) chooseProject() {
@@ -472,6 +491,26 @@ func (s *shell) openProject(path string) {
 			s.resetSearchView()
 			s.restoreWindow()
 		})
+	})
+}
+
+func (s *shell) initializeProject(path string) {
+	s.run(func() {
+		if err := s.controller.InitializeProject(context.Background(), path); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) cloneProject(source, destination string) {
+	s.run(func() {
+		if err := s.controller.CloneProject(context.Background(), source, destination); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
 	})
 }
 
@@ -746,6 +785,10 @@ func (s *shell) createFile() {
 }
 
 func (s *shell) save() {
+	if s.controller.Snapshot().Sidebar == app.SidebarSourceControl && s.diff != nil {
+		s.saveDiff()
+		return
+	}
 	if s.editor == nil {
 		return
 	}
@@ -758,6 +801,24 @@ func (s *shell) save() {
 		s.update(func() {
 			if s.editor != nil && !s.controller.Snapshot().Document.Dirty {
 				s.editor.Buffer.MarkSaved()
+			}
+		})
+	})
+}
+
+func (s *shell) saveDiff() {
+	if s.diff == nil || s.diff.New == nil || !s.diff.Editable {
+		return
+	}
+	_ = s.controller.EditDiff(s.diff.New.String())
+	s.run(func() {
+		if err := s.controller.SaveDiff(context.Background()); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			if s.diff != nil && s.diff.New != nil && !s.controller.Snapshot().Document.Dirty {
+				s.diff.New.MarkSaved()
 			}
 		})
 	})

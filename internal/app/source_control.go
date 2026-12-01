@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 )
 
 // SourceControlState is kept as an alias for callers focused on this feature.
@@ -66,6 +68,7 @@ func cloneEntries(entries []Entry) []Entry {
 }
 
 func (c *Controller) resetSourceControlLocked() {
+	c.pendingDiscard = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.refreshVersion++
@@ -166,7 +169,7 @@ func (c *Controller) SelectChange(change Change) {
 	}
 	selected := change
 	c.state.Selected = &selected
-	c.startDiffLoadLocked(false, 3)
+	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.mu.Unlock()
 	c.signal()
 }
@@ -193,7 +196,13 @@ func (c *Controller) startDiffLoadLocked(ignoreWhitespace bool, contextLines int
 		if err != nil {
 			c.state.Notification = &Notification{Summary: fmt.Sprintf("Could not load diff for %s", change.Path), Detail: err.Error()}
 		} else {
+			diff.Layout = c.diffLayout
 			c.state.Diff = diff
+			if diff.Editable {
+				c.activateDocumentLocked(diff.Path, diff.Area, diff.CurrentText)
+				diff.CurrentText = c.state.Document.Text
+				diff.Dirty = c.state.Document.Dirty
+			}
 			c.state.Notification = nil
 		}
 		c.signalLocked()
@@ -206,7 +215,8 @@ func (c *Controller) ToggleIgnoreWhitespace() {
 	if c.closed || c.state.Selected == nil || c.state.Diff == nil {
 		return
 	}
-	c.startDiffLoadLocked(!c.state.Diff.IgnoreWhitespace, c.state.Diff.ContextLines)
+	c.diffIgnoreWhitespace = !c.state.Diff.IgnoreWhitespace
+	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.signalLocked()
 }
 
@@ -216,7 +226,8 @@ func (c *Controller) ExpandDiffContext() {
 	if c.closed || c.state.Selected == nil || c.state.Diff == nil || c.state.Diff.ContextLines > 3 {
 		return
 	}
-	c.startDiffLoadLocked(c.state.Diff.IgnoreWhitespace, 1_000_000)
+	c.diffContextLines = 1_000_000
+	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.signalLocked()
 }
 
@@ -226,8 +237,236 @@ func (c *Controller) SetDiffLayout(layout DiffLayout) {
 	if c.closed || c.state.Diff == nil {
 		return
 	}
+	c.diffLayout = layout
 	c.state.Diff.Layout = layout
 	c.signalLocked()
+}
+
+// StageChange writes the saved working-tree version of one change to the real Git index.
+func (c *Controller) StageChange(ctx context.Context, change Change) error {
+	if change.Area != WorkingTree && change.Area != Untracked && change.Area != Conflicts {
+		return fmt.Errorf("stage change: %s is not a working-tree change", change.Path)
+	}
+	c.mu.RLock()
+	root := c.state.Project.Root
+	dirty := c.hasUnsavedLocked(change.Path)
+	c.mu.RUnlock()
+	if dirty {
+		return fmt.Errorf("stage change: %s has unsaved edits; save or keep editing before staging", change.Path)
+	}
+	args := []string{"add", "-A", "--"}
+	if change.OldPath != "" {
+		args = append(args, change.OldPath)
+	}
+	args = append(args, change.Path)
+	result, err := runGit(ctx, root, args...)
+	if err != nil {
+		return c.publishGitError("Could not stage "+change.Path, result, err)
+	}
+	return c.refreshSourceControlNow(ctx, &Change{Path: change.Path, Area: Staged})
+}
+
+// UnstageChange restores index entries while leaving working-tree bytes untouched.
+func (c *Controller) UnstageChange(ctx context.Context, change Change) error {
+	if change.Area != Staged {
+		return fmt.Errorf("unstage change: %s is not staged", change.Path)
+	}
+	c.mu.RLock()
+	root := c.state.Project.Root
+	dirty := c.hasUnsavedLocked(change.Path)
+	c.mu.RUnlock()
+	if dirty {
+		return fmt.Errorf("unstage change: %s has unsaved edits; save or keep editing before unstaging", change.Path)
+	}
+	args := []string{"reset", "-q", "--"}
+	if change.OldPath != "" {
+		args = append(args, change.OldPath)
+	}
+	args = append(args, change.Path)
+	result, err := runGit(ctx, root, args...)
+	if err != nil {
+		return c.publishGitError("Could not unstage "+change.Path, result, err)
+	}
+	return c.refreshSourceControlNow(ctx, &Change{Path: change.Path, Area: WorkingTree})
+}
+
+func (c *Controller) publishGitError(summary string, result gitResult, commandErr error) error {
+	err := gitCommandError(result, commandErr)
+	c.mu.Lock()
+	c.state.Notification = &Notification{Summary: summary, Detail: err.Error()}
+	c.mu.Unlock()
+	c.signal()
+	return err
+}
+
+// refreshSourceControlNow synchronously replaces status and selects the resulting change.
+func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Change) error {
+	c.mu.Lock()
+	c.statusVersion++
+	root := c.state.Project.Root
+	c.mu.Unlock()
+	result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	changes, parseErr := parseGitStatus(result.stdout)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if root != c.state.Project.Root || c.closed {
+		return fmt.Errorf("refresh Source Control: Project changed")
+	}
+	c.state.Loading = false
+	c.state.IsRepository = commandErr == nil && parseErr == nil
+	if commandErr != nil || parseErr != nil {
+		err := parseErr
+		if commandErr != nil {
+			err = gitCommandError(result, commandErr)
+		}
+		c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
+		c.signalLocked()
+		return err
+	}
+	c.state.Changes = changes
+	c.state.Notification = nil
+	if preferred != nil {
+		for _, candidate := range changes {
+			matchesArea := candidate.Area == preferred.Area || (preferred.Area == WorkingTree && candidate.Area == Untracked)
+			if candidate.Path == preferred.Path && matchesArea {
+				selected := candidate
+				c.state.Selected = &selected
+				c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
+				c.signalLocked()
+				return nil
+			}
+		}
+	}
+	c.state.Selected = nil
+	c.state.Diff = nil
+	c.state.DiffLoading = false
+	c.signalLocked()
+	return nil
+}
+
+// DiscardConfirmation describes irreversible effects before any mutation occurs.
+type DiscardConfirmation struct {
+	Path   string
+	Impact string
+	change Change
+	nonce  uint64
+}
+
+// RequestDiscard creates a cancelable confirmation; it never changes Git or files.
+func (c *Controller) RequestDiscard(change Change) (DiscardConfirmation, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if change.Area != WorkingTree && change.Area != Untracked {
+		return DiscardConfirmation{}, fmt.Errorf("discard change: %s is not a working-tree or untracked change", change.Path)
+	}
+	if c.hasUnsavedLocked(change.Path) {
+		return DiscardConfirmation{}, fmt.Errorf("discard change: %s has unsaved edits; save or keep editing before discarding", change.Path)
+	}
+	impact := fmt.Sprintf("Discard working-tree changes to %s and restore the file from the Git index. This cannot be undone.", change.Path)
+	if change.Area == Untracked {
+		impact = fmt.Sprintf("Permanently delete untracked file %s. This cannot be undone.", change.Path)
+	}
+	confirmation := DiscardConfirmation{Path: change.Path, Impact: impact, change: change, nonce: uint64(os.Getpid()) + c.diffVersion + c.statusVersion + 1}
+	c.pendingDiscard = &confirmation
+	return confirmation, nil
+}
+
+func (c *Controller) CancelDiscard() {
+	c.mu.Lock()
+	c.pendingDiscard = nil
+	c.mu.Unlock()
+}
+
+// ConfirmDiscard performs only the most recently requested, still-pending discard.
+func (c *Controller) ConfirmDiscard(ctx context.Context, confirmation DiscardConfirmation) error {
+	c.mu.Lock()
+	pending := c.pendingDiscard
+	if pending == nil || pending.nonce != confirmation.nonce || pending.change != confirmation.change {
+		c.mu.Unlock()
+		return fmt.Errorf("discard change: confirmation is no longer pending")
+	}
+	if c.hasUnsavedLocked(confirmation.Path) {
+		c.mu.Unlock()
+		return fmt.Errorf("discard change: %s has unsaved edits", confirmation.Path)
+	}
+	c.pendingDiscard = nil
+	root := c.state.Project.Root
+	c.mu.Unlock()
+	if confirmation.change.Area == Untracked {
+		path, err := projectPath(root, confirmation.Path)
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("discard untracked file %s: %w", confirmation.Path, err)
+		}
+		return c.refreshSourceControlNow(ctx, nil)
+	}
+	result, err := runGit(ctx, root, "restore", "--worktree", "--", confirmation.Path)
+	if err != nil {
+		return c.publishGitError("Could not discard "+confirmation.Path, result, err)
+	}
+	return c.refreshSourceControlNow(ctx, &Change{Path: confirmation.Path, Area: Staged})
+}
+
+// EditDiff updates the current side without writing the file.
+func (c *Controller) EditDiff(text string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Diff == nil || !c.state.Diff.Editable {
+		return fmt.Errorf("edit diff: no editable diff is open")
+	}
+	c.state.Diff.CurrentText = text
+	c.state.Diff.Dirty = text != c.savedText
+	c.state.Document.Text = text
+	c.state.Document.Dirty = c.state.Diff.Dirty
+	if c.state.Document.Area != Staged {
+		for i := range c.state.Documents {
+			if c.state.Documents[i].Path == c.state.Document.Path {
+				c.state.Documents[i].Text = text
+				c.state.Documents[i].Dirty = text != c.savedTexts[c.state.Document.Path]
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Controller) saveStagedDocument(ctx context.Context, root string, document Document) error {
+	mode := "100644"
+	entry, err := runGit(ctx, root, "ls-files", "--stage", "--", document.Path)
+	if err != nil {
+		return gitCommandError(entry, err)
+	}
+	if fields := strings.Fields(entry.stdout); len(fields) > 0 {
+		mode = fields[0]
+	}
+	hashed, err := runGitInput(ctx, root, document.Text, "hash-object", "-w", "--stdin")
+	if err != nil {
+		return gitCommandError(hashed, err)
+	}
+	hash := strings.TrimSpace(hashed.stdout)
+	updated, err := runGit(ctx, root, "update-index", "--cacheinfo", mode+","+hash+","+document.Path)
+	if err != nil {
+		return gitCommandError(updated, err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.completeSaveLocked(document)
+	return nil
+}
+
+// SaveDiff saves the current side through the same document command as the Text Editor.
+func (c *Controller) SaveDiff(ctx context.Context) error {
+	if err := c.SaveDocument(ctx); err != nil {
+		return err
+	}
+	c.RefreshSourceControl()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Selected != nil && c.state.Diff != nil {
+		c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
+	}
+	return nil
 }
 
 // Close cancels and waits for all Source Control work.
