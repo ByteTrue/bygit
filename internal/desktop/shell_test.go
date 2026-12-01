@@ -1399,3 +1399,34 @@ func TestNativeSidebarSelectionUsesPersistentControllerState(t *testing.T) {
 		t.Fatalf("Explorer sidebar was not selected: %+v %v", controller.Snapshot().Sidebar, tt.Texts())
 	}
 }
+
+func TestStashDropAllDialogUsesCancelAsDefault(t *testing.T) {
+	confirmation := app.StashDropAllConfirmation{Count: 3, Impact: "Permanently delete all 3 stashes. This cannot be undone."}
+	dialog := stashDropAllDialog(nil, confirmation)
+	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 {
+		t.Fatalf("defaults = button %d, cancel %d; want Cancel", dialog.DefaultButton, dialog.CancelButton)
+	}
+	if len(dialog.Buttons) != 2 || dialog.Buttons[0] != "Cancel" || dialog.Buttons[1] != "Delete All" {
+		t.Fatalf("buttons = %v; want Cancel/Delete All", dialog.Buttons)
+	}
+	if len(dialog.DestructiveButtons) != 1 || dialog.DestructiveButtons[0] != 1 {
+		t.Fatalf("destructive buttons = %v; want [1]", dialog.DestructiveButtons)
+	}
+	if dialog.Title != "Delete all stashes?" || dialog.Message != confirmation.Impact {
+		t.Fatalf("dialog = %+v", dialog)
+	}
+}
+
+func TestMergeFinishDialogUsesCancelAsDefault(t *testing.T) {
+	confirmation := app.MergeFinishConfirmation{Head: "abc123", Impact: "Finish the merge and create the merge commit from the staged resolutions."}
+	dialog := mergeFinishDialog(nil, confirmation)
+	if dialog.DefaultButton != 0 || dialog.CancelButton != 0 {
+		t.Fatalf("defaults = button %d, cancel %d; want Cancel", dialog.DefaultButton, dialog.CancelButton)
+	}
+	if len(dialog.Buttons) != 2 || dialog.Buttons[0] != "Cancel" || dialog.Buttons[1] != "Finish Merge" {
+		t.Fatalf("buttons = %v; want Cancel/Finish Merge", dialog.Buttons)
+	}
+	if dialog.Title != "Finish merge?" || dialog.Message != "Commit the resolved merge?" || dialog.Detail != confirmation.Impact {
+		t.Fatalf("dialog = %+v", dialog)
+	}
+}

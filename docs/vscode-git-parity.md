@@ -47,8 +47,8 @@ Summary of the 151 recorded items:
 
 | Result | Count |
 | --- | --- |
-| Match, including Match (superset) | 126 |
-| Difference | 15 |
+| Match, including Match (superset) | 128 |
+| Difference | 13 |
 | Excluded | 10 |
 | Total | 151 |
 
@@ -165,37 +165,37 @@ documentation. The explicit Create only option preserves HEAD when a user wants 
 | G1 | Add a remote | repos-remotes, add remote; commands.ts:2427 repository.addRemote | AddRemote writes real Git configuration and refreshes state | internal/app/remotes_test.go:20 TestAddRemoteUpdatesRealGitConfigurationAndSourceControlState | Match |
 | G2 | Edit a remote URL | Built-in Git documents add and remove; no edit URL command is in package.json | SetRemoteURL changes the real configuration with a confirmation | internal/app/remotes_test.go:72 TestSetRemoteURLChangesRealConfigurationAndState | Match (superset): bygit adds edit |
 | G3 | Rename a remote | Built-in Git has no rename-remote command in package.json | RenameRemote updates real configuration and sorted state with a confirmation | internal/app/remotes_test.go:99 TestRenameRemoteUpdatesRealConfigurationAndSortedState | Match (superset): bygit adds rename |
-| G4 | Remove a remote | repos-remotes, remove remote; commands.ts:735 removeRemote | RemoveRemote deletes real configuration and refreshes deleted upstream state | internal/app/remotes_test.go:45 TestRemoveRemoteDeletesRealConfigurationAndState; internal/app/remote_operations_test.go:491 TestRemoveRemoteRefreshesDeletedUpstream | Match |
-| G5 | Fetch one explicit remote | repos-remotes, fetch; package.json:611 | Fetch updates remote-tracking refs without changing the worktree | internal/app/remote_operations_test.go:57 TestFetchUpdatesRemoteTrackingWithoutChangingWorktree | Match |
+| G4 | Remove a remote | repos-remotes, remove remote; commands.ts:735 removeRemote | RemoveRemote deletes real configuration and refreshes deleted upstream state | internal/app/remotes_test.go:45 TestRemoveRemoteDeletesRealConfigurationAndState; internal/app/remote_operations_test.go:492 TestRemoveRemoteRefreshesDeletedUpstream | Match |
+| G5 | Fetch one explicit remote | repos-remotes, fetch; package.json:611 | Fetch updates remote-tracking refs without changing the worktree | internal/app/remote_operations_test.go:58 TestFetchUpdatesRemoteTrackingWithoutChangingWorktree | Match |
 | G6 | Fetch all remotes | repos-remotes, Fetch All; package.json fetch-all command | Fetch takes one remote; no fetch-all command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:57 proves single-remote fetch | Difference: not implemented |
 | G7 | Fetch with prune | repos-remotes:193, Fetch (Prune) | Fetch does not accept a prune option | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:57 | Difference: not implemented |
-| G8 | Pull with merge | repos-remotes, Pull; explicit merge integration | Pull runs git pull --no-edit --no-rebase and reloads clean documents | internal/app/remote_operations_test.go:85 TestPullMergesUpstreamAndReloadsCleanOpenDocuments | Match |
+| G8 | Pull with merge | repos-remotes, Pull; explicit merge integration | Pull runs git pull --no-edit --no-rebase and reloads clean documents | internal/app/remote_operations_test.go:86 TestPullMergesUpstreamAndReloadsCleanOpenDocuments | Match |
 | G9 | Pull with rebase | repos-remotes, Pull with rebase; package.json:643 | Pull hardcodes --no-rebase; no pull-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:85 proves merge pull | Difference: not implemented |
-| G10 | Push to the configured upstream | repos-remotes, Push | Push uses the configured upstream by default | internal/app/remote_operations_test.go:181 TestPushUsesConfiguredUpstreamByDefault | Match |
-| G11 | Publish a branch and set upstream | repos-remotes, Publish Branch | Push with SetUpstream publishes and records the upstream | internal/app/remote_operations_test.go:229 TestPushCanExplicitlyPublishAndSetUpstream | Match |
-| G12 | Force-with-lease push | commands.ts:4078-4106 force-push modes; bygit exposes the lease mode | Push supports --force-with-lease only when explicitly requested | internal/app/remote_operations_test.go:274 TestExplicitForceWithLeasePushesAfterFetchRefreshesLease; internal/app/remote_operations_test.go:251 TestForceWithLeaseDoesNotOverwriteUnknownRemoteCommit | Match |
+| G10 | Push to the configured upstream | repos-remotes, Push | Push uses the configured upstream by default | internal/app/remote_operations_test.go:182 TestPushUsesConfiguredUpstreamByDefault | Match |
+| G11 | Publish a branch and set upstream | repos-remotes, Publish Branch | Push with SetUpstream publishes and records the upstream | internal/app/remote_operations_test.go:230 TestPushCanExplicitlyPublishAndSetUpstream | Match |
+| G12 | Force-with-lease push | commands.ts:4078-4106 force-push modes; bygit exposes the lease mode | Push supports --force-with-lease only when explicitly requested | internal/app/remote_operations_test.go:275 TestExplicitForceWithLeasePushesAfterFetchRefreshesLease; internal/app/remote_operations_test.go:252 TestForceWithLeaseDoesNotOverwriteUnknownRemoteCommit | Match |
 | G13 | Plain force push | commands.ts:4084 can select Force in addition to lease modes | Push has no plain force option; it never overwrites without a lease | No executable test: source audit of PushOptions; internal/app/remote_operations_test.go:251 proves the lease guard | Difference: bygit is deliberately lease-only |
-| G14 | Sync: pull then push | repos-remotes, Sync | Sync performs the merge pull and then pushes, stopping on pull failure | internal/app/remote_operations_test.go:509 TestSyncPullsRemoteChangesAndPushesLocalCommits | Match |
+| G14 | Sync: pull then push | repos-remotes, Sync | Sync performs the merge pull and then pushes, stopping on pull failure | internal/app/remote_operations_test.go:510 TestSyncPullsRemoteChangesAndPushesLocalCommits | Match |
 | G15 | Sync with rebase | repos-remotes, sync rebase command; package.json:747 | Sync always uses the merge pull; no sync-rebase command exists | No executable test: source audit of internal/app/remote_operations.go; internal/app/remote_operations_test.go:509 | Difference: not implemented |
 | G16 | Redact credentials from state and diagnostics | Built-in Git must not expose remote credentials in SCM state | Remote URLs and credential-bearing change impacts are redacted | internal/app/remotes_test.go:147 TestRemoteCredentialsAreRedactedFromStateAndDiagnostics; internal/app/remotes_test.go:286 TestRemoteCredentialURLsAreRedactedInChangeImpact | Match |
-| G17 | Stream remote progress and allow cancellation | Built-in Git reports remote progress; bygit also exposes explicit cancellation | Remote operations stream progress and CancelRemoteOperation stops partial work with diagnostics | internal/app/remote_operations_test.go:335 TestPushStreamsRemoteProgressAndKeepsDiagnostics; internal/app/remote_operations_test.go:384 TestCancelRemoteOperationStopsPushAndReportsPartialDiagnostics | Match (superset): cancellation is explicit |
+| G17 | Stream remote progress and allow cancellation | Built-in Git reports remote progress; bygit also exposes explicit cancellation | Remote operations stream progress and CancelRemoteOperation stops partial work with diagnostics | internal/app/remote_operations_test.go:336 TestPushStreamsRemoteProgressAndKeepsDiagnostics; internal/app/remote_operations_test.go:385 TestCancelRemoteOperationStopsPushAndReportsPartialDiagnostics | Match (superset): cancellation is explicit |
 | G18 | Push all tags or follow tags | package.json:686 git.pushTags; commands.ts:4240 pushTags | RequestPushAllTags and ConfirmPushAllTags push every local tag only after a matching nonce; a branch push can follow annotated tags reachable from that branch | internal/app/tags_test.go:208 TestPushAllTagsPushesEveryLocalTagAndKeepsResultThroughRefresh; internal/app/tags_test.go:326 TestPushAllTagsReportsRemoteTagConflictWithoutMovingLocalTag; internal/app/remote_operations_test.go:590 TestPushFollowTagsPublishesOnlyReachableAnnotatedTags; internal/desktop/tags_push_test.go:14 TestTagsPanelPushesAllTagsOnlyAfterConfirmation; internal/desktop/tags_push_test.go:139 TestRemotesFollowTagsCheckboxFollowsReachableAnnotatedTags | Match: push-all-tags and follow-tags are explicit and use real Git refs |
 
 ## H. Stashes
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
-| H1 | Stash tracked changes | branches-worktrees, Manage stashes | CreateStash with the tracked scope saves the selected work | internal/app/stash_test.go:13 TestCreateStashSavesSelectedScopeAndRefreshesProject | Match |
-| H2 | Include untracked files in a stash | branches-worktrees, include untracked option | StashOptions.IncludeUntracked includes real untracked files | internal/app/stash_test.go:364 TestCreateAndApplyStashReloadAnOpenUntrackedFile | Match |
-| H3 | Stash only staged changes | branches-worktrees, staged stash for Git 2.35 and later | StashScope StashStaged saves only the index | internal/app/stash_test.go:61 TestCreateStashCanIncludeOnlyStagedChanges | Match |
-| H4 | List and select stashes | branches-worktrees, View Stash | LoadStashes exposes entries and SelectStash selects one | internal/app/stash_test.go:430 TestRefreshSourceControlReloadsExternalStashChanges | Match |
-| H5 | Inspect tracked and untracked stash diffs | branches-worktrees, stash diff | Stash selection loads tracked and untracked diffs | internal/app/stash_test.go:100 TestStashSelectionShowsTrackedAndUntrackedDiffs | Match |
-| H6 | Apply a selected stash and keep it | branches-worktrees, Apply Stash | ApplyStash restores worktree and index and keeps the entry | internal/app/stash_test.go:143 TestApplyStashRestoresWorktreeAndIndexAndKeepsEntry | Match |
-| H7 | Pop a selected stash and drop only that entry | branches-worktrees, Pop Stash | PopStash restores changes and drops only the selected entry | internal/app/stash_test.go:186 TestPopStashRestoresChangesAndDropsOnlyThatEntry | Match |
-| H8 | Drop a selected stash after confirmation | branches-worktrees, Drop Stash | RequestDeleteStash and ConfirmDeleteStash require a matching confirmation | internal/app/stash_test.go:264 TestStashDeletionRequiresCurrentConfirmation | Match |
-| H9 | A conflicting pop preserves the stash and reports recovery state | branches-worktrees, conflict handling | A conflicting pop keeps the entry and publishes recovery state | internal/app/stash_test.go:220 TestPopStashConflictPreservesEntryAndPublishesRecoveryState | Match |
-| H10 | Stash commands do not silently lose unsaved editor text | Built-in Git uses dirty-editor protections | Stash commands reject unsaved documents before running Git | internal/app/stash_test.go:311 TestStashCommandsProtectUnsavedDocuments | Match (superset): explicit refusal is the safe default |
-| H11 | Drop all stashes | branches-worktrees:142, Drop All Stashes | Only individual confirmed deletion exists; no drop-all command | No executable test: source audit of internal/app/stash.go; internal/app/stash_test.go:264 proves individual deletion | Difference: not implemented |
+| H1 | Stash tracked changes | branches-worktrees, Manage stashes | CreateStash with the tracked scope saves the selected work | internal/app/stash_test.go:14 TestCreateStashSavesSelectedScopeAndRefreshesProject | Match |
+| H2 | Include untracked files in a stash | branches-worktrees, include untracked option | StashOptions.IncludeUntracked includes real untracked files | internal/app/stash_test.go:365 TestCreateAndApplyStashReloadAnOpenUntrackedFile | Match |
+| H3 | Stash only staged changes | branches-worktrees, staged stash for Git 2.35 and later | StashScope StashStaged saves only the index | internal/app/stash_test.go:62 TestCreateStashCanIncludeOnlyStagedChanges | Match |
+| H4 | List and select stashes | branches-worktrees, View Stash | LoadStashes exposes entries and SelectStash selects one | internal/app/stash_test.go:431 TestRefreshSourceControlReloadsExternalStashChanges | Match |
+| H5 | Inspect tracked and untracked stash diffs | branches-worktrees, stash diff | Stash selection loads tracked and untracked diffs | internal/app/stash_test.go:101 TestStashSelectionShowsTrackedAndUntrackedDiffs | Match |
+| H6 | Apply a selected stash and keep it | branches-worktrees, Apply Stash | ApplyStash restores worktree and index and keeps the entry | internal/app/stash_test.go:144 TestApplyStashRestoresWorktreeAndIndexAndKeepsEntry | Match |
+| H7 | Pop a selected stash and drop only that entry | branches-worktrees, Pop Stash | PopStash restores changes and drops only the selected entry | internal/app/stash_test.go:187 TestPopStashRestoresChangesAndDropsOnlyThatEntry | Match |
+| H8 | Drop a selected stash after confirmation | branches-worktrees, Drop Stash | RequestDeleteStash and ConfirmDeleteStash require a matching confirmation | internal/app/stash_test.go:265 TestStashDeletionRequiresCurrentConfirmation | Match |
+| H9 | A conflicting pop preserves the stash and reports recovery state | branches-worktrees, conflict handling | A conflicting pop keeps the entry and publishes recovery state | internal/app/stash_test.go:221 TestPopStashConflictPreservesEntryAndPublishesRecoveryState | Match |
+| H10 | Stash commands do not silently lose unsaved editor text | Built-in Git uses dirty-editor protections | Stash commands reject unsaved documents before running Git | internal/app/stash_test.go:312 TestStashCommandsProtectUnsavedDocuments | Match (superset): explicit refusal is the safe default |
+| H11 | Drop all stashes | branches-worktrees:142, Drop All Stashes | RequestDeleteAllStashes binds a single-use confirmation to the full list, the native dialog defaults to Cancel, and confirmation drops highest index first, leaves the worktree and index untouched, and reports which entries remain on failure | internal/app/stash_test.go:507 TestDeleteAllStashesRequiresDefaultSafeConfirmation; internal/app/stash_test.go:576 TestDeleteAllStashesReportsPartialDeletion; internal/app/stash_test.go:612 TestDeleteAllStashesLeavesWorktreeAndIndexUntouched; internal/desktop/shell_test.go:1403 TestStashDropAllDialogUsesCancelAsDefault; internal/desktop/stash_test.go:155 TestSourceControlDeleteAllStashesUsesDefaultSafeConfirmation | Match |
 
 ## I. Merge, rebase, cherry-pick, and merge editor
 
@@ -226,23 +226,23 @@ either, so this is excluded rather than presented as a bygit omission.
 | I17 | Merge editor loads real base, current, and incoming stages | merge-conflicts, three-way merge editor | OpenMergeEditor reads real :1, :2, and :3 stages | internal/app/merge_editor_test.go:80 TestMergeEditorLoadsRealBaseCurrentAndIncomingStages | Match |
 | I18 | Accept current, incoming, or a combination | merge-conflicts, accept current or incoming and combine | AcceptMergeFile and EditMergeResult support the three resolution choices | internal/app/merge_editor_test.go:123 TestMergeEditorAcceptsCombinesEditsSavesAndDiscards | Match |
 | I19 | Edit the result and accept individual regions | merge-conflicts, result editor and region actions | EditDiff and AcceptMergeRegion edit the result and accept regions | internal/app/merge_editor_test.go:123 TestMergeEditorAcceptsCombinesEditsSavesAndDiscards | Match |
-| I20 | Save or discard the merge result | merge-conflicts, merge editor completion and abort | SaveMergeEditor, DiscardMergeEditor, and dirty-result protection operate on the real result | internal/app/merge_editor_test.go:123 TestMergeEditorAcceptsCombinesEditsSavesAndDiscards; internal/app/merge_editor_test.go:637 TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly | Match |
+| I20 | Save or discard the merge result | merge-conflicts, merge editor completion and abort | SaveMergeEditor, DiscardMergeEditor, and dirty-result protection operate on the real result | internal/app/merge_editor_test.go:123 TestMergeEditorAcceptsCombinesEditsSavesAndDiscards; internal/app/merge_editor_test.go:867 TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly | Match |
 | I21 | Complete one merge file and stage only that file | merge-conflicts:123, Complete Merge stages that file and does not finish the repository operation | CompleteMergeEditor stages one path and leaves other conflicts pending | internal/app/merge_editor_test.go:194 TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved | Match |
-| I22 | After the last conflicted file, require a separate user commit or continue action | merge-conflicts:123 and 141-156, user must commit or continue after the merge editor | Completing the last unresolved file automatically finishes the merge and publishes Merge completed | internal/app/merge_editor_test.go:194 TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved | Difference: bygit auto-finishes; VS Code requires a separate operation |
-| I23 | Resolve modify/delete conflicts in both directions | merge-conflicts, deleted-side handling | ResolveMergeDeletion handles deletion and surviving-side choices in both directions | internal/app/merge_editor_test.go:494 TestMergeEditorResolvesModifyDeleteAsDeletionInBothDirections; internal/app/merge_editor_test.go:541 TestMergeEditorResolvesModifyDeleteKeepingSurvivingSide | Match |
-| I24 | Edit conflict text directly | merge-conflicts, edit conflict markers in the editor | Conflict diff text is editable and staging refuses unresolved markers | internal/app/merge_test.go:55 TestMergeConflictExposesRealMergeStateAndEditableMarkers; internal/app/merge_editor_test.go:372 TestStageChangeRefusesUnresolvedConflictMarkers | Match |
-| I25 | Protect a dirty merge-editor result on abort | merge-conflicts, confirmation and safe abort | Abort and discard refuse a dirty result and succeed after save | internal/app/merge_editor_test.go:637 TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly | Match |
+| I22 | After the last conflicted file, require a separate user commit or continue action | merge-conflicts:123 and 141-156, user must commit or continue after the merge editor | Completing the last unresolved file stages it, leaves the merge in progress, and publishes All conflicts resolved; RequestContinueMerge/ContinueMerge require a single-use, head-bound confirmation whose dialog defaults to Cancel, a failing commit hook keeps MERGE_HEAD and history unchanged while publishing diagnostics, and Commit or ContinueMerge performs the separate finish | internal/app/merge_editor_test.go:194 TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved; internal/app/merge_editor_test.go:280 TestContinueMergeRequiresSingleUseFinishConfirmation; internal/app/merge_editor_test.go:607 TestMergeEditorExplicitCommitFinishesResolvedMerge; internal/app/merge_editor_test.go:645 TestMergeEditorAbortAfterAllConflictsResolvedHonorsUnsavedDocuments; internal/app/merge_editor_test.go:922 TestContinueMergeSurfacesPreCommitHookFailureAndKeepsHistory; internal/app/merge_test.go:392 TestContinueAndAbortMergeRejectUnsavedEditors; internal/desktop/shell_test.go:1420 TestMergeFinishDialogUsesCancelAsDefault | Match |
+| I23 | Resolve modify/delete conflicts in both directions | merge-conflicts, deleted-side handling | ResolveMergeDeletion handles deletion and surviving-side choices in both directions | internal/app/merge_editor_test.go:696 TestMergeEditorResolvesModifyDeleteAsDeletionInBothDirections; internal/app/merge_editor_test.go:760 TestMergeEditorResolvesModifyDeleteKeepingSurvivingSide | Match |
+| I24 | Edit conflict text directly | merge-conflicts, edit conflict markers in the editor | Conflict diff text is editable and staging refuses unresolved markers | internal/app/merge_test.go:55 TestMergeConflictExposesRealMergeStateAndEditableMarkers; internal/app/merge_editor_test.go:485 TestStageChangeRefusesUnresolvedConflictMarkers | Match |
+| I25 | Protect a dirty merge-editor result on abort | merge-conflicts, confirmation and safe abort | Abort and discard refuse a dirty result and succeed after save | internal/app/merge_editor_test.go:867 TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly | Match |
 
 ## J. Tags
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
-| J1 | Create a lightweight tag | package.json:562 git.createTag; commands.ts:3466 | CreateTag with an empty message creates a lightweight tag | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
-| J2 | Create an annotated tag | package.json:562 and 569; commands.ts:3466 | CreateTag with a message creates an annotated tag | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
-| J3 | Delete a local tag after confirmation | package.json:569 git.deleteTag; commands.ts:3471 | RequestDeleteLocalTag and ConfirmDeleteLocalTag require a matching nonce and never touch the remote | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
+| J1 | Create a lightweight tag | package.json:562 git.createTag; commands.ts:3466 | CreateTag with an empty message creates a lightweight tag | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
+| J2 | Create an annotated tag | package.json:562 and 569; commands.ts:3466 | CreateTag with a message creates an annotated tag | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
+| J3 | Delete a local tag after confirmation | package.json:569 git.deleteTag; commands.ts:3471 | RequestDeleteLocalTag and ConfirmDeleteLocalTag require a matching nonce and never touch the remote | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
 | J4 | Push tags to a remote | package.json:686 git.pushTags; commands.ts:4240; git.ts:2617 adds --tags, so the command pushes every tag | RequestPushAllTags and ConfirmPushAllTags push every local tag with git push --tags only after a matching nonce; no tag is forced and conflicting remote tags fail with diagnostics | internal/app/tags_test.go:208 TestPushAllTagsPushesEveryLocalTagAndKeepsResultThroughRefresh; internal/app/tags_test.go:293 TestPushAllTagsReportsNoTagsWithoutContactingRemote; internal/app/tags_test.go:326 TestPushAllTagsReportsRemoteTagConflictWithoutMovingLocalTag; internal/app/tags_test.go:380 TestPushAllTagsTargetsOnlyTheConfirmedRemote; internal/app/tags_test.go:426 TestPushAllTagsRejectsScopeChangedAfterRequest; internal/desktop/tags_push_test.go:14 TestTagsPanelPushesAllTagsOnlyAfterConfirmation | Match: every tag can be pushed explicitly to the confirmed remote |
-| J5 | Delete a remote tag after confirmation | package.json:605 git.deleteRemoteTag; commands.ts:3850 | RequestDeleteRemoteTag and ConfirmDeleteRemoteTag delete exactly one confirmed remote tag and keep the local tag | internal/app/tags_test.go:113 TestRemoteTagOperationsAreExplicitAndConfirmed | Match |
-| J6 | List and open tags | Built-in Git tag commands and SCM tag actions | ListTags reads local metadata and OpenTag resolves the target commit | internal/app/tags_test.go:12 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
+| J5 | Delete a remote tag after confirmation | package.json:605 git.deleteRemoteTag; commands.ts:3850 | RequestDeleteRemoteTag and ConfirmDeleteRemoteTag delete exactly one confirmed remote tag and keep the local tag | internal/app/tags_test.go:115 TestRemoteTagOperationsAreExplicitAndConfirmed | Match |
+| J6 | List and open tags | Built-in Git tag commands and SCM tag actions | ListTags reads local metadata and OpenTag resolves the target commit | internal/app/tags_test.go:14 TestTagLifecycleUsesRealRefsAndNeverDeletesRemoteTags | Match |
 | J7 | Follow tags on a branch push | repository.ts:2563 pushFollowTags; git.ts:2617 --follow-tags | PushOptions.FollowTags adds --follow-tags to a branch push; only annotated tags reachable from the pushed branch travel | internal/app/remote_operations_test.go:590 TestPushFollowTagsPublishesOnlyReachableAnnotatedTags; internal/app/remote_operations_test.go:622 TestPushWithoutFollowTagsLeavesReachableAnnotatedTagsLocal; internal/desktop/tags_push_test.go:139 TestRemotesFollowTagsCheckboxFollowsReachableAnnotatedTags | Match: reachable annotated tags follow, lightweight tags do not |
 
 ## K. Graph, history, blame, and multi-diff
@@ -294,7 +294,7 @@ products that are not part of VS Code's built-in Git.
 
 | ID | Item | VS Code 1.148.0 reference | bygit behavior | Executable evidence | Result |
 | --- | --- | --- | --- | --- | --- |
-| N1 | Automatic background fetch | repos-remotes documents the autofetch setting | No automatic fetch; every fetch is explicit | internal/app/remote_operations_test.go:441 TestRefreshSourceControlNeverFetchesAutomatically | Excluded: bygit spec requires explicit network actions |
+| N1 | Automatic background fetch | repos-remotes documents the autofetch setting | No automatic fetch; every fetch is explicit | internal/app/remote_operations_test.go:442 TestRefreshSourceControlNeverFetchesAutomatically | Excluded: bygit spec requires explicit network actions |
 | N2 | Multi-root or multi-repository aggregation | repos-remotes documents the Repositories view for multiple folders | One Project and one repository root per window | internal/app/controller_test.go:131 TestOpeningAnotherProjectReplacesTheSingleWindowRoot | Excluded: single-root specification |
 | N3 | GitHub identity, pull requests, and issues | github documentation; provided by the GitHub Pull Requests extension, not built-in Git | Not implemented | No executable test: product scope excludes non-Git provider features | Excluded: not built-in Git |
 | N4 | GitLens, blame extensions, and arbitrary Git extensions | Extension marketplace features, not built-in Git | Not implemented | No executable test: product scope excludes extension-provided features | Excluded: not built-in Git |
@@ -397,9 +397,9 @@ pushed branch.
 
 Undoing a merge commit asks for a separate destructive confirmation that states the merge
 result will be removed; the confirmed action resets to the first parent and keeps the
-merged contents staged. Ordinary undo does not prompt. The merge editor also
-auto-finishes the merge when the last unresolved file is completed; VS Code stages that
-file and requires a separate commit or continue action. Merge-skip is excluded because
+merged contents staged. Ordinary undo does not prompt. The merge editor stages the last
+resolved file and leaves the merge in progress with an explicit commit-or-continue state;
+this matches VS Code's separate completion action. Merge-skip is excluded because
 Git 2.54.0 has no merge --skip operation, and VS Code's built-in Git has no such command.
 
 Diff layout is explicit split or inline rather than automatic by width, and there is no
@@ -412,13 +412,13 @@ differences and are listed individually above rather than folded into a general 
 
 Every remaining Difference row is owned by one of the follow-up tickets below. None is a
 catch-all backlog item; each names the exact matrix rows it must convert to Match or to a
-documented bygit-specific decision. Tickets 25, 26, 27, and 29 converted C5-C9, D8-D11, F2/F3/F6/F8, and
-G18/J4/J7 to Match, so their rows were removed rather than left as stale owners.
+documented bygit-specific decision. Tickets 25, 26, 27, 29, and 30 converted C5-C9,
+D8-D11, F2/F3/F6/F8, G18/J4/J7, and H11/I22 to Match, so their rows were removed
+rather than left as stale owners.
 
 | Follow-up ticket | Matrix rows |
 | --- | --- |
 | 28: 远程同步补全 | G6, G7, G9, G13, G15 |
-| 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |
 | 31: 历史比较与内联 Blame | K9, K10, K11 |
 | 32: Diff 阅读增强 | E12, E13, E14 |
 | 33: Worktree 强制删除与变更迁移 | L5, L6 |

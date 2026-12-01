@@ -169,7 +169,7 @@ func TestContinueMergeCommitsSavedResolutionAndKeepsUnrelatedWork(t *testing.T) 
 	}
 
 	t.Setenv("GIT_EDITOR", "false")
-	if err := controller.ContinueMerge(context.Background()); err != nil {
+	if err := continueMerge(controller); err != nil {
 		t.Fatalf("ContinueMerge must not invoke the user's editor: %v", err)
 	}
 	if got := git(t, root, "show", "HEAD:file.txt"); got != "resolved\n" {
@@ -426,7 +426,7 @@ func TestContinueAndAbortMergeRejectUnsavedEditors(t *testing.T) {
 			}
 
 			if operation == "continue" {
-				err = controller.ContinueMerge(context.Background())
+				err = continueMerge(controller)
 			} else {
 				err = controller.AbortMerge(context.Background())
 			}
@@ -591,4 +591,12 @@ func TestMergeModifyDeleteConflictsExposeAvailableTextVersions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func continueMerge(controller *app.Controller) error {
+	confirmation, err := controller.RequestContinueMerge()
+	if err != nil {
+		return err
+	}
+	return controller.ContinueMerge(context.Background(), confirmation)
 }

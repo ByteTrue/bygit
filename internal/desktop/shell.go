@@ -24,6 +24,8 @@ type shell struct {
 	confirmRemoteBranchDelete func(app.RemoteBranchDeleteConfirmation) (bool, error)
 	confirmRebase             func(app.RebaseConfirmation) (bool, error)
 	confirmStashDelete        func(app.StashDeletionConfirmation) (bool, error)
+	confirmStashDropAll       func(app.StashDropAllConfirmation) (bool, error)
+	confirmMergeFinish        func(app.MergeFinishConfirmation) (bool, error)
 	confirmTagDelete          func(app.LocalTagDeleteConfirmation) (bool, error)
 	confirmRemoteTagDelete    func(app.RemoteTagDeleteConfirmation) (bool, error)
 	confirmPushAllTags        func(app.PushAllTagsConfirmation) (bool, error)
@@ -150,6 +152,26 @@ func remoteBranchDeleteDialog(parent *mygo.Window, confirmation app.RemoteBranch
 	}
 }
 
+// mergeFinishDialog keeps Cancel as the default and shows what the finish
+// action will create before Git runs.
+func mergeFinishDialog(parent *mygo.Window, confirmation app.MergeFinishConfirmation) mygo.MessageOptions {
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Finish merge?",
+		Message: "Commit the resolved merge?", Detail: confirmation.Impact,
+		Buttons: []string{"Cancel", "Finish Merge"}, DefaultButton: 0, CancelButton: 0,
+	}
+}
+
+// stashDropAllDialog keeps Cancel as the default and the irreversible impact
+// visible for the bulk deletion.
+func stashDropAllDialog(parent *mygo.Window, confirmation app.StashDropAllConfirmation) mygo.MessageOptions {
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Delete all stashes?",
+		Message: confirmation.Impact,
+		Buttons: []string{"Cancel", "Delete All"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+}
+
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
 		controller:      controller,
@@ -247,6 +269,14 @@ func newShell(controller *app.Controller) *shell {
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0,
 			DestructiveButtons: []int{1},
 		})
+		return result.Button == 1, err
+	}
+	s.confirmStashDropAll = func(confirmation app.StashDropAllConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(stashDropAllDialog(s.window, confirmation))
+		return result.Button == 1, err
+	}
+	s.confirmMergeFinish = func(confirmation app.MergeFinishConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mergeFinishDialog(s.window, confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmDelete = func(path string) (bool, error) {

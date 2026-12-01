@@ -32,9 +32,26 @@ func (s *shell) merge() {
 }
 
 func (s *shell) continueMerge() {
+	confirmation, err := s.controller.RequestContinueMerge()
+	if err != nil {
+		s.setError(err)
+		return
+	}
 	s.mergeRunning = true
 	s.run(func() {
-		err := s.controller.ContinueMerge(context.Background())
+		confirmed, err := s.confirmMergeFinish(confirmation)
+		if err != nil {
+			s.controller.CancelContinueMerge()
+			s.update(func() { s.mergeRunning = false })
+			s.setError(err)
+			return
+		}
+		if !confirmed {
+			s.controller.CancelContinueMerge()
+			s.update(func() { s.mergeRunning = false })
+			return
+		}
+		err = s.controller.ContinueMerge(context.Background(), confirmation)
 		s.update(func() {
 			s.mergeRunning = false
 			if err == nil {
