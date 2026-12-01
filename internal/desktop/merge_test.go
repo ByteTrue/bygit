@@ -111,6 +111,7 @@ func TestSourceControlMergeConflictControlsContinueAndAbort(t *testing.T) {
 			shell := newShell(controller)
 			shell.run = func(fn func()) { fn() }
 			shell.update = func(fn func()) { fn() }
+			shell.confirmMergeFinish = func(app.MergeFinishConfirmation) (bool, error) { return true, nil }
 			tt := ui.NewTester(shell.view, 1500, 900)
 			tt.Frame()
 			if err := tt.Click("Source Control"); err != nil {
@@ -138,6 +139,11 @@ func TestSourceControlMergeConflictControlsContinueAndAbort(t *testing.T) {
 					t.Fatal(err)
 				}
 				desktopGit(t, root, "add", "note.txt")
+				controller.RefreshSourceControl()
+				waitDesktopState(t, controller, func(state app.State) bool {
+					return state.Merge.InProgress && state.Merge.AwaitingCommit
+				})
+				tt.Frame()
 				if err := tt.Click("Continue Merge"); err != nil {
 					t.Fatalf("Continue Merge is missing: %v; texts=%v", err, tt.Texts())
 				}

@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -448,5 +449,200 @@ func TestRefreshSourceControlReloadsExternalStashChanges(t *testing.T) {
 	})
 	if !strings.Contains(state.Stashes[0].Message, "created outside") {
 		t.Fatalf("externally refreshed stashes = %+v", state.Stashes)
+	}
+}
+
+func stashDropAllProject(t *testing.T) (*app.Controller, string) {
+	t.Helper()
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		controller.Close()
+		t.Fatal(err)
+	}
+	return controller, root
+}
+
+func seedStashesForDropAll(t *testing.T, controller *app.Controller, root string) {
+	t.Helper()
+	for _, message := range []string{"first", "second", "third"} {
+		writeFile(t, root, "note.txt", message+"\n")
+		if err := controller.CreateStash(context.Background(), app.StashOptions{Message: message}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(controller.Snapshot().Stashes); got != 3 {
+		t.Fatalf("seeded stash count = %d, want 3", got)
+	}
+}
+
+type cancelAfterContext struct {
+	context.Context
+	checks    int
+	failAfter int
+}
+
+func (c *cancelAfterContext) Err() error {
+	c.checks++
+	if c.checks >= c.failAfter {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestDeleteAllStashesRejectsEmptyList(t *testing.T) {
+	controller, _ := stashDropAllProject(t)
+	defer controller.Close()
+	if _, err := controller.RequestDeleteAllStashes(); err == nil || !strings.Contains(err.Error(), "no stashes") {
+		t.Fatalf("RequestDeleteAllStashes with an empty list = %v", err)
+	}
+}
+
+func TestDeleteAllStashesRequiresDefaultSafeConfirmation(t *testing.T) {
+	controller, root := stashDropAllProject(t)
+	defer controller.Close()
+	seedStashesForDropAll(t, controller, root)
+
+	confirmation, err := controller.RequestDeleteAllStashes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirmation.Count != 3 || !strings.Contains(confirmation.Impact, "all 3") || !strings.Contains(confirmation.Impact, "cannot be undone") {
+		t.Fatalf("drop-all confirmation = %+v", confirmation)
+	}
+	controller.CancelDeleteAllStashes()
+	if err := controller.ConfirmDeleteAllStashes(context.Background(), confirmation); err == nil {
+		t.Fatal("canceled drop-all confirmation deleted stashes")
+	}
+	if got := strings.Fields(git(t, root, "stash", "list", "--format=%gd")); len(got) != 3 {
+		t.Fatalf("canceled drop-all changed the stash list: %v", got)
+	}
+
+	confirmation, err = controller.RequestDeleteAllStashes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ConfirmDeleteAllStashes(context.Background(), confirmation); err != nil {
+		t.Fatal(err)
+	}
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Stashes) == 0 && s.Notification != nil && s.Notification.Summary == "All stashes deleted"
+	})
+	if state.Notification == nil || !state.Notification.Success {
+		t.Fatalf("drop-all notification = %+v", state.Notification)
+	}
+	if len(state.Changes) != 0 {
+		t.Fatalf("drop-all mutated the worktree: %+v", state.Changes)
+	}
+	if got := strings.TrimSpace(git(t, root, "stash", "list")); got != "" {
+		t.Fatalf("real Git stash list after drop-all = %q", got)
+	}
+	if err := controller.ConfirmDeleteAllStashes(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "no longer pending") {
+		t.Fatalf("reused drop-all confirmation = %v", err)
+	}
+}
+
+func TestDeleteAllStashesRejectsChangedList(t *testing.T) {
+	controller, root := stashDropAllProject(t)
+	defer controller.Close()
+	seedStashesForDropAll(t, controller, root)
+	confirmation, err := controller.RequestDeleteAllStashes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "note.txt", "external\n")
+	git(t, root, "stash", "push", "-m", "created outside")
+	controller.RefreshSourceControl()
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Stashes) == 4
+	})
+	if err := controller.ConfirmDeleteAllStashes(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Fatalf("stale drop-all confirmation = %v", err)
+	}
+	if got := strings.Fields(git(t, root, "stash", "list", "--format=%gd")); len(got) != 4 {
+		t.Fatalf("stale drop-all deleted entries: %v", got)
+	}
+	if err := controller.ConfirmDeleteAllStashes(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "no longer pending") {
+		t.Fatalf("stale drop-all confirmation stayed pending: %v", err)
+	}
+}
+
+func TestDeleteAllStashesReportsPartialDeletion(t *testing.T) {
+	controller, root := stashDropAllProject(t)
+	defer controller.Close()
+	seedStashesForDropAll(t, controller, root)
+	confirmation, err := controller.RequestDeleteAllStashes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := &cancelAfterContext{Context: context.Background(), failAfter: 2}
+	err = controller.ConfirmDeleteAllStashes(ctx, confirmation)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("partial drop-all error = %v, want context.Canceled", err)
+	}
+	if !strings.Contains(err.Error(), "1 of 3 stashes deleted") || !strings.Contains(err.Error(), "Remaining:") {
+		t.Fatalf("partial drop-all detail = %v", err)
+	}
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Stashes) == 2 && s.Notification != nil && s.Notification.Summary == "Could not delete all stashes"
+	})
+	if state.Notification.Success || state.Notification.Detail == "" {
+		t.Fatalf("partial drop-all notification = %+v", state.Notification)
+	}
+	if len(state.Stashes) != 2 || !strings.Contains(state.Stashes[0].Message, "third") || !strings.Contains(state.Stashes[1].Message, "second") {
+		t.Fatalf("remaining stashes = %+v", state.Stashes)
+	}
+	if !strings.Contains(state.Notification.Detail, "second") || !strings.Contains(state.Notification.Detail, "third") || strings.Contains(state.Notification.Detail, "first") {
+		t.Fatalf("partial drop-all did not report remaining stashes: %q", state.Notification.Detail)
+	}
+	if got := strings.Fields(git(t, root, "stash", "list", "--format=%gd")); len(got) != 2 {
+		t.Fatalf("real Git stash count after partial drop-all = %v", got)
+	}
+	if err := controller.ConfirmDeleteAllStashes(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "no longer pending") {
+		t.Fatalf("partial drop-all confirmation was reusable: %v", err)
+	}
+}
+
+func TestDeleteAllStashesLeavesWorktreeAndIndexUntouched(t *testing.T) {
+	controller, root := stashDropAllProject(t)
+	defer controller.Close()
+	seedStashesForDropAll(t, controller, root)
+	writeFile(t, root, "note.txt", "staged\n")
+	git(t, root, "add", "note.txt")
+	writeFile(t, root, "note.txt", "worktree\n")
+	writeFile(t, root, "untracked.txt", "untracked\n")
+	headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	statusBefore := git(t, root, "status", "--porcelain=v1")
+
+	confirmation, err := controller.RequestDeleteAllStashes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ConfirmDeleteAllStashes(context.Background(), confirmation); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "worktree\n" {
+		t.Fatalf("drop-all changed the working file: %q", got)
+	}
+	if got := git(t, root, "show", ":note.txt"); got != "staged\n" {
+		t.Fatalf("drop-all changed the index: %q", got)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "untracked.txt"))); got != "untracked\n" {
+		t.Fatalf("drop-all changed the untracked file: %q", got)
+	}
+	if got := git(t, root, "status", "--porcelain=v1"); got != statusBefore {
+		t.Fatalf("drop-all changed the worktree status: %q want %q", got, statusBefore)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != headBefore {
+		t.Fatalf("drop-all moved HEAD: %q want %q", got, headBefore)
+	}
+	if got := strings.TrimSpace(git(t, root, "stash", "list")); got != "" {
+		t.Fatalf("drop-all left stashes: %q", got)
 	}
 }

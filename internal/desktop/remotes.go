@@ -28,6 +28,11 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 	if ui.Button(c, "Add Remote").Clicked() {
 		s.addRemote()
 	}
+	if len(state.Remotes) > 0 {
+		if ui.Button(c, "Fetch All").Clicked() {
+			s.fetchAll()
+		}
+	}
 	for _, remote := range state.Remotes {
 		remote := remote
 		ui.Text(c, remote.Name).Bold()
@@ -38,6 +43,11 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 			}
 			if ui.Button(c, "Set URL "+remote.Name).Clicked() {
 				s.setRemoteURL(remote.Name)
+			}
+		})
+		ui.Row(c).Gap(4).Children(func() {
+			if ui.Button(c, "Fetch (Prune) "+remote.Name).Clicked() {
+				s.fetchPrune(remote.Name)
 			}
 		})
 		ui.Row(c).Gap(4).Children(func() {
@@ -68,11 +78,22 @@ func (s *shell) remoteControls(c *ui.Context, state app.State) {
 		if ui.Button(c, "Pull").Clicked() {
 			s.pullRemote()
 		}
+		if ui.Button(c, "Pull (Rebase)").Clicked() {
+			s.pullRebase()
+		}
 		if ui.Button(c, "Push").Clicked() {
 			s.pushRemote()
 		}
+	})
+	ui.Row(c).Gap(6).Children(func() {
+		if ui.Button(c, "Force Push").Clicked() {
+			s.forcePushRemote()
+		}
 		if ui.Button(c, "Sync").Clicked() {
 			s.syncRemote()
+		}
+		if ui.Button(c, "Sync (Rebase)").Clicked() {
+			s.syncRebase()
 		}
 	})
 	if upstream == "" {
@@ -193,6 +214,26 @@ func (s *shell) fetchRemote(name string) {
 	})
 }
 
+func (s *shell) fetchAll() {
+	s.run(func() {
+		if err := s.controller.FetchAll(context.Background()); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) fetchPrune(name string) {
+	s.run(func() {
+		if err := s.controller.FetchPrune(context.Background(), name); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
 func (s *shell) pullRemote() {
 	s.run(func() {
 		if err := s.controller.Pull(context.Background()); err != nil {
@@ -203,9 +244,29 @@ func (s *shell) pullRemote() {
 	})
 }
 
+func (s *shell) pullRebase() {
+	s.run(func() {
+		if err := s.controller.PullRebase(context.Background()); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
 func (s *shell) syncRemote() {
 	s.run(func() {
 		if err := s.controller.Sync(context.Background()); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) syncRebase() {
+	s.run(func() {
+		if err := s.controller.SyncRebase(context.Background()); err != nil {
 			s.setError(err)
 			return
 		}
@@ -261,5 +322,32 @@ func (s *shell) pushRemote() {
 			return
 		}
 		s.update(func() { s.remoteForceWithLease = false })
+	})
+}
+
+func (s *shell) forcePushRemote() {
+	options := app.PushOptions{Remote: s.remoteName, Branch: s.remoteBranch}
+	s.run(func() {
+		confirmation, err := s.controller.RequestForcePush(context.Background(), options.Remote, options.Branch)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		confirmed, err := s.confirmPlainForcePush(confirmation)
+		if err != nil {
+			s.controller.CancelForcePush()
+			s.setError(err)
+			return
+		}
+		if !confirmed {
+			s.controller.CancelForcePush()
+			s.update(func() {})
+			return
+		}
+		if err := s.controller.ConfirmForcePush(context.Background(), confirmation); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
 	})
 }

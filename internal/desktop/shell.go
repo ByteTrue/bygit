@@ -24,10 +24,13 @@ type shell struct {
 	confirmRemoteBranchDelete       func(app.RemoteBranchDeleteConfirmation) (bool, error)
 	confirmRebase                   func(app.RebaseConfirmation) (bool, error)
 	confirmStashDelete              func(app.StashDeletionConfirmation) (bool, error)
+	confirmStashDropAll             func(app.StashDropAllConfirmation) (bool, error)
+	confirmMergeFinish              func(app.MergeFinishConfirmation) (bool, error)
 	confirmTagDelete                func(app.LocalTagDeleteConfirmation) (bool, error)
 	confirmRemoteTagDelete          func(app.RemoteTagDeleteConfirmation) (bool, error)
 	confirmPushAllTags              func(app.PushAllTagsConfirmation) (bool, error)
 	confirmForcePush                func(string, string) (bool, error)
+	confirmPlainForcePush           func(app.ForcePushConfirmation) (bool, error)
 	confirmRemoteChange             func(app.RemoteChange) (bool, error)
 	confirmWorktreeRemove           func(app.WorktreeRemoveConfirmation) (bool, error)
 	confirmWorktreeForceRemove      func(app.WorktreeRemoveConfirmation) (bool, error)
@@ -50,6 +53,7 @@ type shell struct {
 	remoteSetUpstream               bool
 	remoteFollowTags                bool
 	historyPath                     string
+	compareRef                      string
 	tagName                         string
 	tagTarget                       string
 	tagMessage                      string
@@ -83,6 +87,9 @@ type shell struct {
 	markdown                        markdown.Options
 	diff                            *editor.DiffState
 	diffKey                         string
+	announcedDiffKey                string
+	announcedDiffHunk               int
+	announcedDiffInside             bool
 	diffStates                      map[string]*editor.DiffState
 	diffTexts                       map[string]string
 	mergeBase                       *editor.State
@@ -153,6 +160,48 @@ func remoteBranchDeleteDialog(parent *mygo.Window, confirmation app.RemoteBranch
 	}
 }
 
+// mergeFinishDialog keeps Cancel as the default and shows what the finish
+// action will create before Git runs.
+func mergeFinishDialog(parent *mygo.Window, confirmation app.MergeFinishConfirmation) mygo.MessageOptions {
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Finish merge?",
+		Message: "Commit the resolved merge?", Detail: confirmation.Impact,
+		Buttons: []string{"Cancel", "Finish Merge"}, DefaultButton: 0, CancelButton: 0,
+	}
+}
+
+// stashDropAllDialog keeps Cancel as the default and the irreversible impact
+// visible for the bulk deletion.
+func stashDropAllDialog(parent *mygo.Window, confirmation app.StashDropAllConfirmation) mygo.MessageOptions {
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Delete all stashes?",
+		Message: confirmation.Impact,
+		Buttons: []string{"Cancel", "Delete All"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+}
+
+func forcePushWithLeaseDialog(parent *mygo.Window, remote, branch string) mygo.MessageOptions {
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Force push with lease?",
+		Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
+		Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
+		Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+}
+
+func forcePushDialog(parent *mygo.Window, confirmation app.ForcePushConfirmation) mygo.MessageOptions {
+	destination := confirmation.Remote
+	if destination == "" {
+		destination = "the configured upstream"
+	}
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Force push and overwrite remote history?",
+		Message: fmt.Sprintf("Force push %s to %s?", confirmation.Branch, destination),
+		Detail:  confirmation.Impact,
+		Buttons: []string{"Cancel", "Force Push"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+}
+
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
 		controller:      controller,
@@ -205,12 +254,11 @@ func newShell(controller *app.Controller) *shell {
 		return result.Button == 1, err
 	}
 	s.confirmForcePush = func(remote, branch string) (bool, error) {
-		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Force push with lease?",
-			Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
-			Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
-			Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
-		})
+		result, err := mygo.Dialog.Message(forcePushWithLeaseDialog(s.window, remote, branch))
+		return result.Button == 1, err
+	}
+	s.confirmPlainForcePush = func(confirmation app.ForcePushConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(forcePushDialog(s.window, confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmRemoteChange = func(change app.RemoteChange) (bool, error) {
@@ -275,6 +323,14 @@ func newShell(controller *app.Controller) *shell {
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0,
 			DestructiveButtons: []int{1},
 		})
+		return result.Button == 1, err
+	}
+	s.confirmStashDropAll = func(confirmation app.StashDropAllConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(stashDropAllDialog(s.window, confirmation))
+		return result.Button == 1, err
+	}
+	s.confirmMergeFinish = func(confirmation app.MergeFinishConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mergeFinishDialog(s.window, confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmDelete = func(path string) (bool, error) {
@@ -393,6 +449,10 @@ func (s *shell) view(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyK, openCommands)
 	c.OnShortcut(0, ui.KeyEscape, func() { s.page = "" })
 	state := s.controller.Snapshot()
+	if state.Diff != nil && !state.Diff.Binary {
+		c.OnShortcut(0, ui.KeyF7, func() { s.navigateDiffChange(1) })
+		c.OnShortcut(ui.Shift, ui.KeyF7, func() { s.navigateDiffChange(-1) })
+	}
 	if s.page != "" {
 		ui.Column(c).Padding(24).Fill().Children(func() {
 			switch s.page {
@@ -503,7 +563,7 @@ func (s *shell) view(c *ui.Context) {
 			})
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.tabs(c, state.Documents, state.Document.Path)
-				s.documentHeader(c, state.Document, state.Messages)
+				s.documentHeader(c, state, state.Messages)
 				if len(state.Recoveries) > 0 {
 					s.recoveryComparison(c, state.Recoveries[0])
 				} else if s.editor != nil {
@@ -513,6 +573,9 @@ func (s *shell) view(c *ui.Context) {
 						ui.Text(c, state.Messages.SelectFile).FontSize(16)
 						ui.Text(c, state.Messages.FileOpenHint).TextColor(t.TextMuted)
 					})
+				}
+				if s.editor != nil {
+					s.inlineBlameStatus(c, state)
 				}
 			})
 		})
@@ -641,7 +704,8 @@ func (s *shell) recoveryComparison(c *ui.Context, recovery app.Recovery) {
 	})
 }
 
-func (s *shell) documentHeader(c *ui.Context, document app.Document, messages app.Messages) {
+func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Messages) {
+	document := state.Document
 	t := c.Theme()
 	ui.Row(c).Height(46).Padding(6, 12).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		name := messages.NoFileSelected
@@ -654,6 +718,15 @@ func (s *shell) documentHeader(c *ui.Context, document app.Document, messages ap
 		ui.Text(c, name).Grow(1)
 		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
 		s.markdownModeControls(c)
+		if document.Path != "" {
+			label := "Inline Blame"
+			if state.InlineBlame != nil && state.InlineBlame.Path == document.Path {
+				label = "Hide Blame"
+			}
+			if ui.Button(c.Key("inline-blame-toggle"), label).Clicked() {
+				s.toggleInlineBlame(document.Path)
+			}
+		}
 		if ui.Button(c, messages.Save).Disabled(document.Path == "" || !document.Dirty).Clicked() {
 			s.save()
 		}

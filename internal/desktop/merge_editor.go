@@ -56,11 +56,7 @@ func (s *shell) mergeEditorPanel(c *ui.Context, state app.State) {
 			if ui.Button(c, "Cancel").Disabled(s.mergeEditorRunning).Clicked() {
 				s.cancelMergeEditor()
 			}
-			label := "Mark Resolved"
-			if state.Merge.InProgress {
-				label = "Complete Merge"
-			}
-			if ui.Button(c, label).Disabled(merge.Unresolved > 0 || merge.HasMarkers || s.mergeEditorRunning).Clicked() {
+			if ui.Button(c, "Mark Resolved").Disabled(merge.Unresolved > 0 || merge.HasMarkers || s.mergeEditorRunning).Clicked() {
 				s.completeMergeEditor()
 			}
 		})

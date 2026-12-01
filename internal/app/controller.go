@@ -134,6 +134,7 @@ type State struct {
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
 	Blame                      *BlameView
+	InlineBlame                *BlameView
 	MultiDiff                  *MultiDiff
 	Selected                   *Change
 	Diff                       *DiffView
@@ -164,6 +165,10 @@ type Controller struct {
 	drafts                    map[documentKey]documentDraft
 	pendingDiscard            *DiscardConfirmation
 	pendingStashDeletion      *StashDeletionConfirmation
+	pendingStashDropAll       *StashDropAllConfirmation
+	stashDropAllNonce         uint64
+	pendingMergeFinish        *MergeFinishConfirmation
+	mergeFinishNonce          uint64
 	pendingUndoCommit         *UndoCommitConfirmation
 	undoCommitNonce           uint64
 	pendingBranchDelete       *BranchDeleteConfirmation
@@ -180,11 +185,15 @@ type Controller struct {
 	rebaseNonce               uint64
 	pendingRemoteChange       *RemoteChange
 	remoteChangeNonce         uint64
+	pendingForcePush          *ForcePushConfirmation
+	forcePushNonce            uint64
 	pendingWorktreeRemove     *WorktreeRemoveConfirmation
 	worktreeRemoveNonce       uint64
 	pendingWorktreeMigration  *WorktreeMigrationConfirmation
 	worktreeMigrationNonce    uint64
 	diffLayout                DiffLayout
+	diffViewportWidth         int
+	diffExpandUnchanged       bool
 	diffIgnoreWhitespace      bool
 	diffContextLines          int
 	git                       systemGit

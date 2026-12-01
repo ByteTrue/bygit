@@ -208,8 +208,8 @@ func TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved(t *tes
 	if state.MergeEditor != nil || state.MergeEditorLoading {
 		t.Fatalf("complete left editor open: %+v", state.MergeEditor)
 	}
-	if !state.Merge.InProgress {
-		t.Fatalf("completing one of two files ended the merge: %+v", state.Merge)
+	if !state.Merge.InProgress || state.Merge.AwaitingCommit {
+		t.Fatalf("completing one of two files ended or finished the merge: %+v", state.Merge)
 	}
 	if got := git(t, root, "ls-files", "-u", "--", "a.txt"); got != "" {
 		t.Fatalf("a.txt still unmerged: %q", got)
@@ -220,7 +220,7 @@ func TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved(t *tes
 	if state.Notification == nil || state.Notification.Summary != "Conflict resolved" || !strings.Contains(state.Notification.Detail, "1 conflicted") {
 		t.Fatalf("partial completion notification = %+v", state.Notification)
 	}
-	if err := controller.ContinueMerge(context.Background()); err == nil {
+	if err := continueMerge(controller); err == nil {
 		t.Fatal("ContinueMerge succeeded with b.txt still unmerged")
 	} else if !strings.Contains(err.Error(), "resolve and stage conflicted files first") || !strings.Contains(err.Error(), "b.txt") {
 		t.Fatalf("ContinueMerge error = %v", err)
@@ -237,8 +237,28 @@ func TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved(t *tes
 		t.Fatalf("CompleteMergeEditor b: %v", err)
 	}
 	state = controller.State()
+	if !state.Merge.InProgress || !state.Merge.AwaitingCommit || state.MergeEditor != nil {
+		t.Fatalf("last conflict did not await an explicit commit: merge %+v editor %+v", state.Merge, state.MergeEditor)
+	}
+	if state.Notification == nil || state.Notification.Summary != "All conflicts resolved" || !strings.Contains(state.Notification.Detail, "Continue Merge") {
+		t.Fatalf("resolved notification = %+v", state.Notification)
+	}
+	headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	if got := git(t, root, "show", "HEAD:a.txt"); got != "current a\n" {
+		t.Fatalf("HEAD changed before the explicit finish: %q", got)
+	}
+	if got := strings.TrimSpace(git(t, root, "status", "--porcelain")); !strings.Contains(got, "a.txt") || !strings.Contains(got, "b.txt") {
+		t.Fatalf("resolutions are not staged for the explicit commit: %q", got)
+	}
+	if err := continueMerge(controller); err != nil {
+		t.Fatalf("ContinueMerge after all conflicts resolved: %v", err)
+	}
+	state = controller.State()
 	if state.Merge.InProgress || state.MergeEditor != nil {
 		t.Fatalf("merge not finished: merge %+v editor %+v notification %+v status %q log %q", state.Merge, state.MergeEditor, state.Notification, git(t, root, "status", "--porcelain"), git(t, root, "log", "--oneline", "-3"))
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got == headBefore {
+		t.Fatal("ContinueMerge did not create the merge commit")
 	}
 	if got := git(t, root, "show", "HEAD:a.txt"); got != "resolved a\n" {
 		t.Fatalf("merged a.txt = %q", got)
@@ -254,6 +274,99 @@ func TestMergeEditorCompleteStagesOneFileAndContinuesOnlyAfterAllResolved(t *tes
 	}
 	if state.Notification == nil || state.Notification.Summary != "Merge completed" {
 		t.Fatalf("completion notification = %+v", state.Notification)
+	}
+}
+
+func TestContinueMergeRequiresSingleUseFinishConfirmation(t *testing.T) {
+	controller, root := conflictFixture(t, map[string][3]string{
+		"a.txt": {"base a\n", "current a\n", "incoming a\n"},
+	})
+	defer controller.Close()
+	openConflictEditor(t, controller, "a.txt")
+	if err := controller.EditMergeResult("resolved a\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.CompleteMergeEditor(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	state := controller.State()
+	if !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+		t.Fatalf("resolved merge state = %+v", state.Merge)
+	}
+	headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	if err := controller.ContinueMerge(context.Background(), app.MergeFinishConfirmation{}); err == nil || !strings.Contains(err.Error(), "no longer pending") {
+		t.Fatalf("unconfirmed ContinueMerge error = %v", err)
+	}
+	if state := controller.State(); !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+		t.Fatalf("unconfirmed ContinueMerge changed merge = %+v", state.Merge)
+	}
+	confirmation, err := controller.RequestContinueMerge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirmation.Head != state.Merge.Head || !strings.Contains(confirmation.Impact, "merge commit") {
+		t.Fatalf("confirmation = %+v", confirmation)
+	}
+	controller.CancelContinueMerge()
+	if err := controller.ContinueMerge(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "no longer pending") {
+		t.Fatalf("canceled confirmation error = %v", err)
+	}
+	if state := controller.State(); !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+		t.Fatalf("canceled confirmation changed merge = %+v", state.Merge)
+	}
+	confirmation, err = controller.RequestContinueMerge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ContinueMerge(context.Background(), confirmation); err != nil {
+		t.Fatal(err)
+	}
+	state = controller.State()
+	if state.Merge.InProgress {
+		t.Fatalf("merge still in progress: %+v", state.Merge)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got == headBefore {
+		t.Fatal("ContinueMerge did not create the merge commit")
+	}
+	if err := controller.ContinueMerge(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "no longer pending") {
+		t.Fatalf("reused confirmation error = %v", err)
+	}
+	if _, err := controller.RequestContinueMerge(); err == nil || !strings.Contains(err.Error(), "no merge") {
+		t.Fatalf("RequestContinueMerge after finish error = %v", err)
+	}
+}
+
+func TestContinueMergeConfirmationRejectsAbortedMerge(t *testing.T) {
+	controller, root := conflictFixture(t, map[string][3]string{
+		"a.txt": {"base a\n", "current a\n", "incoming a\n"},
+	})
+	defer controller.Close()
+	openConflictEditor(t, controller, "a.txt")
+	if err := controller.EditMergeResult("resolved a\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.CompleteMergeEditor(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	confirmation, err := controller.RequestContinueMerge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.AbortMerge(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if state := controller.State(); state.Merge.InProgress {
+		t.Fatalf("abort left merge in progress: %+v", state.Merge)
+	}
+	if err := controller.ContinueMerge(context.Background(), confirmation); err == nil || !strings.Contains(err.Error(), "no longer pending") {
+		t.Fatalf("confirmation after abort error = %v", err)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != headBefore {
+		t.Fatalf("rejected confirmation changed HEAD: %q want %q", got, headBefore)
+	}
+	if got := git(t, root, "show", "HEAD:a.txt"); got != "current a\n" {
+		t.Fatalf("aborted merge blob = %q", got)
 	}
 }
 
@@ -323,7 +436,7 @@ func TestMergeEditorRefusesUnresolvedCompletionAndProtectsUnsavedResult(t *testi
 	if controller.State().MergeEditor != nil {
 		t.Fatal("CancelMergeEditor did not close the saved editor")
 	}
-	if err := controller.ContinueMerge(context.Background()); err == nil {
+	if err := continueMerge(controller); err == nil {
 		t.Fatal("ContinueMerge succeeded with both files unmerged")
 	}
 }
@@ -491,6 +604,95 @@ func TestMergeEditorDetectsDeletedSidesInBothDirections(t *testing.T) {
 	}
 }
 
+func TestMergeEditorExplicitCommitFinishesResolvedMerge(t *testing.T) {
+	controller, root := conflictFixture(t, map[string][3]string{
+		"file.txt": {"base\n", "current\n", "incoming\n"},
+	})
+	defer controller.Close()
+	openConflictEditor(t, controller, "file.txt")
+	if err := controller.AcceptMergeFile(app.MergeAcceptCurrent); err != nil {
+		t.Fatalf("AcceptMergeFile: %v", err)
+	}
+	if err := controller.CompleteMergeEditor(context.Background()); err != nil {
+		t.Fatalf("CompleteMergeEditor: %v", err)
+	}
+	state := controller.State()
+	if !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+		t.Fatalf("resolved merge did not await an explicit commit: %+v", state.Merge)
+	}
+	headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	if err := controller.Commit(context.Background(), app.CommitOptions{Message: "finish merge from the commit form"}); err != nil {
+		t.Fatalf("Commit after conflict resolution: %v", err)
+	}
+	state = controller.State()
+	if state.Merge.InProgress || state.MergeEditor != nil {
+		t.Fatalf("explicit commit left merge/editor: %+v %+v", state.Merge, state.MergeEditor)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got == headBefore {
+		t.Fatal("Commit did not create the merge commit")
+	}
+	if got := git(t, root, "show", "HEAD:file.txt"); got != "current\n" {
+		t.Fatalf("committed resolution = %q", got)
+	}
+	if parents := strings.Fields(git(t, root, "show", "-s", "--format=%P", "HEAD")); len(parents) != 2 {
+		t.Fatalf("merge parents = %v, want two", parents)
+	}
+	if got := strings.TrimSpace(git(t, root, "status", "--porcelain")); got != "" {
+		t.Fatalf("working tree after explicit commit = %q", got)
+	}
+}
+
+func TestMergeEditorAbortAfterAllConflictsResolvedHonorsUnsavedDocuments(t *testing.T) {
+	controller, root := conflictFixture(t, map[string][3]string{
+		"file.txt": {"base\n", "current\n", "incoming\n"},
+	})
+	defer controller.Close()
+	openConflictEditor(t, controller, "file.txt")
+	if err := controller.AcceptMergeFile(app.MergeAcceptCurrent); err != nil {
+		t.Fatalf("AcceptMergeFile: %v", err)
+	}
+	if err := controller.CompleteMergeEditor(context.Background()); err != nil {
+		t.Fatalf("CompleteMergeEditor: %v", err)
+	}
+	state := controller.State()
+	if !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+		t.Fatalf("resolved merge did not await an explicit finish: %+v", state.Merge)
+	}
+	headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	writeFile(t, root, "notes.txt", "notes\n")
+	if err := controller.OpenDocument(context.Background(), "notes.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.EditDocument("unsaved notes\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.AbortMerge(context.Background()); err == nil || !strings.Contains(err.Error(), "unsaved") {
+		t.Fatalf("AbortMerge at AwaitingCommit ignored an unsaved document: %v", err)
+	}
+	if state := controller.State(); !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+		t.Fatalf("refused abort changed the merge state: %+v", state.Merge)
+	}
+	if err := controller.SaveDocument(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.AbortMerge(context.Background()); err != nil {
+		t.Fatalf("AbortMerge after saving the draft: %v", err)
+	}
+	state = controller.State()
+	if state.Merge.InProgress {
+		t.Fatalf("AbortMerge left the merge running: %+v", state.Merge)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != headBefore {
+		t.Fatal("AbortMerge moved HEAD instead of restoring it")
+	}
+	if got := git(t, root, "show", "HEAD:file.txt"); got != "current\n" {
+		t.Fatalf("HEAD after abort = %q", got)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "file.txt"))); got != "current\n" {
+		t.Fatalf("worktree after abort = %q", got)
+	}
+}
+
 func TestMergeEditorResolvesModifyDeleteAsDeletionInBothDirections(t *testing.T) {
 	for _, currentDeleted := range []bool{true, false} {
 		name := "incoming-deleted"
@@ -507,11 +709,28 @@ func TestMergeEditorResolvesModifyDeleteAsDeletionInBothDirections(t *testing.T)
 				t.Fatalf("ResolveMergeDeletion: %v", err)
 			}
 			state := controller.State()
-			if state.Merge.InProgress {
-				t.Fatalf("deletion did not complete the merge: %+v", state.Merge)
+			if !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+				t.Fatalf("deletion did not await the explicit merge commit: %+v", state.Merge)
 			}
 			if state.MergeEditor != nil || state.MergeEditorLoading {
 				t.Fatalf("deletion left the editor open: %+v", state.MergeEditor)
+			}
+			if state.Notification == nil || state.Notification.Summary != "All conflicts resolved" {
+				t.Fatalf("deletion notification = %+v", state.Notification)
+			}
+			headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+			if _, err := os.Stat(filepath.Join(root, ".git", "MERGE_HEAD")); err != nil {
+				t.Fatalf("merge ended before the explicit commit: %v", err)
+			}
+			if err := continueMerge(controller); err != nil {
+				t.Fatalf("ContinueMerge after deletion resolution: %v", err)
+			}
+			state = controller.State()
+			if state.Merge.InProgress || state.MergeEditor != nil {
+				t.Fatalf("explicit merge finish left merge/editor: %+v %+v", state.Merge, state.MergeEditor)
+			}
+			if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got == headBefore {
+				t.Fatal("ContinueMerge did not create the merge commit")
 			}
 			if _, err := os.Stat(filepath.Join(root, "file.txt")); !os.IsNotExist(err) {
 				t.Fatalf("deleted file still exists: %v", err)
@@ -532,7 +751,7 @@ func TestMergeEditorResolvesModifyDeleteAsDeletionInBothDirections(t *testing.T)
 				t.Fatalf("working tree after deletion = %q, want clean", got)
 			}
 			if state.Notification == nil || state.Notification.Summary != "Merge completed" {
-				t.Fatalf("deletion notification = %+v", state.Notification)
+				t.Fatalf("merge completion notification = %+v", state.Notification)
 			}
 		})
 	}
@@ -559,8 +778,19 @@ func TestMergeEditorResolvesModifyDeleteKeepingSurvivingSide(t *testing.T) {
 				t.Fatalf("CompleteMergeEditor: %v", err)
 			}
 			state := controller.State()
-			if state.Merge.InProgress || state.MergeEditor != nil {
-				t.Fatalf("surviving-side completion left merge/editor: %+v %+v", state.Merge, state.MergeEditor)
+			if !state.Merge.InProgress || !state.Merge.AwaitingCommit || state.MergeEditor != nil {
+				t.Fatalf("surviving-side completion did not await the explicit merge commit: %+v %+v", state.Merge, state.MergeEditor)
+			}
+			headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+			if err := continueMerge(controller); err != nil {
+				t.Fatalf("ContinueMerge after surviving-side completion: %v", err)
+			}
+			state = controller.State()
+			if state.Merge.InProgress {
+				t.Fatalf("explicit merge finish left the merge running: %+v", state.Merge)
+			}
+			if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got == headBefore {
+				t.Fatal("ContinueMerge did not create the merge commit")
 			}
 			if got := string(mustReadFile(t, filepath.Join(root, "file.txt"))); got != want {
 				t.Fatalf("surviving file = %q, want %q", got, want)
@@ -686,5 +916,79 @@ func TestMergeEditorDirtyResultRefusesAbortAndSavedResultAbortsCleanly(t *testin
 	}
 	if state.Notification == nil || state.Notification.Summary != "Merge aborted" {
 		t.Fatalf("abort notification = %+v", state.Notification)
+	}
+}
+
+func TestContinueMergeSurfacesPreCommitHookFailureAndKeepsHistory(t *testing.T) {
+	controller, root := conflictFixture(t, map[string][3]string{
+		"a.txt": {"base a\n", "current a\n", "incoming a\n"},
+	})
+	defer controller.Close()
+	openConflictEditor(t, controller, "a.txt")
+	if err := controller.EditMergeResult("resolved a\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.CompleteMergeEditor(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	headBefore := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+	mergeHead := strings.TrimSpace(git(t, root, "rev-parse", "--git-path", "MERGE_HEAD"))
+	if !filepath.IsAbs(mergeHead) {
+		mergeHead = filepath.Join(root, mergeHead)
+	}
+	hook := strings.TrimSpace(git(t, root, "rev-parse", "--git-path", "hooks/pre-commit"))
+	if !filepath.IsAbs(hook) {
+		hook = filepath.Join(root, hook)
+	}
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho 'pre-commit hook rejected merge finish' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	confirmation, err := controller.RequestContinueMerge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = controller.ContinueMerge(context.Background(), confirmation)
+	if err == nil || !strings.Contains(err.Error(), "pre-commit hook rejected merge finish") {
+		t.Fatalf("ContinueMerge with failing hook = %v", err)
+	}
+	state := controller.State()
+	if !state.Merge.InProgress || !state.Merge.AwaitingCommit {
+		t.Fatalf("failed hook lost the explicit finish state: %+v", state.Merge)
+	}
+	if _, statErr := os.Stat(mergeHead); statErr != nil {
+		t.Fatalf("failed hook removed MERGE_HEAD: %v", statErr)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != headBefore {
+		t.Fatalf("failed hook moved HEAD: %q want %q", got, headBefore)
+	}
+	if state.Notification == nil || state.Notification.Summary != "Could not continue merge" || state.Notification.Success {
+		t.Fatalf("failed hook notification = %+v", state.Notification)
+	}
+	if !strings.Contains(state.Notification.Detail, "pre-commit hook rejected merge finish") {
+		t.Fatalf("failed hook detail = %q", state.Notification.Detail)
+	}
+
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	confirmation, err = controller.RequestContinueMerge()
+	if err != nil {
+		t.Fatalf("RequestContinueMerge after hook failure: %v", err)
+	}
+	if err := controller.ContinueMerge(context.Background(), confirmation); err != nil {
+		t.Fatalf("ContinueMerge after hook removal: %v", err)
+	}
+	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD^1")); got != headBefore {
+		t.Fatalf("merge finish rewrote the first parent: %q want %q", got, headBefore)
+	}
+	if parents := strings.Fields(git(t, root, "rev-list", "--parents", "-n", "1", "HEAD")); len(parents) != 3 {
+		t.Fatalf("merge finish parents = %v", parents)
+	}
+	if got := strings.TrimSpace(git(t, root, "status", "--porcelain")); got != "" {
+		t.Fatalf("status after merge finish = %q", got)
 	}
 }

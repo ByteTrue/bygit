@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"bygit/internal/app"
@@ -148,6 +149,88 @@ func TestSourceControlStashLifecycleUsesSharedController(t *testing.T) {
 	}
 	if len(controller.Snapshot().Stashes) != 0 {
 		t.Fatal("confirmed UI deletion did not drop the stash")
+	}
+}
+
+func TestSourceControlDeleteAllStashesUsesDefaultSafeConfirmation(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"}} {
+		desktopGit(t, root, args...)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("before\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	desktopGit(t, root, "add", ".")
+	desktopGit(t, root, "commit", "-m", "base")
+	controller := app.NewControllerWithStateDir(t.TempDir())
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range []string{"one", "two"} {
+		if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte(message+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := controller.CreateStash(context.Background(), app.StashOptions{Message: message}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitDesktopState(t, controller, func(state app.State) bool { return len(state.Stashes) == 2 })
+	tt.Frame()
+
+	var asked app.StashDropAllConfirmation
+	shell.confirmStashDropAll = func(confirmation app.StashDropAllConfirmation) (bool, error) {
+		asked = confirmation
+		return false, nil
+	}
+	if err := tt.Click("Delete All Stashes"); err != nil {
+		t.Fatalf("Delete All Stashes command is missing: %v; texts=%v", err, tt.Texts())
+	}
+	if asked.Count != 2 {
+		t.Fatalf("drop-all confirmation count = %d, want 2", asked.Count)
+	}
+	if !strings.Contains(asked.Impact, "Cannot be undone") && !strings.Contains(asked.Impact, "cannot be undone") {
+		t.Fatalf("drop-all confirmation does not explain irreversibility: %q", asked.Impact)
+	}
+	if len(controller.Snapshot().Stashes) != 2 {
+		t.Fatal("canceling the drop-all dialog deleted stashes")
+	}
+
+	shell.confirmStashDropAll = func(app.StashDropAllConfirmation) (bool, error) {
+		return false, errors.New("dialog failed")
+	}
+	tt.Frame()
+	if err := tt.Click("Delete All Stashes"); err != nil {
+		t.Fatal(err)
+	}
+	if shell.stashRunning {
+		t.Fatal("a failed drop-all dialog left stash commands disabled")
+	}
+	if len(controller.Snapshot().Stashes) != 2 {
+		t.Fatal("a drop-all dialog error deleted stashes")
+	}
+
+	shell.confirmStashDropAll = func(app.StashDropAllConfirmation) (bool, error) { return true, nil }
+	tt.Frame()
+	if err := tt.Click("Delete All Stashes"); err != nil {
+		t.Fatal(err)
+	}
+	state := waitDesktopState(t, controller, func(state app.State) bool {
+		return !state.Loading && len(state.Stashes) == 0 && state.Notification != nil && state.Notification.Summary == "All stashes deleted"
+	})
+	if !state.Notification.Success {
+		t.Fatalf("drop-all notification = %+v", state.Notification)
+	}
+	if got := strings.TrimSpace(desktopGit(t, root, "stash", "list")); got != "" {
+		t.Fatalf("real Git stash list after UI drop-all = %q", got)
 	}
 }
 
