@@ -90,6 +90,7 @@ type Options struct {
 	ConfigDir string
 	System    System
 	Browser   Browser
+	Platform  Platform
 }
 
 type State struct {
@@ -115,11 +116,14 @@ type State struct {
 }
 
 type Controller struct {
+	opMu          sync.Mutex
 	mu            sync.RWMutex
 	state         State
 	savedTexts    map[string]string
 	stateDir      string
 	configErr     error
+	resolvedRoot  string
+	platform      Platform
 	searchQuery   string
 	searchAfter   int
 	searchCancel  context.CancelFunc
@@ -173,7 +177,7 @@ func newController(stateDir string, configErr error, browsers ...Browser) *Contr
 	return &Controller{
 		state: State{Sidebar: SidebarExplorer, Preferences: defaultPreferences()}, savedTexts: make(map[string]string),
 		stateDir: stateDir, configErr: configErr, updates: make(chan struct{}, 1),
-		ctx: ctx, cancel: cancel, browser: browser,
+		ctx: ctx, cancel: cancel, browser: browser, platform: systemPlatform{},
 	}
 }
 
@@ -186,6 +190,9 @@ func NewControllerWithOptions(options Options) (*Controller, error) {
 	c.state.Preferences = preferences
 	c.system = options.System
 	c.configDir = options.ConfigDir
+	if options.Platform != nil {
+		c.platform = options.Platform
+	}
 	c.RefreshSystem()
 	return c, nil
 }

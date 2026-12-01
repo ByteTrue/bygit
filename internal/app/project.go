@@ -9,6 +9,8 @@ import (
 )
 
 func (c *Controller) OpenProject(ctx context.Context, path string) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
 	root, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("resolve project path: %w", err)
@@ -73,6 +75,7 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.state.CloseRequest = nil
 	c.savedTexts = savedTexts
 	c.resetSourceControlLocked()
+	c.resolvedRoot = canonicalRoot
 	c.markdownRoot = canonicalRoot
 	c.setActiveDocumentLocked(active)
 	c.resetSearchCursor()
@@ -84,10 +87,11 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 }
 
 func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
-	c.mu.RLock()
-	root := c.state.Project.Root
-	markdownRoot := c.markdownRoot
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
 	canonical := filepath.ToSlash(filepath.Clean(filepath.FromSlash(relative)))
+	c.mu.RLock()
+	resolvedRoot := c.resolvedRoot
 	for _, document := range c.state.Documents {
 		if document.Path == canonical {
 			c.mu.RUnlock()
@@ -95,19 +99,16 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 		}
 	}
 	c.mu.RUnlock()
-	if root == "" {
-		return fmt.Errorf("open document: no project is open")
-	}
-	path, canonical, err := resolveDocumentPath(root, relative)
+	path, err := c.projectPath(relative)
 	if err != nil {
-		return err
+		return fmt.Errorf("open document %s: %w", relative, err)
 	}
-	if isMarkdownDocument(canonical) {
-		resolved, resolveErr := resolveMarkdownPath(markdownRoot, filepath.Join(markdownRoot, "_"), canonical)
-		if resolveErr != nil {
-			return fmt.Errorf("open document %s: %w", canonical, resolveErr)
-		}
-		path = resolved
+	resolvedPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", relative, err)
+	}
+	if !pathWithin(resolvedRoot, resolvedPath) {
+		return fmt.Errorf("open document %s: path resolves outside the Project", relative)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -185,6 +186,8 @@ func (c *Controller) editDocumentLocked(text string) error {
 }
 
 func (c *Controller) SaveDocument(ctx context.Context) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
 	c.mu.RLock()
 	root := c.state.Project.Root
 	document := c.state.Document
