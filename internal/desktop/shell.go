@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"bygit/internal/app"
 	"github.com/egoist/mygo"
@@ -17,10 +18,15 @@ type shell struct {
 	run                  func(func())
 	update               func(func())
 	pickProject          func() ([]string, error)
+	confirmDelete        func(string) (bool, error)
 	editor               *editor.State
 	editorPath           string
 	editorSyncPaused     bool
 	expanded             map[string]bool
+	pathInput            string
+	quickOpenQuery       string
+	quickOpenResults     []string
+	selectedPath         string
 	err                  string
 	previewPath          string
 	previewAnchor        string
@@ -52,6 +58,20 @@ func newShell(controller *app.Controller) *shell {
 	}
 	s.pickProject = func() ([]string, error) {
 		return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: s.window, Directory: true, Title: "Open Project"})
+	}
+	s.confirmDelete = func(path string) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:             s.window,
+			Type:               mygo.MessageWarning,
+			Title:              "Delete item?",
+			Message:            fmt.Sprintf("Delete %s?", path),
+			Detail:             "This cannot be undone.",
+			Buttons:            []string{"Cancel", "Delete"},
+			DefaultButton:      0,
+			CancelButton:       0,
+			DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
 	}
 	return s
 }
@@ -166,9 +186,51 @@ func (s *shell) view(c *ui.Context) {
 				}
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
 				if !s.showSearch {
+					if ui.TextInput(c.Key("quick-open"), &s.quickOpenQuery).Label("Quick open").Placeholder("Search by Project-relative path").FillWidth().Changed() {
+						s.quickOpen()
+					}
+					if strings.TrimSpace(s.quickOpenQuery) != "" {
+						ui.Scroll(c).Height(160).FillWidth().Children(func() {
+							ui.Column(c).Gap(2).Children(func() {
+								for _, path := range s.quickOpenResults {
+									if ui.Button(c.Key("quick-open-result-"+path), path).FillWidth().Clicked() {
+										s.openDocument(path)
+									}
+								}
+							})
+						})
+					}
+					ui.TextInput(c.Key("file-operation-path"), &s.pathInput).Label("File operation path").Placeholder("Path or new name").FillWidth()
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "Rename").Disabled(s.selectedPath == "").Clicked() {
+							s.rename()
+						}
+						if ui.Button(c, "Move").Disabled(s.selectedPath == "").Clicked() {
+							s.move()
+						}
+						if ui.Button(c, "Delete").Disabled(s.selectedPath == "").Clicked() {
+							s.delete()
+						}
+					})
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "Copy Path").Disabled(s.selectedPath == "").Clicked() {
+							s.copyPath()
+						}
+						if ui.Button(c, "Reveal").Disabled(s.selectedPath == "").Clicked() {
+							s.reveal()
+						}
+					})
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "New File").Clicked() {
+							s.createFile()
+						}
+						if ui.Button(c, "New Folder").Clicked() {
+							s.createDirectory()
+						}
+					})
 					ui.Tree(c, func() {
 						for _, entry := range state.Entries {
-							s.entry(c, entry, state.Document.Path)
+							s.entry(c, entry, s.selectedPath)
 						}
 					}).Grow(1).FillWidth()
 				}
@@ -215,8 +277,11 @@ func (s *shell) entry(c *ui.Context, entry app.Entry, selected string) {
 			s.entry(c, child, selected)
 		}
 	}).Selected(entry.Path == selected)
-	if item.Clicked() && !entry.Directory {
-		s.openDocument(entry.Path)
+	if item.Clicked() {
+		s.selectedPath = entry.Path
+		if !entry.Directory {
+			s.openDocument(entry.Path)
+		}
 	}
 }
 
@@ -297,7 +362,118 @@ func (s *shell) openDocument(path string) {
 			s.setError(err)
 			return
 		}
+		s.update(func() { s.selectedPath = path })
+	})
+}
+
+func (s *shell) quickOpen() {
+	query := s.quickOpenQuery
+	if strings.TrimSpace(query) == "" {
+		s.quickOpenResults = nil
+		return
+	}
+	s.run(func() {
+		matches, err := s.controller.QuickOpen(context.Background(), query)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			if s.quickOpenQuery == query {
+				s.quickOpenResults = matches
+			}
+		})
+	})
+}
+
+func (s *shell) reveal() {
+	path := s.selectedPath
+	s.run(func() {
+		if err := s.controller.Reveal(context.Background(), path); err != nil {
+			s.setError(err)
+			return
+		}
 		s.update(func() {})
+	})
+}
+
+func (s *shell) copyPath() {
+	path := s.selectedPath
+	s.run(func() {
+		if _, err := s.controller.CopyPath(context.Background(), path); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) delete() {
+	path := s.selectedPath
+	s.run(func() {
+		confirmed, err := s.confirmDelete(path)
+		if err != nil {
+			s.setError(err)
+			return
+		}
+		if !confirmed {
+			return
+		}
+		if err := s.controller.Delete(context.Background(), path, true); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() { s.selectedPath = "" })
+	})
+}
+
+func (s *shell) move() {
+	path, destination := s.selectedPath, s.pathInput
+	s.run(func() {
+		if err := s.controller.Move(context.Background(), path, destination); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			s.pathInput = ""
+			s.selectedPath = ""
+		})
+	})
+}
+
+func (s *shell) rename() {
+	path, newName := s.selectedPath, s.pathInput
+	s.run(func() {
+		if err := s.controller.Rename(context.Background(), path, newName); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {
+			s.pathInput = ""
+			s.selectedPath = ""
+		})
+	})
+}
+
+func (s *shell) createDirectory() {
+	path := s.pathInput
+	s.run(func() {
+		if err := s.controller.CreateDirectory(context.Background(), path); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() { s.pathInput = "" })
+	})
+}
+
+func (s *shell) createFile() {
+	path := s.pathInput
+	s.run(func() {
+		if err := s.controller.CreateFile(context.Background(), path); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() { s.pathInput = "" })
 	})
 }
 

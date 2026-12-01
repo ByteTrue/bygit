@@ -53,6 +53,7 @@ type Options struct {
 	ConfigDir string
 	System    System
 	Browser   Browser
+	Platform  Platform
 }
 
 // State is the observable application state.
@@ -76,9 +77,12 @@ type State struct {
 
 // Controller is the public seam used by both the Native UI and behavior tests.
 type Controller struct {
+	opMu          sync.Mutex
 	mu            sync.RWMutex
 	state         State
 	savedText     string
+	resolvedRoot  string
+	platform      Platform
 	searchQuery   string
 	searchAfter   int
 	searchCancel  context.CancelFunc
@@ -110,6 +114,7 @@ func NewController(browsers ...Browser) *Controller {
 		state:   State{Sidebar: SidebarExplorer, Preferences: defaultPreferences()},
 		updates: make(chan struct{}, 1),
 		ctx:     ctx, cancel: cancel, browser: browser,
+		platform: systemPlatform{},
 	}
 }
 
@@ -123,6 +128,9 @@ func NewControllerWithOptions(options Options) (*Controller, error) {
 	c.state.Preferences = preferences
 	c.system = options.System
 	c.configDir = options.ConfigDir
+	if options.Platform != nil {
+		c.platform = options.Platform
+	}
 	c.RefreshSystem()
 	return c, nil
 }
