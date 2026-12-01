@@ -184,10 +184,12 @@ var ErrNoTagsToPush = errors.New("no tags to push")
 
 // PushAllTagsConfirmation describes an explicit, cancelable push of every local tag.
 type PushAllTagsConfirmation struct {
-	Remote string
-	Tags   []string
-	Impact string
-	nonce  uint64
+	Remote  string
+	Tags    []string
+	Impact  string
+	nonce   uint64
+	root    string
+	objects map[string]string
 }
 
 // RequestPushAllTags creates a pending all-tags confirmation without contacting a remote.
@@ -202,11 +204,16 @@ func (c *Controller) RequestPushAllTags(ctx context.Context, remote string) (Pus
 	c.mu.RLock()
 	root := c.state.Project.Root
 	c.mu.RUnlock()
-	tags, err := readTags(ctx, root)
+	tags, err := readTagObjects(ctx, root)
 	if err != nil {
 		return PushAllTagsConfirmation{}, fmt.Errorf("push all tags: %w", err)
 	}
-	names := tagNames(tags)
+	names := make([]string, 0, len(tags))
+	objects := make(map[string]string, len(tags))
+	for _, tag := range tags {
+		names = append(names, tag.Name)
+		objects[tag.Name] = tag.Object
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Project.Root != root || c.closed {
@@ -223,10 +230,12 @@ func (c *Controller) RequestPushAllTags(ctx context.Context, remote string) (Pus
 	}
 	c.pushAllTagsNonce++
 	confirmation := PushAllTagsConfirmation{
-		Remote: remote,
-		Tags:   names,
-		Impact: fmt.Sprintf("Push %d local tag(s) to remote %s: %s. Existing remote tags are updated only when Git accepts them without force; conflicting tags are rejected. Local tags and branches are not changed. Cancel is the safe default.", len(names), remote, summarizeTagNames(names)),
-		nonce:  c.pushAllTagsNonce,
+		Remote:  remote,
+		Tags:    names,
+		Impact:  fmt.Sprintf("Push %d local tag(s) to remote %s: %s. Existing remote tags are never overwritten: a tag whose remote target differs is rejected and the push fails. Local tags and branches are not changed. Cancel is the safe default.", len(names), remote, summarizeTagNames(names)),
+		nonce:   c.pushAllTagsNonce,
+		root:    root,
+		objects: objects,
 	}
 	c.pendingPushAllTags = &confirmation
 	return confirmation, nil
@@ -261,19 +270,22 @@ func (c *Controller) ConfirmPushAllTags(ctx context.Context, confirmation PushAl
 	defer c.opMu.Unlock()
 	c.mu.Lock()
 	pending := c.pendingPushAllTags
-	if pending == nil || pending.nonce != confirmation.nonce || pending.Remote != confirmation.Remote || !slices.Equal(pending.Tags, confirmation.Tags) {
+	if pending == nil || pending.nonce != confirmation.nonce || pending.root != confirmation.root || pending.Remote != confirmation.Remote || !slices.Equal(pending.Tags, confirmation.Tags) {
 		c.mu.Unlock()
 		return fmt.Errorf("push all tags: confirmation is no longer pending")
 	}
 	c.pendingPushAllTags = nil
 	root := c.state.Project.Root
 	c.mu.Unlock()
-	tags, err := readTags(ctx, root)
+	if root != pending.root {
+		return fmt.Errorf("push all tags: Project changed since the confirmation was requested")
+	}
+	tags, err := readTagObjects(ctx, root)
 	if err != nil {
 		return fmt.Errorf("push all tags: confirm local tags: %w", err)
 	}
-	if !slices.Equal(tagNames(tags), confirmation.Tags) {
-		return fmt.Errorf("push all tags: local tags changed since the confirmation was requested")
+	if err := validateTagObjects(pending, tags); err != nil {
+		return fmt.Errorf("push all tags: %w", err)
 	}
 	operationCtx, finish := c.beginRemoteOperation(ctx, RemoteOperation{Kind: "push-tags", Remote: confirmation.Remote, Running: true, Progress: "Pushing tags to " + confirmation.Remote + "…"})
 	result, err := c.runRemoteGit(operationCtx, root, "push", "--progress", "--tags", "--", confirmation.Remote)
@@ -342,6 +354,50 @@ func (c *Controller) ConfirmDeleteRemoteTag(ctx context.Context, confirmation Re
 	c.publishNotificationLocked(&Notification{Summary: "Deleted tag " + confirmation.Name + " from " + confirmation.Remote, Success: true}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
+	return nil
+}
+
+type tagObject struct {
+	Name   string
+	Object string
+}
+
+// readTagObjects records the exact tag refs a push would send: names and object IDs.
+func readTagObjects(ctx context.Context, root string) ([]tagObject, error) {
+	result, err := runGit(ctx, root, "for-each-ref", "--sort=refname", "--format=%(refname:strip=2) %(objectname)", "refs/tags")
+	if err != nil {
+		return nil, gitCommandError(result, err)
+	}
+	lines := strings.Split(strings.TrimSuffix(result.stdout, "\n"), "\n")
+	tags := make([]tagObject, 0, len(lines))
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		name, object, ok := strings.Cut(line, " ")
+		if !ok || name == "" || object == "" {
+			return nil, fmt.Errorf("parse tag object: unexpected line %q", line)
+		}
+		tags = append(tags, tagObject{Name: name, Object: object})
+	}
+	return tags, nil
+}
+
+func validateTagObjects(pending *PushAllTagsConfirmation, tags []tagObject) error {
+	names := make([]string, 0, len(tags))
+	objects := make(map[string]string, len(tags))
+	for _, tag := range tags {
+		names = append(names, tag.Name)
+		objects[tag.Name] = tag.Object
+	}
+	if !slices.Equal(pending.Tags, names) {
+		return fmt.Errorf("local tags changed since the confirmation was requested: confirmed %s; now %s", summarizeTagNames(pending.Tags), summarizeTagNames(names))
+	}
+	for _, name := range pending.Tags {
+		if pending.objects[name] != objects[name] {
+			return fmt.Errorf("tag %s now points to %s, but the confirmation was for %s; request a new confirmation", name, objects[name], pending.objects[name])
+		}
+	}
 	return nil
 }
 

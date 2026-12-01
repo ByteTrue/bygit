@@ -164,6 +164,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.pendingRemoteChange = nil
 	c.pendingWorktreeRemove = nil
 	c.pendingUndoCommit = nil
+	c.pendingPushAllTags = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.mergeEditorVersion++
