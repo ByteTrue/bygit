@@ -13,92 +13,105 @@ import (
 )
 
 type shell struct {
-	controller            *app.Controller
-	window                *mygo.Window
-	allowWindowClose      bool
-	run                   func(func())
-	update                func(func())
-	pickProject           func() ([]string, error)
-	confirmDelete         func(string) (bool, error)
-	confirmBranchDelete   func(app.BranchDeleteConfirmation) (bool, error)
-	confirmRebase         func(app.RebaseConfirmation) (bool, error)
-	confirmStashDelete    func(app.StashDeletionConfirmation) (bool, error)
-	confirmForcePush      func(string, string) (bool, error)
-	confirmRemoteChange   func(app.RemoteChange) (bool, error)
-	branchName            string
-	remotesExpanded       bool
-	remoteName            string
-	remoteURL             string
-	remoteBranch          string
-	remoteForceWithLease  bool
-	remoteSetUpstream     bool
-	historyPath           string
-	rebaseTarget          string
-	cherryPickRevision    string
-	historyEditor         *editor.State
-	historyKey            string
-	editor                *editor.State
-	editorPath            string
-	editorText            string
-	editorArea            app.ChangeArea
-	editorSyncPaused      bool
-	expanded              map[string]bool
-	projectPath           string
-	cloneSource           string
-	cloneDestination      string
-	cloneSubmodules       bool
-	projectWindowOpener   func(string)
-	restoredProject       string
-	closeDialogOpen       bool
-	pathInput             string
-	quickOpenQuery        string
-	quickOpenResults      []string
-	selectedPath          string
-	err                   string
-	previewPath           string
-	previewAnchor         string
-	previewAnchorVersion  uint64
-	markdown              markdown.Options
-	diff                  *editor.DiffState
-	diffKey               string
-	diffStates            map[string]*editor.DiffState
-	diffTexts             map[string]string
-	mergeBase             *editor.State
-	mergeCurrent          *editor.State
-	mergeIncoming         *editor.State
-	mergeResult           *editor.State
-	mergeEditorPath       string
-	mergeEditorText       string
-	mergeEditorRunning    bool
-	commitMessage         string
-	commitAmend           bool
-	commitNoVerify        bool
-	commitRunning         bool
-	mergeRevision         string
-	mergeVisible          bool
-	mergeFFOnly           bool
-	mergeNoFF             bool
-	mergeSquash           bool
-	mergeNoVerify         bool
-	mergeRunning          bool
-	stashMessage          string
-	stashStagedOnly       bool
-	stashIncludeUntracked bool
-	stashRunning          bool
-	diagnostics           bool
-	externalDiagnostics   bool
-	page                  app.CommandEffect
-	query                 string
-	showSearch            bool
-	searchQuery           string
-	searchReplacement     string
-	searchResult          app.ProjectSearchResult
-	searchStatus          string
-	searchCancel          func()
-	searchGeneration      uint64
-	fontSize              string
-	lineHeight            string
-	problem               string
+	controller             *app.Controller
+	window                 *mygo.Window
+	allowWindowClose       bool
+	run                    func(func())
+	update                 func(func())
+	pickProject            func() ([]string, error)
+	confirmDelete          func(string) (bool, error)
+	confirmBranchDelete    func(app.BranchDeleteConfirmation) (bool, error)
+	confirmRebase          func(app.RebaseConfirmation) (bool, error)
+	confirmStashDelete     func(app.StashDeletionConfirmation) (bool, error)
+	confirmTagDelete       func(app.LocalTagDeleteConfirmation) (bool, error)
+	confirmRemoteTagDelete func(app.RemoteTagDeleteConfirmation) (bool, error)
+	confirmForcePush       func(string, string) (bool, error)
+	confirmRemoteChange    func(app.RemoteChange) (bool, error)
+	confirmWorktreeRemove  func(app.WorktreeRemoveConfirmation) (bool, error)
+	worktrees              []app.Worktree
+	worktreePath           string
+	worktreeBranch         string
+	selectedWorktree       string
+	showWorktrees          bool
+	branchName             string
+	remotesExpanded        bool
+	remoteName             string
+	remoteURL              string
+	remoteBranch           string
+	remoteForceWithLease   bool
+	remoteSetUpstream      bool
+	historyPath            string
+	tagName                string
+	tagTarget              string
+	tagMessage             string
+	showTags               bool
+	rebaseTarget           string
+	cherryPickRevision     string
+	historyEditor          *editor.State
+	historyKey             string
+	historyScroll          ui.ScrollState
+	editor                 *editor.State
+	editorPath             string
+	editorText             string
+	editorArea             app.ChangeArea
+	editorSyncPaused       bool
+	expanded               map[string]bool
+	projectPath            string
+	cloneSource            string
+	cloneDestination       string
+	cloneSubmodules        bool
+	projectWindowOpener    func(string)
+	restoredProject        string
+	closeDialogOpen        bool
+	pathInput              string
+	quickOpenQuery         string
+	quickOpenResults       []string
+	selectedPath           string
+	err                    string
+	previewPath            string
+	previewAnchor          string
+	previewAnchorVersion   uint64
+	markdown               markdown.Options
+	diff                   *editor.DiffState
+	diffKey                string
+	diffStates             map[string]*editor.DiffState
+	diffTexts              map[string]string
+	mergeBase              *editor.State
+	mergeCurrent           *editor.State
+	mergeIncoming          *editor.State
+	mergeResult            *editor.State
+	mergeEditorPath        string
+	mergeEditorText        string
+	mergeEditorRunning     bool
+	commitMessage          string
+	commitAmend            bool
+	commitNoVerify         bool
+	commitRunning          bool
+	mergeRevision          string
+	mergeVisible           bool
+	mergeFFOnly            bool
+	mergeNoFF              bool
+	mergeSquash            bool
+	mergeNoVerify          bool
+	mergeRunning           bool
+	stashMessage           string
+	stashStagedOnly        bool
+	stashIncludeUntracked  bool
+	stashRunning           bool
+	diagnostics            bool
+	externalDiagnostics    bool
+	page                   app.CommandEffect
+	query                  string
+	showSearch             bool
+	searchQuery            string
+	searchReplacement      string
+	searchResult           app.ProjectSearchResult
+	searchStatus           string
+	searchCancel           func()
+	searchGeneration       uint64
+	fontSize               string
+	lineHeight             string
+	problem                string
 }
 
 func newShell(controller *app.Controller) *shell {
@@ -110,6 +123,14 @@ func newShell(controller *app.Controller) *shell {
 		expanded:        make(map[string]bool),
 		diffStates:      make(map[string]*editor.DiffState),
 		diffTexts:       make(map[string]string),
+	}
+	s.confirmWorktreeRemove = func(confirmation app.WorktreeRemoveConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Remove worktree?",
+			Message: "Remove this worktree?", Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Remove"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
 	}
 	s.confirmForcePush = func(remote, branch string) (bool, error) {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -136,6 +157,22 @@ func newShell(controller *app.Controller) *shell {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete branch?",
 			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmTagDelete = func(confirmation app.LocalTagDeleteConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete local tag?",
+			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmRemoteTagDelete = func(confirmation app.RemoteTagDeleteConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete remote tag?",
+			Message: fmt.Sprintf("Delete %s from %s?", confirmation.Name, confirmation.Remote), Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
@@ -234,6 +271,9 @@ func (s *shell) ShowSearch() {
 	s.showSearch = true
 }
 
+// Messages exposes locale strings for native menus in a multi-window app.
+func (s *shell) Messages() app.Messages { return s.controller.Snapshot().Messages }
+
 func (s *shell) notification(c *ui.Context, notification *app.Notification, external bool) {
 	if notification == nil {
 		return
@@ -315,6 +355,9 @@ func (s *shell) view(c *ui.Context) {
 					s.showSearch = false
 					s.setSidebar(app.SidebarSourceControl)
 					s.controller.RefreshSourceControl()
+					if s.showWorktrees {
+						s.refreshWorktrees()
+					}
 				}
 			})
 			if state.Sidebar == app.SidebarSourceControl && !s.showSearch {
@@ -586,6 +629,7 @@ func (s *shell) chooseProject() {
 		}
 		s.update(func() {
 			s.resetSearchView()
+			s.resetWorktrees()
 			s.restoreWindow()
 		})
 	})
@@ -599,6 +643,7 @@ func (s *shell) openProject(path string) {
 		}
 		s.update(func() {
 			s.resetSearchView()
+			s.resetWorktrees()
 			s.restoreWindow()
 		})
 	})
@@ -610,7 +655,7 @@ func (s *shell) initializeProject(path string) {
 			s.setError(err)
 			return
 		}
-		s.update(func() {})
+		s.update(func() { s.resetWorktrees() })
 	})
 }
 
@@ -625,7 +670,7 @@ func (s *shell) cloneProject(source, destination string) {
 			s.setError(err)
 			return
 		}
-		s.update(func() {})
+		s.update(func() { s.resetWorktrees() })
 	})
 }
 
