@@ -31,6 +31,33 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					s.renameCurrentBranch()
 				}
 			})
+			if state.Merge.InProgress {
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c, "Continue Merge").Disabled(s.mergeRunning).Clicked() {
+						s.continueMerge()
+					}
+					if ui.Button(c, "Abort Merge").Disabled(s.mergeRunning).Clicked() {
+						s.abortMerge()
+					}
+				})
+
+				ui.Text(c, "Merge in progress: "+shortRevision(state.Merge.Head)).FontSize(11).TextColor(t.TextMuted)
+			}
+			if s.mergeVisible {
+				ui.TextInput(c.Key("merge-revision"), &s.mergeRevision).Label("Merge revision").Placeholder("Branch, tag, or commit").FillWidth().Disabled(s.mergeRunning)
+				ui.Checkbox(c, &s.mergeFFOnly, "Fast-forward only").Disabled(s.mergeRunning)
+				ui.Checkbox(c, &s.mergeNoFF, "No fast-forward").Disabled(s.mergeRunning)
+				ui.Checkbox(c, &s.mergeSquash, "Squash").Disabled(s.mergeRunning)
+				ui.Checkbox(c, &s.mergeNoVerify, "Merge No Verify").Disabled(s.mergeRunning)
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c, "Merge").Disabled(s.mergeRunning).Clicked() {
+						s.merge()
+					}
+					if ui.Button(c, "Cancel Merge").Disabled(s.mergeRunning).Clicked() {
+						s.mergeVisible = false
+					}
+				})
+			}
 			ui.Scroll(c).Height(130).FillWidth().Children(func() {
 				ui.Column(c).Gap(3).Children(func() {
 					for _, branch := range state.Branches {
@@ -55,6 +82,9 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				}
 				if ui.Button(c, "File History").Disabled(s.historyPath == "").Clicked() {
 					s.showFileHistory()
+				}
+				if ui.Button(c, "Merge…").Disabled(s.mergeRunning).Clicked() {
+					s.mergeVisible = !s.mergeVisible
 				}
 			})
 			if state.Operation == nil {
