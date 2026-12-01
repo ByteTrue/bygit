@@ -16,4 +16,5 @@
 ## Comments
 
 - 验证：真实临时 Git 仓库与独立 shell 脚本确认 commit-all 提交未暂存的已跟踪修改并保留未跟踪文件；未启用 empty 时无变更提交失败并给出可诊断输出，启用后新提交树与父提交一致；sign-off 在提交消息末尾追加 Signed-off-by trailer；merge 提交的撤销由 RequestUndoCommit/ConfirmUndoCommit 两步完成，缺少 nonce、HEAD 已变化或未确认时拒绝执行，确认后 soft reset 到第一父提交并把 merge 结果保留在暂存区；amend、--no-verify、hooks 成功/失败与上述选项可组合，hook 失败时索引保持原状。新增 TestUndoMergeCommitRejectsStaleAndTamperedConfirmations、TestConfirmUndoCommitIsClearedOnProjectChange 和 TestCommitOptionsComposeWithSuccessfulHooks，覆盖 D8 声称的 nonce/HEAD 校验与成功 hook 组合；同时修复切换 Project 时未清除 pending merge-undo 确认的问题。go vet ./... 通过；go test -race -count=1 ./... 通过（internal/app 103.583s、internal/desktop 63.315s、internal/release 49.872s）。未放宽测试或超时。
+- 集成验证：合并提交 7f46e48 上 go vet ./... 与 go test -race -count=1 ./... 均通过（internal/app 74.610s、internal/desktop 34.961s、internal/release 26.776s）；合并树与 ticket 提交 7d5a577 完全一致。
 - 限制：未进行人工原生确认点击；取消为默认按钮仅由 headless 测试及对话框 DefaultButton: 0/CancelButton: 0 源码断言验证。证据仅覆盖 macOS arm64（Go 1.27.3、Git 2.54.0），不声称 Windows、Linux、其他 Git 版本或其他 macOS 版本。
