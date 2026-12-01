@@ -10,9 +10,10 @@ import (
 type CommandID string
 
 const (
-	CommandPreferences CommandID = "preferences"
-	CommandShowAll     CommandID = "show-all-commands"
-	CommandQuit        CommandID = "quit"
+	CommandPreferences  CommandID = "preferences"
+	CommandShowAll      CommandID = "show-all-commands"
+	CommandCheckUpdates CommandID = "check-updates"
+	CommandQuit         CommandID = "quit"
 )
 
 // Command describes a built-in command and whether it can run now.
@@ -29,6 +30,7 @@ type CommandEffect string
 const (
 	OpenPreferences CommandEffect = "open-preferences"
 	ShowAllCommands CommandEffect = "show-all-commands"
+	CheckForUpdates CommandEffect = "check-for-updates"
 	QuitApplication CommandEffect = "quit-application"
 )
 
@@ -43,12 +45,14 @@ func (c *Controller) Commands(query string) []Command {
 	commands := []Command{
 		{ID: CommandPreferences, Title: "Preferences", Enabled: true},
 		{ID: CommandShowAll, Title: "Show All Commands", Enabled: true},
+		{ID: CommandCheckUpdates, Title: "Check for Updates…", Enabled: true},
 		{ID: CommandQuit, Title: "Quit", Enabled: true},
 	}
 	if chinese {
 		commands[0].Title = "偏好设置"
 		commands[1].Title = "显示所有命令"
-		commands[2].Title = "退出"
+		commands[2].Title = "检查更新…"
+		commands[3].Title = "退出"
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
 	matches := make([]Command, 0, len(commands))
@@ -77,6 +81,8 @@ func (c *Controller) ExecuteCommand(id CommandID) (CommandEffect, error) {
 			return OpenPreferences, nil
 		case CommandShowAll:
 			return ShowAllCommands, nil
+		case CommandCheckUpdates:
+			return CheckForUpdates, nil
 		case CommandQuit:
 			return QuitApplication, nil
 		}

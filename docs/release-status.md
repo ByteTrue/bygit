@@ -21,6 +21,13 @@ rows or sections that could otherwise be misread as evidence for each gap.
 | Accessibility | Not manually validated for this release. | MyGo's capabilities are not an application acceptance result. | E14 (accessible diff viewer) is headless line-node and announcement evidence only and says no manual VoiceOver verification was done. No row in A-N is an assistive-technology acceptance result. |
 | Large text and long Diff View | No release measurements recorded. | No visible frame-time, peak-memory, machine, or data-scale claim. | E13/E14 cover collapse, large-diff reload, and change navigation as correctness assertions. They record no frame time, memory, machine, or data scale. |
 | Windows core workflow | Not manually validated: open, edit, Markdown Preview, Diff View, commit, and remote sync remain unchecked. | Cross-compilation is build evidence only. | The Git parts (commit, Diff View, remote sync) appear in sections A-N, but all rows are macOS-executed. Open, edit, and Markdown Preview have no matrix row. No row is Windows core-workflow evidence. |
+| Update check (notify only) | Automated controller and headless-shell tests use a fake HTTP feed for newer and up-to-date results, 403/404/429/500 responses, timeout, cancellation, malformed JSON, an unconfigured feed, and zero feed requests on startup or Project open. | The real GitHub Releases API was not contacted manually, and native menu activation was not clicked; those remain manual smoke checks. No download, install, or self-replace path exists. | None: no parity row covers update checks. |
+
+Update checks are notify only. Only the explicit **Check for Updates** command
+may query the configured feed; startup, Project open, Git operations, and timers
+never do. The result reports the current and latest numeric versions and can
+open the release page in the system browser. bygit does not download, install,
+replace itself, or send telemetry.
 
 ## How the two documents fit together
 

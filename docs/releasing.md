@@ -108,5 +108,7 @@ test procedure, and result. Never promote cross-compilation or automated view
 tests to "manual platform validation passed."
 
 The application has no account, AI, telemetry, plugin, background-sync,
-automatic-fetch, or automatic-update facility. Updates, when offered, must be
-notification-only and require an explicit user action outside the application.
+automatic-fetch, or automatic-update facility. Updates are notify only: the
+explicit Check for Updates command may query the configured release feed and
+report a newer version, but bygit never downloads, installs, or self-replaces.
+Opening the release page remains an explicit user action.

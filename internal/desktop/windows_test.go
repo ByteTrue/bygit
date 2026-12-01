@@ -226,6 +226,36 @@ func TestWindowMenuItemsLocalizeAndFollowPlatform(t *testing.T) {
 	}
 }
 
+func TestWindowMenuItemsExposeCheckForUpdates(t *testing.T) {
+	messages := app.Messages{File: "File", CheckForUpdates: "Check for Updates…"}
+	calls := 0
+	actions := menuActions{checkUpdates: func() { calls++ }}
+	for _, mac := range []bool{true, false} {
+		items := menuItems(messages, mac, actions)
+		var item *mygo.MenuItem
+		if mac {
+			appMenu := menuItemByRole(items, mygo.RoleAppMenu)
+			if appMenu == nil {
+				t.Fatal("macOS menu has no application menu")
+			}
+			item = menuItemByLabel(appMenu.Submenu, messages.CheckForUpdates)
+		} else {
+			file := menuItemByLabel(items, messages.File)
+			if file == nil {
+				t.Fatal("non-macOS menu has no File menu")
+			}
+			item = menuItemByLabel(file.Submenu, messages.CheckForUpdates)
+		}
+		if item == nil {
+			t.Fatalf("macOS=%v menu has no Check for Updates item", mac)
+		}
+		item.Click(item, nil)
+	}
+	if calls != 2 {
+		t.Fatalf("Check for Updates menu action called %d times, want 2", calls)
+	}
+}
+
 func newWindowTestManager(t *testing.T) (*Windows, *[]*app.Controller, *[]*fakeWindowHost) {
 	t.Helper()
 	var controllers []*app.Controller

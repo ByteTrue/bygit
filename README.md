@@ -3,7 +3,7 @@
 bygit is a quiet, local text editor and Git change manager for macOS and
 Windows. Open one Project per window, edit text and Markdown, review Diff View,
 and commit through the system Git CLI. It has no accounts, AI, telemetry,
-plugins, background sync, automatic fetch, or automatic updates.
+plugins, background sync, automatic fetch, or automatic update downloads.
 
 > **Development status:** bygit is not yet a production-ready release. The
 > archives described below are ad-hoc-signed or unsigned development artifacts.
@@ -33,6 +33,15 @@ Use **Open Project** to choose a folder instead. Text edits are unsaved until
 **Save** (**Cmd+S** on macOS, **Ctrl+S** on Windows). Source Control stages and
 commits saved changes with your installed Git, SSH configuration, credentials,
 and hooks. Remote-capable operations must be started explicitly.
+
+**Check for Updates** is available from the command palette and the application
+menu. It is notify only: only that explicit command contacts a configured
+release feed, reports whether a newer version exists, and can open the release
+page in your system browser. bygit never downloads, installs, replaces itself,
+or checks for updates on startup, Project open, Git operations, or a timer. The
+default feed is <https://api.github.com/repos/ByteTrue/bygit/releases/latest>;
+builds can override it, or ship with no feed, using
+`-ldflags "-X bygit/internal/app.DefaultUpdateFeed=..."`.
 
 ## Build a runnable application
 

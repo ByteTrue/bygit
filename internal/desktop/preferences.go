@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"strconv"
 
 	"bygit/internal/app"
@@ -40,6 +41,12 @@ func (s *shell) execute(id app.CommandID) {
 	case app.ShowAllCommands:
 		s.query = ""
 		s.page = effect
+	case app.CheckForUpdates:
+		s.page = ""
+		s.run(func() {
+			_ = s.controller.CheckForUpdates(context.Background())
+			s.update(func() {})
+		})
 	case app.QuitApplication:
 		mygo.App.Quit()
 	}
