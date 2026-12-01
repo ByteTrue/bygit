@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -15,16 +16,17 @@ import (
 // opening one asks the application host for another independent window.
 func (s *shell) worktreeControls(c *ui.Context) {
 	t := c.Theme()
+	messages := s.Messages()
 	if !s.showWorktrees {
 		return
 	}
-	if ui.Button(c, "Refresh Worktrees").Clicked() {
+	if ui.Button(c, messages.Text(app.KeyRefreshWorktrees)).Clicked() {
 		s.refreshWorktrees()
 	}
-	ui.TextInput(c.Key("worktree-path"), &s.worktreePath).Label("Worktree path").Placeholder("Absolute path outside this Project").FillWidth()
-	ui.TextInput(c.Key("worktree-branch"), &s.worktreeBranch).Label("Worktree branch").Placeholder("Existing local branch").FillWidth()
+	ui.TextInput(c.Key("worktree-path"), &s.worktreePath).Label(messages.Text(app.KeyWorktreePath)).Placeholder(messages.Text(app.KeyWorktreePathPlaceholder)).FillWidth()
+	ui.TextInput(c.Key("worktree-branch"), &s.worktreeBranch).Label(messages.Text(app.KeyWorktreeBranch)).Placeholder(messages.Text(app.KeyWorktreeBranchPlaceholder)).FillWidth()
 	ui.Row(c).Gap(6).Children(func() {
-		if ui.Button(c, "Add Worktree").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyAddWorktree)).Clicked() {
 			s.addWorktree()
 		}
 	})
@@ -33,28 +35,28 @@ func (s *shell) worktreeControls(c *ui.Context) {
 			for _, worktree := range s.worktrees {
 				worktree := worktree
 				ui.Column(c).Gap(1).Children(func() {
-					if ui.Button(c.Key("select-worktree-"+worktree.Path), "Worktree "+worktreeLabel(worktree)).FillWidth().Clicked() {
+					if ui.Button(c.Key("select-worktree-"+worktree.Path), fmt.Sprintf(messages.Text(app.KeyWorktreeName), worktreeLabel(worktree))).FillWidth().Clicked() {
 						s.selectedWorktree = worktree.Path
 					}
 					ui.Text(c, worktree.Path).FontSize(10).TextColor(t.TextMuted)
-					ui.Text(c, worktreeStatus(worktree)).FontSize(10).TextColor(t.TextMuted)
+					ui.Text(c, worktreeStatus(worktree, messages)).FontSize(10).TextColor(t.TextMuted)
 				})
 			}
 		})
 	})
 	ui.Row(c).Gap(6).Children(func() {
-		if ui.Button(c, "Open Worktree").Disabled(s.selectedWorktree == "").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyOpenWorktree)).Disabled(s.selectedWorktree == "").Clicked() {
 			s.openSelectedWorktree()
 		}
-		if ui.Button(c, "Remove Worktree").Disabled(s.selectedWorktree == "").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyRemoveWorktree)).Disabled(s.selectedWorktree == "").Clicked() {
 			s.removeWorktree()
 		}
 	})
 	ui.Row(c).Gap(6).Children(func() {
-		if ui.Button(c, "Force Remove Worktree").Disabled(s.selectedWorktree == "").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyForceRemoveWorktree)).Disabled(s.selectedWorktree == "").Clicked() {
 			s.forceRemoveWorktree()
 		}
-		if ui.Button(c, "Migrate Changes to Target").Disabled(s.selectedWorktree == "").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyMigrateChangesToTarget)).Disabled(s.selectedWorktree == "").Clicked() {
 			s.migrateWorktreeChanges()
 		}
 	})
@@ -70,38 +72,38 @@ func worktreeLabel(worktree app.Worktree) string {
 	return filepath.Base(worktree.Path)
 }
 
-func worktreeStatus(worktree app.Worktree) string {
+func worktreeStatus(worktree app.Worktree, messages app.Messages) string {
 	var parts []string
 	if worktree.Current {
-		parts = append(parts, "current")
+		parts = append(parts, messages.Text(app.KeyWorktreeCurrent))
 	}
 	if worktree.Main {
-		parts = append(parts, "main")
+		parts = append(parts, messages.Text(app.KeyWorktreeMain))
 	}
 	if worktree.Detached {
-		parts = append(parts, "detached")
+		parts = append(parts, messages.Text(app.KeyWorktreeDetached))
 	}
 	if worktree.Locked {
-		status := "locked"
+		status := messages.Text(app.KeyLocked)
 		if worktree.LockReason != "" {
-			status += ": " + worktree.LockReason
+			status = fmt.Sprintf(messages.Text(app.KeyLockedReason), worktree.LockReason)
 		}
 		parts = append(parts, status)
 	}
 	if worktree.Prunable {
-		parts = append(parts, "prunable")
+		parts = append(parts, messages.Text(app.KeyPrunable))
 	}
 	if worktree.Missing {
-		parts = append(parts, "missing")
+		parts = append(parts, messages.Text(app.KeyMissing))
 	}
 	if worktree.Dirty {
-		parts = append(parts, "uncommitted changes")
+		parts = append(parts, messages.Text(app.KeyUncommittedChanges))
 	}
 	if worktree.StatusError != "" {
-		parts = append(parts, "status error")
+		parts = append(parts, messages.Text(app.KeyStatusError))
 	}
 	if len(parts) == 0 {
-		parts = append(parts, "clean")
+		parts = append(parts, messages.Text(app.KeyClean))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -145,7 +147,7 @@ func (s *shell) addWorktree() {
 			s.worktreeBranch = ""
 			s.selectedWorktree = worktree.Path
 			if s.projectWindowOpener == nil {
-				s.err = "Open worktree: Project window support is unavailable"
+				s.err = s.Messages().Text(app.KeyOpenWorktreeUnavailable)
 				return
 			}
 			s.projectWindowOpener(worktree.Path)
@@ -159,7 +161,7 @@ func (s *shell) openSelectedWorktree() {
 		return
 	}
 	if s.projectWindowOpener == nil {
-		s.setError(fmt.Errorf("open worktree: Project window support is unavailable"))
+		s.setError(errors.New(s.Messages().Text(app.KeyOpenWorktreeUnavailable)))
 		return
 	}
 	s.projectWindowOpener(s.selectedWorktree)

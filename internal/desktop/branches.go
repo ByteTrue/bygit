@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 
 	"bygit/internal/app"
 	"github.com/egoist/mygo/ui"
@@ -133,7 +134,7 @@ func (s *shell) historyView(c *ui.Context, state app.State) {
 	if state.Version == nil {
 		return
 	}
-	title := "Read-only version " + state.Version.Path + " at " + shortRevision(state.Version.Commit)
+	title := fmt.Sprintf(state.Messages.Text(app.KeyReadOnlyVersion), state.Version.Path, shortRevision(state.Version.Commit))
 	text := state.Version.Text
 	key := "version:" + state.Version.Commit + ":" + state.Version.Path
 	ui.Row(c).Height(46).Padding(6, 12).Children(func() { ui.Text(c, title).Grow(1) })

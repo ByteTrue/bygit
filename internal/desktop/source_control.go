@@ -13,19 +13,20 @@ import (
 
 func (s *shell) sourceControl(c *ui.Context, state app.State) {
 	t := c.Theme()
+	messages := state.Messages
 	ui.Column(c).Width(290).FillHeight().Padding(8, 6).Gap(4).Background(t.Surface).Children(func() {
 		ui.Row(c).Children(func() {
-			ui.Text(c, "Source Control").FontSize(12).Bold().Grow(1)
-			if ui.Button(c, "Worktrees").Clicked() {
+			ui.Text(c, messages.Text(app.KeySourceControl)).FontSize(12).Bold().Grow(1)
+			if ui.Button(c, messages.Text(app.KeyWorktrees)).Clicked() {
 				s.showWorktrees = !s.showWorktrees
 				if s.showWorktrees {
 					s.refreshWorktrees()
 				}
 			}
-			if ui.Button(c, "Remotes").Clicked() {
+			if ui.Button(c, messages.Text(app.KeyRemotes)).Clicked() {
 				s.remotesExpanded = !s.remotesExpanded
 			}
-			if ui.Button(c, "Refresh").Clicked() {
+			if ui.Button(c, messages.Text(app.KeyRefresh)).Clicked() {
 				s.controller.RefreshProject()
 			}
 		})
@@ -35,19 +36,19 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			ui.Column(c).Gap(4).FillWidth().Children(func() {
 				ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)
 				if state.IsRepository {
-					ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
+					ui.Text(c, fmt.Sprintf(messages.Text(app.KeyCurrentBranchLabel), state.CurrentBranch)).FontSize(12).Bold()
 					if s.showWorktrees {
 						s.worktreeControls(c)
 						return
 					}
 					s.remoteControls(c, state)
 					if len(state.Submodules) > 0 {
-						ui.Text(c, "Submodules").FontSize(11).Bold().Padding(4, 2)
+						ui.Text(c, messages.Text(app.KeySubmodules)).FontSize(11).Bold().Padding(4, 2)
 						ui.Column(c).Gap(3).FillWidth().Children(func() {
 							for _, submodule := range state.Submodules {
 								submodule := submodule
 								ui.Text(c, submodule.Path).FontSize(11).Bold()
-								ui.Text(c, "Submodule: "+submodule.State.Label()).FontSize(10)
+								ui.Text(c, fmt.Sprintf(messages.Text(app.KeySubmoduleLabel), submodule.State.Label())).FontSize(10)
 								if submodule.Detail != "" {
 									ui.Text(c, submodule.Detail).FontSize(10).TextColor(t.TextMuted)
 								}
@@ -55,7 +56,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 									ui.Text(c, submodule.Resolution).FontSize(10).TextColor(t.TextMuted)
 								}
 								if submodule.State == app.SubmoduleClean || submodule.State == app.SubmoduleModified || submodule.State == app.SubmoduleConflicted {
-									if ui.Button(c.Key("open-submodule-"+submodule.Path), "Open as Project").Clicked() {
+									if ui.Button(c.Key("open-submodule-"+submodule.Path), messages.Text(app.KeyOpenAsProject)).Clicked() {
 										s.openSubmoduleProject(submodule.Path)
 									}
 								}
@@ -64,47 +65,47 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					}
 					ui.Row(c).Gap(4).Children(func() {
 						ui.Column(c).Grow(1).Children(func() {
-							ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
+							ui.TextInput(c.Key("branch-name"), &s.branchName).Label(messages.Text(app.KeyBranchName)).Placeholder(messages.Text(app.KeyNewOrRenamedBranch)).FillWidth()
 						})
 						ui.Column(c).Grow(1).Children(func() {
-							ui.TextInput(c.Key("branch-start-point"), &s.branchStartPoint).Label("Start point").Placeholder("Branch, tag, or remote").FillWidth()
+							ui.TextInput(c.Key("branch-start-point"), &s.branchStartPoint).Label(messages.Text(app.KeyStartPoint)).Placeholder(messages.Text(app.KeyBranchTagOrRemote)).FillWidth()
 						})
 					})
 					ui.Row(c).Gap(6).Children(func() {
-						ui.Checkbox(c, &s.branchCreateOnly, "Create only")
-						if ui.Button(c, "New Branch").Clicked() {
+						ui.Checkbox(c, &s.branchCreateOnly, messages.Text(app.KeyCreateOnly))
+						if ui.Button(c, messages.Text(app.KeyNewBranch)).Clicked() {
 							s.createBranch()
 						}
-						if ui.Button(c, "Rename Current").Disabled(state.CurrentBranch == "").Clicked() {
+						if ui.Button(c, messages.Text(app.KeyRenameCurrent)).Disabled(state.CurrentBranch == "").Clicked() {
 							s.renameCurrentBranch()
 						}
 					})
 					if state.Merge.InProgress {
 						ui.Row(c).Gap(6).Children(func() {
-							if ui.Button(c, "Continue Merge").Disabled(s.mergeRunning || !state.Merge.AwaitingCommit).Clicked() {
+							if ui.Button(c, messages.Text(app.KeyContinueMerge)).Disabled(s.mergeRunning || !state.Merge.AwaitingCommit).Clicked() {
 								s.continueMerge()
 							}
-							if ui.Button(c, "Abort Merge").Disabled(s.mergeRunning).Clicked() {
+							if ui.Button(c, messages.Text(app.KeyAbortMerge)).Disabled(s.mergeRunning).Clicked() {
 								s.abortMerge()
 							}
 						})
 
-						ui.Text(c, "Merge in progress: "+shortRevision(state.Merge.Head)).FontSize(11).TextColor(t.TextMuted)
+						ui.Text(c, fmt.Sprintf(messages.Text(app.KeyMergeInProgress), shortRevision(state.Merge.Head))).FontSize(11).TextColor(t.TextMuted)
 						if state.Merge.AwaitingCommit {
-							ui.Text(c, "All conflicts resolved. Commit the merge or choose Continue Merge to finish.").FontSize(11).TextColor(t.TextMuted)
+							ui.Text(c, messages.Text(app.KeyAllConflictsResolved)).FontSize(11).TextColor(t.TextMuted)
 						}
 					}
 					if s.mergeVisible {
-						ui.TextInput(c.Key("merge-revision"), &s.mergeRevision).Label("Merge revision").Placeholder("Branch, tag, or commit").FillWidth().Disabled(s.mergeRunning)
-						ui.Checkbox(c, &s.mergeFFOnly, "Fast-forward only").Disabled(s.mergeRunning)
-						ui.Checkbox(c, &s.mergeNoFF, "No fast-forward").Disabled(s.mergeRunning)
-						ui.Checkbox(c, &s.mergeSquash, "Squash").Disabled(s.mergeRunning)
-						ui.Checkbox(c, &s.mergeNoVerify, "Merge No Verify").Disabled(s.mergeRunning)
+						ui.TextInput(c.Key("merge-revision"), &s.mergeRevision).Label(messages.Text(app.KeyMergeRevision)).Placeholder(messages.Text(app.KeyBranchTagOrCommit)).FillWidth().Disabled(s.mergeRunning)
+						ui.Checkbox(c, &s.mergeFFOnly, messages.Text(app.KeyFastForwardOnly)).Disabled(s.mergeRunning)
+						ui.Checkbox(c, &s.mergeNoFF, messages.Text(app.KeyNoFastForward)).Disabled(s.mergeRunning)
+						ui.Checkbox(c, &s.mergeSquash, messages.Text(app.KeySquash)).Disabled(s.mergeRunning)
+						ui.Checkbox(c, &s.mergeNoVerify, messages.Text(app.KeyMergeNoVerify)).Disabled(s.mergeRunning)
 						ui.Row(c).Gap(6).Children(func() {
-							if ui.Button(c, "Merge").Disabled(s.mergeRunning).Clicked() {
+							if ui.Button(c, messages.Text(app.KeyMerge)).Disabled(s.mergeRunning).Clicked() {
 								s.merge()
 							}
-							if ui.Button(c, "Cancel Merge").Disabled(s.mergeRunning).Clicked() {
+							if ui.Button(c, messages.Text(app.KeyCancelMerge)).Disabled(s.mergeRunning).Clicked() {
 								s.mergeVisible = false
 							}
 						})
@@ -120,7 +121,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 									if branch.Upstream != "" {
 										ui.Text(c, branch.Upstream).FontSize(10).TextColor(t.TextMuted).Grow(1)
 									}
-									if ui.Button(c.Key("delete-branch-"+branch.Name), "Delete "+branch.Name).Clicked() {
+									if ui.Button(c.Key("delete-branch-"+branch.Name), fmt.Sprintf(messages.Text(app.KeyDeleteBranchButton), branch.Name)).Clicked() {
 										s.deleteBranch(branch.Name)
 									}
 								})
@@ -128,89 +129,89 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 						})
 					})
 					ui.Row(c).Gap(4).Children(func() {
-						if ui.Button(c, "History").Clicked() {
+						if ui.Button(c, messages.Text(app.KeyHistory)).Clicked() {
 							s.showProjectHistory()
 						}
-						if ui.Button(c, "Tags").Clicked() {
+						if ui.Button(c, messages.Text(app.KeyTags)).Clicked() {
 							s.showTags = !s.showTags
 							if s.showTags {
 								s.listTags()
 							}
 						}
-						if ui.Button(c, "Multi-Diff").Clicked() {
+						if ui.Button(c, messages.Text(app.KeyMultiDiffPlain)).Clicked() {
 							s.showMultiDiff()
 						}
 					})
 					ui.Row(c).Gap(4).Children(func() {
-						if ui.Button(c, "File History").Disabled(s.historyPath == "").Clicked() {
+						if ui.Button(c, messages.Text(app.KeyFileHistory)).Disabled(s.historyPath == "").Clicked() {
 							s.showFileHistory()
 						}
-						if ui.Button(c, "Blame").Disabled(s.historyPath == "").Clicked() {
+						if ui.Button(c, messages.Text(app.KeyBlame)).Disabled(s.historyPath == "").Clicked() {
 							s.showBlame()
 						}
-						if ui.Button(c, "Merge…").Disabled(s.mergeRunning).Clicked() {
+						if ui.Button(c, messages.Text(app.KeyMergeEllipsis)).Disabled(s.mergeRunning).Clicked() {
 							s.mergeVisible = !s.mergeVisible
 						}
 					})
 					if state.Operation == nil {
 						ui.Row(c).Gap(6).Children(func() {
 							ui.Column(c).Grow(1).Gap(4).Children(func() {
-								ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label("Rebase onto").Placeholder("Target branch or commit").FillWidth()
-								if ui.Button(c, "Rebase").Disabled(s.rebaseTarget == "").Clicked() {
+								ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label(messages.Text(app.KeyRebaseOnto)).Placeholder(messages.Text(app.KeyTargetBranchOrCommit)).FillWidth()
+								if ui.Button(c, messages.Text(app.KeyRebase)).Disabled(s.rebaseTarget == "").Clicked() {
 									s.rebase()
 								}
 							})
 							ui.Column(c).Grow(1).Gap(4).Children(func() {
-								ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label("Cherry-pick commit").Placeholder("Commit to apply").FillWidth()
-								if ui.Button(c, "Cherry Pick").Disabled(s.cherryPickRevision == "").Clicked() {
+								ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label(messages.Text(app.KeyCherryPickCommit)).Placeholder(messages.Text(app.KeyCommitToApply)).FillWidth()
+								if ui.Button(c, messages.Text(app.KeyCherryPick)).Disabled(s.cherryPickRevision == "").Clicked() {
 									s.cherryPick()
 								}
 							})
 						})
 					}
 					if operation := state.Operation; operation != nil {
-						name := "Cherry-pick"
+						name := messages.Text(app.KeyCherryPickName)
 						if operation.Kind == app.OperationRebase {
-							name = "Rebase"
+							name = messages.Text(app.KeyRebase)
 						}
-						ui.Text(c, name+" paused: "+operation.Subject).Bold()
+						ui.Text(c, fmt.Sprintf(messages.Text(app.KeyPausedOperation), name, operation.Subject)).Bold()
 						progress := shortRevision(operation.Commit)
 						if operation.Total > 0 {
 							progress = fmt.Sprintf("%d/%d · %s", operation.Step, operation.Total, progress)
 						}
 						ui.Text(c, progress).FontSize(11).TextColor(t.TextMuted)
 						ui.Row(c).Gap(4).Children(func() {
-							if ui.Button(c, "Continue "+name).Clicked() {
+							if ui.Button(c, fmt.Sprintf(messages.Text(app.KeyContinueOperation), name)).Clicked() {
 								s.continueHistoryOperation(operation.Kind)
 							}
-							if ui.Button(c, "Skip "+name).Clicked() {
+							if ui.Button(c, fmt.Sprintf(messages.Text(app.KeySkipOperation), name)).Clicked() {
 								s.skipHistoryOperation(operation.Kind)
 							}
 						})
 						ui.Row(c).Gap(4).Children(func() {
-							if ui.Button(c, "Abort "+name).Clicked() {
+							if ui.Button(c, fmt.Sprintf(messages.Text(app.KeyAbortOperation), name)).Clicked() {
 								s.abortHistoryOperation(operation.Kind)
 							}
 						})
 					}
-					ui.TextInput(c.Key("history-path"), &s.historyPath).Label("History path").Placeholder("Project-relative file").FillWidth()
+					ui.TextInput(c.Key("history-path"), &s.historyPath).Label(messages.Text(app.KeyHistoryPath)).Placeholder(messages.Text(app.KeyProjectRelativeFile)).FillWidth()
 					if state.History != nil && len(state.History) == 0 {
-						ui.Text(c, "No history for this file").TextColor(t.TextMuted)
+						ui.Text(c, messages.Text(app.KeyNoHistoryForFile)).TextColor(t.TextMuted)
 					}
 					if len(state.History) > 0 {
 						ui.Row(c).Children(func() {
-							ui.Text(c, "Commit Graph").FontSize(11).Bold().Grow(1)
+							ui.Text(c, messages.Text(app.KeyCommitGraph)).FontSize(11).Bold().Grow(1)
 							if state.HistorySelection != "" {
-								ui.Text(c, "Selected "+shortRevision(state.HistorySelection)).FontSize(10).TextColor(t.TextMuted)
+								ui.Text(c, fmt.Sprintf(messages.Text(app.KeySelectedRevision), shortRevision(state.HistorySelection))).FontSize(10).TextColor(t.TextMuted)
 							}
 						})
-						ui.TextInput(c.Key("compare-ref"), &s.compareRef).Label("Compare with").Placeholder("Branch, tag, or ref").FillWidth()
+						ui.TextInput(c.Key("compare-ref"), &s.compareRef).Label(messages.Text(app.KeyCompareWith)).Placeholder(messages.Text(app.KeyBranchTagOrRef)).FillWidth()
 						ui.Row(c).Gap(4).Children(func() {
 							disabled := state.HistorySelection == "" || strings.TrimSpace(s.compareRef) == ""
-							if ui.Button(c, "Compare").Disabled(disabled).Clicked() {
+							if ui.Button(c, messages.Text(app.KeyCompare)).Disabled(disabled).Clicked() {
 								s.compareHistoryCommit(state.HistorySelection, false)
 							}
-							if ui.Button(c, "Merge Base").Disabled(disabled).Clicked() {
+							if ui.Button(c, messages.Text(app.KeyMergeBase)).Disabled(disabled).Clicked() {
 								s.compareHistoryCommit(state.HistorySelection, true)
 							}
 						})
@@ -236,7 +237,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 									for i, parent := range commit.Parents {
 										parents[i] = shortRevision(parent)
 									}
-									parentLabel := "root"
+									parentLabel := messages.Text(app.KeyRoot)
 									if len(parents) > 0 {
 										parentLabel = strings.Join(parents, ", ")
 									}
@@ -250,15 +251,15 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 											if ui.Button(c.Key("history-select-"+commit.Hash), subject).Clicked() {
 												s.selectHistoryCommit(commit.Hash)
 											}
-											ui.Text(c, fmt.Sprintf("%s · Parents: %s", shortRevision(commit.Hash), parentLabel)).FontSize(10).TextColor(t.TextMuted)
+											ui.Text(c, fmt.Sprintf(messages.Text(app.KeyParents), shortRevision(commit.Hash), parentLabel)).FontSize(10).TextColor(t.TextMuted)
 											if len(references) > 0 {
-												ui.Text(c, "Refs: "+strings.Join(references, ", ")).FontSize(10).TextColor(t.TextMuted)
+												ui.Text(c, fmt.Sprintf(messages.Text(app.KeyRefs), strings.Join(references, ", "))).FontSize(10).TextColor(t.TextMuted)
 											}
 											ui.Row(c).Gap(4).Children(func() {
-												if ui.Button(c.Key("commit-diff-"+commit.Hash), "Diff "+shortRevision(commit.Hash)).Clicked() {
+												if ui.Button(c.Key("commit-diff-"+commit.Hash), fmt.Sprintf(messages.Text(app.KeyDiffRevision), shortRevision(commit.Hash))).Clicked() {
 													s.openCommitDiff(commit.Hash)
 												}
-												if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), "Version "+shortRevision(commit.Hash)).Clicked() {
+												if state.HistoryPath != "" && ui.Button(c.Key("commit-version-"+commit.Hash), fmt.Sprintf(messages.Text(app.KeyVersionRevision), shortRevision(commit.Hash))).Clicked() {
 													s.openHistoryVersion(commit.Hash)
 												}
 											})
@@ -269,19 +270,19 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 						})
 					}
 					if s.showTags {
-						ui.TextInput(c.Key("tag-name"), &s.tagName).Label("Tag name").Placeholder("v1.0.0").FillWidth()
-						ui.TextInput(c.Key("tag-target"), &s.tagTarget).Label("Tag target").Placeholder("HEAD or commit").FillWidth()
-						ui.TextInput(c.Key("tag-message"), &s.tagMessage).Label("Tag message").Placeholder("Empty = lightweight").FillWidth()
-						ui.TextInput(c.Key("remote-name"), &s.remoteName).Label("Remote").Placeholder("origin").FillWidth()
+						ui.TextInput(c.Key("tag-name"), &s.tagName).Label(messages.Text(app.KeyTagName)).Placeholder("v1.0.0").FillWidth()
+						ui.TextInput(c.Key("tag-target"), &s.tagTarget).Label(messages.Text(app.KeyTagTarget)).Placeholder("HEAD or commit").FillWidth()
+						ui.TextInput(c.Key("tag-message"), &s.tagMessage).Label(messages.Text(app.KeyTagMessage)).Placeholder(messages.Text(app.KeyEmptyLightweight)).FillWidth()
+						ui.TextInput(c.Key("remote-name"), &s.remoteName).Label(messages.Text(app.KeyRemote)).Placeholder("origin").FillWidth()
 						pushRemote := strings.TrimSpace(s.remoteName)
 						if pushRemote == "" {
 							pushRemote = "origin"
 						}
 						ui.Row(c).Gap(6).Children(func() {
-							if ui.Button(c, "Create Tag").Disabled(strings.TrimSpace(s.tagName) == "").Clicked() {
+							if ui.Button(c, messages.Text(app.KeyCreateTag)).Disabled(strings.TrimSpace(s.tagName) == "").Clicked() {
 								s.createTag()
 							}
-							if ui.Button(c.Key("push-all-tags"), "Push all tags to "+pushRemote).Clicked() {
+							if ui.Button(c.Key("push-all-tags"), fmt.Sprintf(messages.Text(app.KeyPushAllTagsTo), pushRemote)).Clicked() {
 								s.pushAllTags()
 							}
 						})
@@ -290,9 +291,9 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 								ui.Column(c).Gap(3).Children(func() {
 									for _, tag := range state.Tags {
 										tag := tag
-										kind := "lightweight"
+										kind := messages.Text(app.KeyLightweight)
 										if tag.Annotated {
-											kind = "annotated"
+											kind = messages.Text(app.KeyAnnotated)
 										}
 										label := tag.Name + " · " + kind
 										if tag.Subject != "" {
@@ -303,18 +304,18 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 										}
 										ui.Text(c, label).FontSize(10)
 										ui.Row(c).Gap(3).Children(func() {
-											if ui.Button(c.Key("tag-diff-"+tag.Name), "Tag diff "+tag.Name).Clicked() {
+											if ui.Button(c.Key("tag-diff-"+tag.Name), fmt.Sprintf(messages.Text(app.KeyTagDiff), tag.Name)).Clicked() {
 												s.openTag(tag.Name)
 											}
-											if ui.Button(c.Key("delete-tag-"+tag.Name), "Delete tag "+tag.Name).Clicked() {
+											if ui.Button(c.Key("delete-tag-"+tag.Name), fmt.Sprintf(messages.Text(app.KeyDeleteTagName), tag.Name)).Clicked() {
 												s.deleteLocalTag(tag.Name)
 											}
 										})
 										ui.Row(c).Gap(3).Children(func() {
-											if ui.Button(c.Key("push-tag-"+tag.Name), "Push tag "+tag.Name).Clicked() {
+											if ui.Button(c.Key("push-tag-"+tag.Name), fmt.Sprintf(messages.Text(app.KeyPushTagName), tag.Name)).Clicked() {
 												s.pushTag(tag.Name)
 											}
-											if ui.Button(c.Key("delete-remote-tag-"+tag.Name), "Delete remote tag "+tag.Name).Clicked() {
+											if ui.Button(c.Key("delete-remote-tag-"+tag.Name), fmt.Sprintf(messages.Text(app.KeyDeleteRemoteTagName), tag.Name)).Clicked() {
 												s.deleteRemoteTag(tag.Name)
 											}
 										})
@@ -325,34 +326,34 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					}
 				}
 				if !state.Loading && !state.IsRepository {
-					ui.Text(c, "This Project is not a Git repository.").TextColor(t.TextMuted)
+					ui.Text(c, messages.Text(app.KeyNotGitRepository)).TextColor(t.TextMuted)
 				}
 				if state.IsRepository {
-					ui.TextInput(c.Key("commit-message"), &s.commitMessage).Label("Commit message").Placeholder("Message").FillWidth().Disabled(s.commitRunning)
+					ui.TextInput(c.Key("commit-message"), &s.commitMessage).Label(messages.Text(app.KeyCommitMessage)).Placeholder(messages.Text(app.KeyMessage)).FillWidth().Disabled(s.commitRunning)
 					ui.Row(c).Gap(8).Children(func() {
-						ui.Checkbox(c, &s.commitAll, "Commit All").Disabled(s.commitRunning)
-						ui.Checkbox(c, &s.commitAmend, "Amend").Disabled(s.commitRunning)
-						ui.Checkbox(c, &s.commitEmpty, "Empty").Disabled(s.commitRunning)
+						ui.Checkbox(c, &s.commitAll, messages.Text(app.KeyCommitAll)).Disabled(s.commitRunning)
+						ui.Checkbox(c, &s.commitAmend, messages.Text(app.KeyAmend)).Disabled(s.commitRunning)
+						ui.Checkbox(c, &s.commitEmpty, messages.Text(app.KeyEmpty)).Disabled(s.commitRunning)
 					})
 					ui.Row(c).Gap(8).Children(func() {
-						ui.Checkbox(c, &s.commitNoVerify, "No Verify").Disabled(s.commitRunning)
-						ui.Checkbox(c, &s.commitSignOff, "Sign-off").Disabled(s.commitRunning)
+						ui.Checkbox(c, &s.commitNoVerify, messages.Text(app.KeyNoVerify)).Disabled(s.commitRunning)
+						ui.Checkbox(c, &s.commitSignOff, messages.Text(app.KeySignOff)).Disabled(s.commitRunning)
 					})
 					ui.Row(c).Gap(6).Children(func() {
-						if ui.Button(c, "Commit").Disabled(s.commitRunning).Clicked() {
+						if ui.Button(c, messages.Text(app.KeyCommit)).Disabled(s.commitRunning).Clicked() {
 							s.commitChanges()
 						}
-						if ui.Button(c, "Undo Commit").Disabled(s.commitRunning).Clicked() {
+						if ui.Button(c, messages.Text(app.KeyUndoCommit)).Disabled(s.commitRunning).Clicked() {
 							s.undoCommit()
 						}
 					})
-					ui.TextInput(c.Key("stash-message"), &s.stashMessage).Label("Stash message").Placeholder("Optional message").FillWidth().Disabled(s.stashRunning)
-					ui.Checkbox(c, &s.stashStagedOnly, "Staged changes only").Disabled(s.stashRunning)
+					ui.TextInput(c.Key("stash-message"), &s.stashMessage).Label(messages.Text(app.KeyStashMessage)).Placeholder(messages.Text(app.KeyOptionalMessage)).FillWidth().Disabled(s.stashRunning)
+					ui.Checkbox(c, &s.stashStagedOnly, messages.Text(app.KeyStagedChangesOnly)).Disabled(s.stashRunning)
 					if s.stashStagedOnly {
 						s.stashIncludeUntracked = false
 					}
-					ui.Checkbox(c, &s.stashIncludeUntracked, "Include untracked").Disabled(s.stashRunning || s.stashStagedOnly)
-					if ui.Button(c, "Stash").Disabled(s.stashRunning).Clicked() {
+					ui.Checkbox(c, &s.stashIncludeUntracked, messages.Text(app.KeyIncludeUntracked)).Disabled(s.stashRunning || s.stashStagedOnly)
+					if ui.Button(c, messages.Text(app.KeyStash)).Disabled(s.stashRunning).Clicked() {
 						s.createStash()
 					}
 					stageable, staged := false, false
@@ -365,22 +366,22 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 						}
 					}
 					ui.Row(c).Gap(6).Children(func() {
-						if ui.Button(c, "Stage All").Disabled(s.batchRunning || !stageable).Clicked() {
+						if ui.Button(c, messages.Text(app.KeyStageAll)).Disabled(s.batchRunning || !stageable).Clicked() {
 							s.stageAll()
 						}
-						if ui.Button(c, "Unstage All").Disabled(s.batchRunning || !staged).Clicked() {
+						if ui.Button(c, messages.Text(app.KeyUnstageAll)).Disabled(s.batchRunning || !staged).Clicked() {
 							s.unstageAll()
 						}
 					})
 				}
 				if state.IsRepository && !state.Loading && len(state.Changes) == 0 {
-					ui.Text(c, "No changes").TextColor(t.TextMuted)
+					ui.Text(c, messages.Text(app.KeyNoChanges)).TextColor(t.TextMuted)
 				}
 				ui.Column(c).Grow(1).FillWidth().Children(func() {
 					lastArea := app.ChangeArea(255)
 					for _, change := range state.Changes {
 						if change.Area != lastArea {
-							ui.Text(c, areaName(change.Area)).FontSize(11).Bold().Padding(4, 2)
+							ui.Text(c, areaName(change.Area, messages)).FontSize(11).Bold().Padding(4, 2)
 							lastArea = change.Area
 						}
 						change := change
@@ -389,18 +390,18 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 								s.controller.SelectChange(change)
 							}
 							if change.Submodule != app.SubmoduleNone && change.Submodule != app.SubmoduleClean {
-								ui.Text(c, "Submodule: "+change.Submodule.Label()).FontSize(10).TextColor(t.TextMuted)
+								ui.Text(c, fmt.Sprintf(messages.Text(app.KeySubmoduleLabel), change.Submodule.Label())).FontSize(10).TextColor(t.TextMuted)
 							}
 						})
 					}
 				})
 				if state.Loading {
-					ui.Text(c, "Reading Git status…").TextColor(t.TextMuted)
+					ui.Text(c, messages.Text(app.KeyReadingGitStatus)).TextColor(t.TextMuted)
 				}
 				if len(state.Stashes) > 0 {
 					ui.Row(c).Gap(6).Children(func() {
-						ui.Text(c, "Stashes").FontSize(11).Bold().Padding(4, 2)
-						if ui.Button(c, "Delete All Stashes").Disabled(s.stashRunning).Clicked() {
+						ui.Text(c, messages.Text(app.KeyStashes)).FontSize(11).Bold().Padding(4, 2)
+						if ui.Button(c, messages.Text(app.KeyDeleteAllStashes)).Disabled(s.stashRunning).Clicked() {
 							s.deleteAllStashes()
 						}
 					})
@@ -441,9 +442,9 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		if state.Selected == nil {
 			ui.Column(c).Grow(1).Center().Children(func() {
 				if state.SelectedStash != nil && state.DiffLoading {
-					ui.Text(c, "Loading stash diff…").FontSize(16)
+					ui.Text(c, messages.Text(app.KeyLoadingStashDiff)).FontSize(16)
 				} else {
-					ui.Text(c, "Select a change to review").FontSize(16)
+					ui.Text(c, messages.Text(app.KeySelectChangeToReview)).FontSize(16)
 				}
 			})
 			return
@@ -451,65 +452,65 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		ui.Row(c).Height(46).Padding(6, 12).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, state.Selected.Path).Grow(1)
 			if state.SelectedStash != nil {
-				if ui.Button(c, "Apply Stash").Disabled(s.stashRunning).Clicked() {
+				if ui.Button(c, messages.Text(app.KeyApplyStash)).Disabled(s.stashRunning).Clicked() {
 					s.restoreSelectedStash(false)
 				}
-				if ui.Button(c, "Pop Stash").Disabled(s.stashRunning).Clicked() {
+				if ui.Button(c, messages.Text(app.KeyPopStash)).Disabled(s.stashRunning).Clicked() {
 					s.restoreSelectedStash(true)
 				}
-				if ui.Button(c, "Delete Stash").Disabled(s.stashRunning).Clicked() {
+				if ui.Button(c, messages.Text(app.KeyDeleteStash)).Disabled(s.stashRunning).Clicked() {
 					s.deleteSelectedStash()
 				}
 			}
 			if state.Selected.Area == app.Conflicts {
 				disabled := state.MergeEditor != nil && state.MergeEditor.Path == state.Selected.Path
-				if ui.Button(c, "Merge Editor").Disabled(disabled).Clicked() {
+				if ui.Button(c, messages.Text(app.KeyMergeEditor)).Disabled(disabled).Clicked() {
 					s.openMergeEditor(*state.Selected)
 				}
 			}
 			if state.Diff == nil {
 				return
 			}
-			if ui.Button(c, "Split").Disabled(state.Diff.Layout == app.Split).Clicked() {
+			if ui.Button(c, messages.Text(app.KeySplit)).Disabled(state.Diff.Layout == app.Split).Clicked() {
 				s.controller.SetDiffLayout(app.Split)
 			}
-			if ui.Button(c, "Inline").Disabled(state.Diff.Layout == app.Inline).Clicked() {
+			if ui.Button(c, messages.Text(app.KeyInline)).Disabled(state.Diff.Layout == app.Inline).Clicked() {
 				s.controller.SetDiffLayout(app.Inline)
 			}
-			unchangedLabel := "Expand unchanged"
+			unchangedLabel := messages.Text(app.KeyExpandUnchanged)
 			if state.Diff.ExpandUnchanged {
-				unchangedLabel = "Collapse unchanged"
+				unchangedLabel = messages.Text(app.KeyCollapseUnchanged)
 			}
 			if ui.Button(c, unchangedLabel).Clicked() {
 				s.controller.SetDiffExpandUnchanged(!state.Diff.ExpandUnchanged)
 			}
-			if ui.Button(c, "Ignore whitespace").Clicked() {
+			if ui.Button(c, messages.Text(app.KeyIgnoreWhitespace)).Clicked() {
 				s.controller.ToggleIgnoreWhitespace()
 			}
-			if ui.Button(c, "Expand context").Disabled(state.Diff.ContextLines > 3).Clicked() {
+			if ui.Button(c, messages.Text(app.KeyExpandContext)).Disabled(state.Diff.ContextLines > 3).Clicked() {
 				s.controller.ExpandDiffContext()
 			}
-			if state.Diff.Editable && ui.Button(c, "Save Diff").Disabled(!state.Diff.Dirty).Clicked() {
+			if state.Diff.Editable && ui.Button(c, messages.Text(app.KeySaveDiff)).Disabled(!state.Diff.Dirty).Clicked() {
 				s.saveDiff()
 			}
 			switch state.Selected.Area {
 			case app.WorkingTree, app.Untracked, app.Conflicts:
-				if ui.Button(c, "Stage").Clicked() {
+				if ui.Button(c, messages.Text(app.KeyStage)).Clicked() {
 					s.stageSelected()
 				}
 			case app.Staged:
-				if ui.Button(c, "Unstage").Clicked() {
+				if ui.Button(c, messages.Text(app.KeyUnstage)).Clicked() {
 					s.unstageSelected()
 				}
 			}
 			if state.Selected.Area == app.WorkingTree || state.Selected.Area == app.Untracked {
-				if ui.Button(c, "Discard").Clicked() {
+				if ui.Button(c, messages.Text(app.KeyDiscard)).Clicked() {
 					s.discardSelected()
 				}
 			}
 		})
 		if state.MergeEditorLoading {
-			ui.Text(c, "Loading Merge Editor…").Padding(12, 12).TextColor(t.TextMuted)
+			ui.Text(c, messages.Text(app.KeyLoadingMergeEditor)).Padding(12, 12).TextColor(t.TextMuted)
 			return
 		}
 		if state.MergeEditor != nil && state.MergeEditor.Path == state.Selected.Path {
@@ -517,14 +518,14 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			return
 		}
 		if state.DiffLoading {
-			ui.Text(c, "Loading diff…").Padding(12, 12).TextColor(t.TextMuted)
+			ui.Text(c, messages.Text(app.KeyLoadingDiff)).Padding(12, 12).TextColor(t.TextMuted)
 			return
 		}
 		if state.Diff == nil {
 			return
 		}
 		if state.Diff.Binary {
-			ui.Text(c, "Binary file; no text diff is available.").Padding(12, 12)
+			ui.Text(c, messages.Text(app.KeyBinaryNoTextDiff)).Padding(12, 12)
 			return
 		}
 		s.syncDiff(state.Project.Root, state.Diff)
@@ -535,25 +536,25 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			ui.Row(c).Padding(0, 12).Gap(6).Children(func() {
 				switch state.Selected.Area {
 				case app.WorkingTree, app.Untracked:
-					if ui.Button(c, "Stage Hunk").Disabled(!hunkOK).Clicked() {
+					if ui.Button(c, messages.Text(app.KeyStageHunk)).Disabled(!hunkOK).Clicked() {
 						s.stageDiffSelection(hunk)
 					}
-					if ui.Button(c, "Stage Lines").Disabled(!linesOK).Clicked() {
+					if ui.Button(c, messages.Text(app.KeyStageLines)).Disabled(!linesOK).Clicked() {
 						s.stageDiffSelection(lines)
 					}
 				case app.Staged:
-					if ui.Button(c, "Unstage Hunk").Disabled(!hunkOK).Clicked() {
+					if ui.Button(c, messages.Text(app.KeyUnstageHunk)).Disabled(!hunkOK).Clicked() {
 						s.unstageDiffSelection(hunk)
 					}
-					if ui.Button(c, "Unstage Lines").Disabled(!linesOK).Clicked() {
+					if ui.Button(c, messages.Text(app.KeyUnstageLines)).Disabled(!linesOK).Clicked() {
 						s.unstageDiffSelection(lines)
 					}
 				}
 				if state.Selected.Area == app.WorkingTree {
-					if ui.Button(c, "Discard Hunk").Disabled(!hunkOK).Clicked() {
+					if ui.Button(c, messages.Text(app.KeyDiscardHunk)).Disabled(!hunkOK).Clicked() {
 						s.discardDiffSelection(hunk)
 					}
-					if ui.Button(c, "Discard Lines").Disabled(!linesOK).Clicked() {
+					if ui.Button(c, messages.Text(app.KeyDiscardLines)).Disabled(!linesOK).Clicked() {
 						s.discardDiffSelection(lines)
 					}
 				}
@@ -765,11 +766,12 @@ func (s *shell) discardSelected() {
 		s.err = fmt.Sprint(err)
 		return
 	}
+	messages := s.Messages()
 	s.run(func() {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Discard changes?",
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyDiscardChangesTitle),
 			Message: confirmation.Path, Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Discard"}, DefaultButton: 0, CancelButton: 0,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyDiscard)}, DefaultButton: 0, CancelButton: 0,
 			DestructiveButtons: []int{1},
 		})
 		if err != nil {
@@ -862,11 +864,12 @@ func (s *shell) discardDiffSelection(selection app.DiffSelection) {
 		s.err = fmt.Sprint(err)
 		return
 	}
+	messages := s.Messages()
 	s.run(func() {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Discard selected lines?",
+			Parent: s.window, Type: mygo.MessageWarning, Title: messages.Text(app.KeyDiscardSelectedLinesTitle),
 			Message: confirmation.Path, Detail: confirmation.Impact,
-			Buttons: []string{"Cancel", "Discard"}, DefaultButton: 0, CancelButton: 0,
+			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyDiscard)}, DefaultButton: 0, CancelButton: 0,
 			DestructiveButtons: []int{1},
 		})
 		if err != nil {
@@ -920,20 +923,20 @@ func (s *shell) selectedLinesSelection() (app.DiffSelection, bool) {
 	return app.DiffSelection{Lines: &app.LineSelection{Side: side, Start: lines.Start + 1, End: lines.End + 1}}, true
 }
 
-func areaName(area app.ChangeArea) string {
+func areaName(area app.ChangeArea, messages app.Messages) string {
 	switch area {
 	case app.WorkingTree:
-		return "Working Tree"
+		return messages.Text(app.KeyWorkingTreeArea)
 	case app.Staged:
-		return "Staged"
+		return messages.Text(app.KeyStagedArea)
 	case app.Untracked:
-		return "Untracked"
+		return messages.Text(app.KeyUntrackedArea)
 	case app.Conflicts:
-		return "Conflicts"
+		return messages.Text(app.KeyConflicts)
 	case app.Stashed:
-		return "Stashed"
+		return messages.Text(app.KeyStashedArea)
 	default:
-		return "Changes"
+		return messages.Text(app.KeyChangesArea)
 	}
 }
 

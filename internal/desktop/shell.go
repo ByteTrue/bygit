@@ -297,7 +297,7 @@ func newShell(controller *app.Controller) *shell {
 		}
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: s.window, Type: mygo.MessageWarning, Title: title,
-			Message: remoteChangeMessage(change), Detail: change.Impact,
+			Message: remoteChangeMessage(change, messages), Detail: change.Impact,
 			Buttons: []string{messages.Text(app.KeyCancel), messages.Text(app.KeyApply)}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err

@@ -10,27 +10,28 @@ import (
 
 func (s *shell) searchPanel(c *ui.Context) {
 	t := c.Theme()
-	ui.Text(c, "Project Search").FontSize(12).Bold()
-	queryInput := ui.TextInput(c.Key("project-search-query"), &s.searchQuery).Label("Search query").Placeholder("Search in Project")
+	messages := s.Messages()
+	ui.Text(c, messages.Text(app.KeyProjectSearch)).FontSize(12).Bold()
+	queryInput := ui.TextInput(c.Key("project-search-query"), &s.searchQuery).Label(messages.Text(app.KeySearchQuery)).Placeholder(messages.Text(app.KeySearchInProjectPlaceholder))
 	if queryInput.Submitted() {
 		s.find()
 	}
-	ui.TextInput(c.Key("project-replacement"), &s.searchReplacement).Label("Replacement").Placeholder("Replacement text")
+	ui.TextInput(c.Key("project-replacement"), &s.searchReplacement).Label(messages.Text(app.KeyReplacement)).Placeholder(messages.Text(app.KeyReplacementPlaceholder))
 	ui.Row(c).Gap(6).Children(func() {
-		if ui.Button(c, "Find").Disabled(s.searchQuery == "").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyFind)).Disabled(s.searchQuery == "").Clicked() {
 			s.find()
 		}
-		if ui.Button(c, "Find in File").Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyFindInFile)).Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
 			s.findInFile()
 		}
-		if ui.Button(c, "Replace Next").Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
+		if ui.Button(c, messages.Text(app.KeyReplaceNext)).Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
 			s.replaceNext()
 		}
 	})
-	if ui.Button(c, "Replace All in File").Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
+	if ui.Button(c, messages.Text(app.KeyReplaceAllInFile)).Disabled(s.searchQuery == "" || s.controller.Snapshot().Document.Path == "").Clicked() {
 		s.replaceAllInFile()
 	}
-	if ui.Button(c, "Replace All in Project").Disabled(s.searchQuery == "").Clicked() {
+	if ui.Button(c, messages.Text(app.KeyReplaceAllInProject)).Disabled(s.searchQuery == "").Clicked() {
 		s.replaceAllInProject()
 	}
 	if s.searchStatus != "" {
@@ -49,15 +50,16 @@ func (s *shell) searchPanel(c *ui.Context) {
 				}
 			}
 			for _, skipped := range s.searchResult.Skipped {
-				ui.Text(c, fmt.Sprintf("Skipped %s: %s", skipped.Path, skipped.Reason)).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, fmt.Sprintf(messages.Text(app.KeySkipped), skipped.Path, skipped.Reason)).FontSize(11).TextColor(t.TextMuted)
 			}
 		})
 	})
 }
 
 func (s *shell) find() {
+	messages := s.Messages()
 	if s.searchQuery == "" {
-		s.searchStatus = "Enter a search query."
+		s.searchStatus = messages.Text(app.KeyEnterSearchQuery)
 		return
 	}
 	results, cancel, err := s.controller.SearchProject(s.searchQuery)
@@ -71,7 +73,7 @@ func (s *shell) find() {
 	s.searchCancel = cancel
 	s.searchGeneration++
 	generation := s.searchGeneration
-	s.searchStatus = "Searching…"
+	s.searchStatus = messages.Text(app.KeySearching)
 	s.searchResult = app.ProjectSearchResult{}
 	s.run(func() {
 		result := <-results
@@ -81,7 +83,7 @@ func (s *shell) find() {
 			}
 			if result.Err != nil {
 				s.err = fmt.Sprint(result.Err)
-				s.searchStatus = "Search failed."
+				s.searchStatus = messages.Text(app.KeySearchFailed)
 				return
 			}
 			s.searchResult = result
@@ -89,12 +91,13 @@ func (s *shell) find() {
 			for _, file := range result.Files {
 				matches += len(file.Matches)
 			}
-			s.searchStatus = fmt.Sprintf("%d matches in %d files; %d skipped", matches, len(result.Files), len(result.Skipped))
+			s.searchStatus = fmt.Sprintf(messages.Text(app.KeySearchMatchesFiles), matches, len(result.Files), len(result.Skipped))
 		})
 	})
 }
 
 func (s *shell) findInFile() {
+	messages := s.Messages()
 	s.flushEditor()
 	if s.searchCancel != nil {
 		s.searchCancel()
@@ -114,12 +117,13 @@ func (s *shell) findInFile() {
 			if len(matches) > 0 {
 				s.searchResult.Files = []app.ProjectFileSearch{{Path: document.Path, Matches: matches}}
 			}
-			s.searchStatus = fmt.Sprintf("%d matches in this file", len(matches))
+			s.searchStatus = fmt.Sprintf(messages.Text(app.KeySearchMatchesFile), len(matches))
 		})
 	})
 }
 
 func (s *shell) replaceNext() {
+	messages := s.Messages()
 	s.flushEditor()
 	s.editorSyncPaused = true
 	query, replacement := s.searchQuery, s.searchReplacement
@@ -132,15 +136,16 @@ func (s *shell) replaceNext() {
 		s.update(func() {
 			s.refreshEditorFromController()
 			if replaced {
-				s.searchStatus = "Replaced next match; Save to write the file."
+				s.searchStatus = messages.Text(app.KeyReplacedNextMatch)
 			} else {
-				s.searchStatus = "No further match in this file."
+				s.searchStatus = messages.Text(app.KeyNoFurtherMatch)
 			}
 		})
 	})
 }
 
 func (s *shell) replaceAllInFile() {
+	messages := s.Messages()
 	s.flushEditor()
 	s.editorSyncPaused = true
 	query, replacement := s.searchQuery, s.searchReplacement
@@ -152,12 +157,13 @@ func (s *shell) replaceAllInFile() {
 		}
 		s.update(func() {
 			s.refreshEditorFromController()
-			s.searchStatus = fmt.Sprintf("Replaced %d matches in this file; Save to write it.", count)
+			s.searchStatus = fmt.Sprintf(messages.Text(app.KeyReplacedMatchesFile), count)
 		})
 	})
 }
 
 func (s *shell) replaceAllInProject() {
+	messages := s.Messages()
 	s.flushEditor()
 	s.editorSyncPaused = true
 	query, replacement := s.searchQuery, s.searchReplacement
@@ -176,7 +182,7 @@ func (s *shell) replaceAllInProject() {
 					unsaved++
 				}
 			}
-			s.searchStatus = fmt.Sprintf("Replaced %d matches in %d files; %d unsaved; %d failed; %d skipped", replacements, len(result.Files), unsaved, len(result.Failed), len(result.Skipped))
+			s.searchStatus = fmt.Sprintf(messages.Text(app.KeyReplacedMatchesFiles), replacements, len(result.Files), unsaved, len(result.Failed), len(result.Skipped))
 			for _, failure := range result.Failed {
 				s.err = fmt.Sprintf("%s: %v", failure.Path, failure.Err)
 			}
