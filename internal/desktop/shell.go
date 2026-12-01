@@ -25,6 +25,9 @@ type shell struct {
 	previewAnchor        string
 	previewAnchorVersion uint64
 	markdown             markdown.Options
+	diff                 *editor.DiffState
+	diffKey              string
+	diagnostics          bool
 }
 
 func newShell(controller *app.Controller) *shell {
@@ -51,6 +54,11 @@ func (s *shell) View(c *ui.Context) {
 func (s *shell) AttachWindow(window *mygo.Window) {
 	s.window = window
 	s.update = window.Update
+	go func() {
+		for range s.controller.Updates() {
+			window.Update(func() {})
+		}
+	}()
 }
 
 func (s *shell) ChooseProject() {
@@ -84,10 +92,31 @@ func (s *shell) view(c *ui.Context) {
 				}
 			})
 		}
+		if state.Notification != nil {
+			ui.Row(c).Padding(6, 12).Gap(12).Background(t.Surface).Children(func() {
+				ui.Text(c, state.Notification.Summary).Grow(1).TextColor(t.Danger)
+				if ui.Button(c, "Diagnostics").Clicked() {
+					s.diagnostics = !s.diagnostics
+				}
+			})
+			if s.diagnostics {
+				ui.Text(c, state.Notification.Detail).Padding(6, 12).FontSize(11)
+			}
+		}
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-				ui.Button(c, "Files").Label("Explorer").FontSize(11)
+				if ui.Button(c, "Files").Label("Explorer").FontSize(11).Clicked() {
+					s.controller.ShowExplorer()
+				}
+				if ui.Button(c, "Source Control").FontSize(11).Clicked() {
+					s.controller.ShowSourceControl()
+					s.controller.RefreshSourceControl()
+				}
 			})
+			if state.Sidebar == app.SidebarSourceControl {
+				s.sourceControl(c, state)
+				return
+			}
 			ui.Column(c).Width(250).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
 				ui.Text(c, "Explorer").FontSize(12).Bold()
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
