@@ -23,6 +23,30 @@ type Notification struct {
 	Success bool
 }
 
+// notificationSource records which subsystem published State.Notification.
+// Background status refreshes are bookkeeping, so they may clear a status
+// error they own but must not erase an operation result that raced with them.
+type notificationSource uint8
+
+const (
+	notificationUnowned notificationSource = iota
+	notificationOperation
+	notificationStatus
+)
+
+// publishNotificationLocked replaces the notification and records its owner.
+// c.mu must be held.
+func (c *Controller) publishNotificationLocked(notification *Notification, source notificationSource) {
+	c.state.Notification = notification
+	c.notificationSource = source
+}
+
+// clearNotificationLocked removes any notification and its owner. c.mu must be held.
+func (c *Controller) clearNotificationLocked() {
+	c.state.Notification = nil
+	c.notificationSource = notificationUnowned
+}
+
 // OpenProject is a convenience constructor; the established Controller seam remains method-based.
 func OpenProject(root string) (*Controller, error) {
 	controller := NewController()
@@ -48,6 +72,7 @@ func cloneState(state State) State {
 	}
 	state.Branches = slices.Clone(state.Branches)
 	state.Tags = slices.Clone(state.Tags)
+	state.Remotes = slices.Clone(state.Remotes)
 	state.History = slices.Clone(state.History)
 	for i := range state.History {
 		state.History[i].Parents = slices.Clone(state.History[i].Parents)
@@ -61,6 +86,10 @@ func cloneState(state State) State {
 			graph.Rows[i].Edges = slices.Clone(graph.Rows[i].Edges)
 		}
 		state.HistoryGraph = &graph
+	}
+	if state.Operation != nil {
+		operation := *state.Operation
+		state.Operation = &operation
 	}
 	if state.Version != nil {
 		version := *state.Version
@@ -96,6 +125,10 @@ func cloneState(state State) State {
 		notification := *state.Notification
 		state.Notification = &notification
 	}
+	if state.RemoteOperation != nil {
+		operation := *state.RemoteOperation
+		state.RemoteOperation = &operation
+	}
 	if state.ExternalChangeNotification != nil {
 		notification := *state.ExternalChangeNotification
 		state.ExternalChangeNotification = &notification
@@ -118,6 +151,8 @@ func cloneEntries(entries []Entry) []Entry {
 func (c *Controller) resetSourceControlLocked() {
 	c.pendingDiscard = nil
 	c.pendingBranchDelete = nil
+	c.pendingRebase = nil
+	c.pendingRemoteChange = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.refreshVersion++
@@ -129,8 +164,11 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.SelectedStash = nil
 	c.state.StashChanges = nil
 	c.state.Branches = nil
+	c.state.Remotes = nil
 	c.state.CurrentBranch = ""
+	c.state.Merge = MergeState{}
 	c.state.History = nil
+	c.state.Operation = nil
 	c.state.HistoryPath = ""
 	c.state.HistoryGraph = nil
 	c.state.HistorySelection = ""
@@ -141,7 +179,8 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Selected = nil
 	c.state.Diff = nil
 	c.state.DiffLoading = false
-	c.state.Notification = nil
+	c.clearNotificationLocked()
+	c.state.RemoteOperation = nil
 	c.state.ExternalChangeNotification = nil
 	c.state.Watching = false
 }
@@ -191,16 +230,25 @@ func (c *Controller) RefreshSourceControl() {
 		defer c.wg.Done()
 		result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 		changes, parseErr := parseGitStatus(result.stdout)
+		var mergeState MergeState
+		var mergeErr error
 		var stashes []Stash
 		var branches []Branch
 		var currentBranch string
 		var stashErr, branchErr error
+		var operation *HistoryOperation
+		var operationErr error
+		var remotes []Remote
+		var remoteErr error
 		if commandErr == nil && parseErr == nil {
+			mergeState, mergeErr = readMergeState(ctx, root)
 			stashes, stashErr = loadStashes(ctx, root)
 			if stashErr != nil {
 				parseErr = stashErr
 			}
 			branches, currentBranch, branchErr = readBranches(ctx, root)
+			operation, operationErr = readHistoryOperation(ctx, root)
+			remotes, remoteErr = readRemotes(ctx, root)
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -209,7 +257,7 @@ func (c *Controller) RefreshSourceControl() {
 		}
 		c.state.Loading = false
 		c.state.IsRepository = commandErr == nil && parseErr == nil
-		if commandErr == nil && parseErr == nil && branchErr == nil {
+		if commandErr == nil && parseErr == nil && branchErr == nil && mergeErr == nil && operationErr == nil && remoteErr == nil {
 			c.state.Changes = changes
 			c.state.Stashes = stashes
 			if c.state.SelectedStash != nil && !slices.Contains(stashes, *c.state.SelectedStash) {
@@ -222,16 +270,27 @@ func (c *Controller) RefreshSourceControl() {
 				c.state.DiffLoading = false
 			}
 			c.state.Branches = branches
+			c.state.Remotes = remotes
 			c.state.CurrentBranch = currentBranch
-			c.state.Notification = nil
+			c.state.Merge = mergeState
+			c.state.Operation = operation
+			if c.notificationSource == notificationStatus {
+				c.clearNotificationLocked()
+			}
 		} else {
 			err := parseErr
 			if commandErr != nil {
 				err = gitCommandError(result, commandErr)
 			} else if branchErr != nil {
 				err = branchErr
+			} else if mergeErr != nil {
+				err = mergeErr
+			} else if operationErr != nil {
+				err = operationErr
+			} else if remoteErr != nil {
+				err = remoteErr
 			}
-			c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
+			c.publishNotificationLocked(&Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}, notificationStatus)
 		}
 		c.signalLocked()
 	}()
@@ -263,7 +322,7 @@ func (c *Controller) SelectChange(change Change) {
 	c.state.CommitDiff = nil
 	c.state.Blame = nil
 	c.state.MultiDiff = nil
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.startDiffLoadLocked(c.diffIgnoreWhitespace, c.diffContextLines)
 	c.mu.Unlock()
 	c.signal()
@@ -289,7 +348,7 @@ func (c *Controller) startDiffLoadLocked(ignoreWhitespace bool, contextLines int
 		}
 		c.state.DiffLoading = false
 		if err != nil {
-			c.state.Notification = &Notification{Summary: fmt.Sprintf("Could not load diff for %s", change.Path), Detail: err.Error()}
+			c.publishNotificationLocked(&Notification{Summary: fmt.Sprintf("Could not load diff for %s", change.Path), Detail: err.Error()}, notificationOperation)
 		} else {
 			diff.Layout = c.diffLayout
 			c.state.Diff = diff
@@ -387,7 +446,7 @@ func (c *Controller) UnstageChange(ctx context.Context, change Change) error {
 func (c *Controller) publishGitError(summary string, result gitResult, commandErr error) error {
 	err := gitCommandError(result, commandErr)
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: summary, Detail: err.Error()}
+	c.publishNotificationLocked(&Notification{Summary: summary, Detail: err.Error()}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return err
@@ -401,13 +460,19 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	c.mu.Unlock()
 	result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	changes, parseErr := parseGitStatus(result.stdout)
+	var mergeState MergeState
+	var mergeErr error
 	var stashes []Stash
+	var operation *HistoryOperation
+	var operationErr error
 	if commandErr == nil && parseErr == nil {
+		mergeState, mergeErr = readMergeState(ctx, root)
 		var stashErr error
 		stashes, stashErr = loadStashes(ctx, root)
 		if stashErr != nil {
 			commandErr = stashErr
 		}
+		operation, operationErr = readHistoryOperation(ctx, root)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -416,18 +481,24 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	}
 	c.state.Loading = false
 	c.state.IsRepository = commandErr == nil && parseErr == nil
-	if commandErr != nil || parseErr != nil {
+	if commandErr != nil || parseErr != nil || mergeErr != nil || operationErr != nil {
 		err := parseErr
 		if commandErr != nil {
 			err = gitCommandError(result, commandErr)
+		} else if mergeErr != nil {
+			err = mergeErr
+		} else if operationErr != nil {
+			err = operationErr
 		}
-		c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
+		c.publishNotificationLocked(&Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}, notificationStatus)
 		c.signalLocked()
 		return err
 	}
 	c.state.Changes = changes
+	c.state.Merge = mergeState
 	c.state.Stashes = stashes
-	c.state.Notification = nil
+	c.state.Operation = operation
+	c.clearNotificationLocked()
 	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
 		c.signalLocked()
 		return nil

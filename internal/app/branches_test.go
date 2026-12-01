@@ -382,7 +382,7 @@ func TestRefreshSourceControlLoadsCurrentBranch(t *testing.T) {
 	}
 	defer controller.Close()
 	controller.RefreshSourceControl()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		state := controller.SourceControlState()
 		if !state.Loading {

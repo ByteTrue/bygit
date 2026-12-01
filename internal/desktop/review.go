@@ -1,6 +1,9 @@
 package desktop
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 func (s *shell) showMultiDiff() {
 	s.run(func() {
@@ -67,7 +70,10 @@ func (s *shell) openTag(name string) {
 }
 
 func (s *shell) pushTag(name string) {
-	remote := s.remoteName
+	remote := strings.TrimSpace(s.remoteName)
+	if remote == "" {
+		remote = "origin"
+	}
 	s.run(func() {
 		if err := s.controller.PushTag(context.Background(), remote, name); err != nil {
 			s.setError(err)
@@ -78,7 +84,10 @@ func (s *shell) pushTag(name string) {
 }
 
 func (s *shell) deleteRemoteTag(name string) {
-	remote := s.remoteName
+	remote := strings.TrimSpace(s.remoteName)
+	if remote == "" {
+		remote = "origin"
+	}
 	s.run(func() {
 		confirmation, err := s.controller.RequestDeleteRemoteTag(remote, name)
 		if err != nil {

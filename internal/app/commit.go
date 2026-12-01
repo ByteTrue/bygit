@@ -42,11 +42,11 @@ func (c *Controller) Commit(ctx context.Context, options CommitOptions) error {
 		summary = "Commit amended"
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{
+	c.publishNotificationLocked(&Notification{
 		Summary: summary,
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
-	}
+	}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -71,11 +71,11 @@ func (c *Controller) UndoCommit(ctx context.Context) error {
 		return err
 	}
 	c.mu.Lock()
-	c.state.Notification = &Notification{
+	c.publishNotificationLocked(&Notification{
 		Summary: "Commit undone",
 		Detail:  strings.TrimSpace(result.command + "\n" + result.stdout + result.stderr),
 		Success: true,
-	}
+	}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return nil

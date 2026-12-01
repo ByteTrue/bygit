@@ -13,9 +13,12 @@ import (
 
 func (s *shell) sourceControl(c *ui.Context, state app.State) {
 	t := c.Theme()
-	ui.Column(c).Width(290).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
+	ui.Column(c).Width(290).FillHeight().Padding(8, 6).Gap(4).Background(t.Surface).Children(func() {
 		ui.Row(c).Children(func() {
 			ui.Text(c, "Source Control").FontSize(12).Bold().Grow(1)
+			if ui.Button(c, "Remotes").Clicked() {
+				s.remotesExpanded = !s.remotesExpanded
+			}
 			if ui.Button(c, "Refresh").Clicked() {
 				s.controller.RefreshProject()
 			}
@@ -23,6 +26,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)
 		if state.IsRepository {
 			ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
+			s.remoteControls(c, state)
 			ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
 			ui.Row(c).Gap(6).Children(func() {
 				if ui.Button(c, "New Branch").Clicked() {
@@ -32,7 +36,34 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					s.renameCurrentBranch()
 				}
 			})
-			ui.Scroll(c).Height(130).FillWidth().Children(func() {
+			if state.Merge.InProgress {
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c, "Continue Merge").Disabled(s.mergeRunning).Clicked() {
+						s.continueMerge()
+					}
+					if ui.Button(c, "Abort Merge").Disabled(s.mergeRunning).Clicked() {
+						s.abortMerge()
+					}
+				})
+
+				ui.Text(c, "Merge in progress: "+shortRevision(state.Merge.Head)).FontSize(11).TextColor(t.TextMuted)
+			}
+			if s.mergeVisible {
+				ui.TextInput(c.Key("merge-revision"), &s.mergeRevision).Label("Merge revision").Placeholder("Branch, tag, or commit").FillWidth().Disabled(s.mergeRunning)
+				ui.Checkbox(c, &s.mergeFFOnly, "Fast-forward only").Disabled(s.mergeRunning)
+				ui.Checkbox(c, &s.mergeNoFF, "No fast-forward").Disabled(s.mergeRunning)
+				ui.Checkbox(c, &s.mergeSquash, "Squash").Disabled(s.mergeRunning)
+				ui.Checkbox(c, &s.mergeNoVerify, "Merge No Verify").Disabled(s.mergeRunning)
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c, "Merge").Disabled(s.mergeRunning).Clicked() {
+						s.merge()
+					}
+					if ui.Button(c, "Cancel Merge").Disabled(s.mergeRunning).Clicked() {
+						s.mergeVisible = false
+					}
+				})
+			}
+			ui.Scroll(c).Height(100).FillWidth().Children(func() {
 				ui.Column(c).Gap(3).Children(func() {
 					for _, branch := range state.Branches {
 						branch := branch
@@ -71,7 +102,49 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 				if ui.Button(c, "Blame").Disabled(s.historyPath == "").Clicked() {
 					s.showBlame()
 				}
+				if ui.Button(c, "Merge…").Disabled(s.mergeRunning).Clicked() {
+					s.mergeVisible = !s.mergeVisible
+				}
 			})
+			if state.Operation == nil {
+				ui.Row(c).Gap(6).Children(func() {
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label("Rebase onto").Placeholder("Target branch or commit").FillWidth()
+						if ui.Button(c, "Rebase").Disabled(s.rebaseTarget == "").Clicked() {
+							s.rebase()
+						}
+					})
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label("Cherry-pick commit").Placeholder("Commit to apply").FillWidth()
+						if ui.Button(c, "Cherry Pick").Disabled(s.cherryPickRevision == "").Clicked() {
+							s.cherryPick()
+						}
+					})
+				})
+			}
+			if operation := state.Operation; operation != nil {
+				name := "Cherry-pick"
+				if operation.Kind == app.OperationRebase {
+					name = "Rebase"
+				}
+				ui.Text(c, name+" paused: "+operation.Subject).Bold()
+				progress := shortRevision(operation.Commit)
+				if operation.Total > 0 {
+					progress = fmt.Sprintf("%d/%d · %s", operation.Step, operation.Total, progress)
+				}
+				ui.Text(c, progress).FontSize(11).TextColor(t.TextMuted)
+				ui.Row(c).Gap(4).Children(func() {
+					if ui.Button(c, "Continue "+name).Clicked() {
+						s.continueHistoryOperation(operation.Kind)
+					}
+					if ui.Button(c, "Skip "+name).Clicked() {
+						s.skipHistoryOperation(operation.Kind)
+					}
+					if ui.Button(c, "Abort "+name).Clicked() {
+						s.abortHistoryOperation(operation.Kind)
+					}
+				})
+			}
 			ui.TextInput(c.Key("history-path"), &s.historyPath).Label("History path").Placeholder("Project-relative file").FillWidth()
 			if state.History != nil && len(state.History) == 0 {
 				ui.Text(c, "No history for this file").TextColor(t.TextMuted)
@@ -84,7 +157,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					}
 				})
 				graph := state.HistoryGraph
-				ui.Scroll(c).Height(150).FillWidth().TrackScroll(&s.historyScroll).Children(func() {
+				ui.Scroll(c).Height(120).FillWidth().TrackScroll(&s.historyScroll).Children(func() {
 					ui.Column(c).Gap(3).Children(func() {
 						for index, commit := range state.History {
 							commit := commit
@@ -146,7 +219,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					s.createTag()
 				}
 				if len(state.Tags) > 0 {
-					ui.Scroll(c).Height(120).FillWidth().Children(func() {
+					ui.Scroll(c).Height(96).FillWidth().Children(func() {
 						ui.Column(c).Gap(3).Children(func() {
 							for _, tag := range state.Tags {
 								tag := tag

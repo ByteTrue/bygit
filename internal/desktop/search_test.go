@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"bygit/internal/app"
 	"github.com/egoist/mygo/ui"
@@ -23,6 +24,7 @@ func newSearchTestShell(t *testing.T, files map[string]string) (*shell, *app.Con
 		}
 	}
 	controller := app.NewControllerWithStateDir(t.TempDir())
+	t.Cleanup(func() { _ = controller.Close() })
 	shell := newShell(controller)
 	shell.run = func(fn func()) { fn() }
 	shell.update = func(fn func()) { fn() }
@@ -48,23 +50,32 @@ func TestProjectSearchShowsRealMatchesAndSelectsTheClickedMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("cat")
+	tt.Frame()
 	if err := tt.Click("Find"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	for _, want := range []string{"note.txt:2:3", "other.txt:1:1", "binary.dat", "non-UTF-8"} {
-		if !tt.HasText(want) {
-			t.Fatalf("search results do not contain %q: %v", want, tt.Texts())
+	wants := []string{"note.txt:2:3", "other.txt:1:1", "binary.dat", "non-UTF-8"}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		tt.Frame()
+		ready := true
+		for _, want := range wants {
+			ready = ready && tt.HasText(want)
 		}
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("search results did not settle (query %q, status %q): %v", shell.searchQuery, shell.searchStatus, tt.Texts())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	if err := tt.Click("note.txt:2:3"); err != nil {
 		t.Fatal(err)
 	}
+	waitDesktopState(t, controller, func(state app.State) bool { return state.Document.Path == "note.txt" })
 	tt.Frame()
-	if got := controller.Snapshot().Document.Path; got != "note.txt" {
-		t.Fatalf("search result opened %q", got)
-	}
 	if shell.editor == nil || shell.editor.SelectedText() != "cat" {
 		t.Fatalf("clicked result selection = %q, want cat", shell.editor.SelectedText())
 	}

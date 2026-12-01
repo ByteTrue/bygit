@@ -12,9 +12,10 @@ import (
 
 // Branch describes a local branch and its configured upstream.
 type Branch struct {
-	Name     string
-	Current  bool
-	Upstream string
+	Name           string
+	Current        bool
+	Upstream       string
+	UpstreamRemote string
 }
 
 // CreateBranch creates a local branch at HEAD without switching branches.
@@ -149,10 +150,10 @@ func (c *Controller) documentsAfterBranchSwitchLocked(root, canonicalRoot string
 	}
 	c.setActiveDocumentLocked(active)
 	if len(reloadErrors) > 0 {
-		c.state.Notification = &Notification{
+		c.publishNotificationLocked(&Notification{
 			Summary: "Some documents could not be reloaded after switching branches",
 			Detail:  strings.Join(reloadErrors, "\n"),
-		}
+		}, notificationOperation)
 	}
 }
 
@@ -224,7 +225,7 @@ func (c *Controller) ConfirmDeleteBranch(ctx context.Context, confirmation Branc
 }
 
 func readBranches(ctx context.Context, root string) ([]Branch, string, error) {
-	result, err := runGit(ctx, root, "for-each-ref", "--format=%(HEAD)%00%(refname:short)%00%(upstream:short)", "refs/heads")
+	result, err := runGit(ctx, root, "for-each-ref", "--format=%(HEAD)%00%(refname:short)%00%(upstream:short)%00%(upstream:remotename)", "refs/heads")
 	if err != nil {
 		return nil, "", gitCommandError(result, err)
 	}
@@ -235,10 +236,10 @@ func readBranches(ctx context.Context, root string) ([]Branch, string, error) {
 			continue
 		}
 		parts := strings.Split(line, "\x00")
-		if len(parts) != 3 {
+		if len(parts) != 4 {
 			return nil, "", fmt.Errorf("parse Git branches: malformed record %q", line)
 		}
-		branch := Branch{Name: parts[1], Current: parts[0] == "*", Upstream: parts[2]}
+		branch := Branch{Name: parts[1], Current: parts[0] == "*", Upstream: parts[2], UpstreamRemote: parts[3]}
 		if branch.Current {
 			current = branch.Name
 		}

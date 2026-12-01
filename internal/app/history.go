@@ -54,7 +54,7 @@ func (c *Controller) showHistory(ctx context.Context, path string) error {
 	if c.state.HistorySelection != "" && !historyContains(commits, c.state.HistorySelection) {
 		c.state.HistorySelection = ""
 	}
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -129,7 +129,7 @@ func (c *Controller) OpenHistoryVersion(ctx context.Context, commit, path string
 	c.state.CommitDiff = nil
 	c.state.Blame = nil
 	c.state.MultiDiff = nil
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -162,7 +162,7 @@ func (c *Controller) openCommitDiff(ctx context.Context, commit, path string) er
 	c.state.Blame = nil
 	c.state.MultiDiff = nil
 	c.state.Version = nil
-	c.state.Notification = nil
+	c.clearNotificationLocked()
 	c.mu.Unlock()
 	c.signal()
 	return nil
@@ -170,7 +170,7 @@ func (c *Controller) openCommitDiff(ctx context.Context, commit, path string) er
 
 func (c *Controller) publishHistoryError(summary string, err error) error {
 	c.mu.Lock()
-	c.state.Notification = &Notification{Summary: summary, Detail: err.Error()}
+	c.publishNotificationLocked(&Notification{Summary: summary, Detail: err.Error()}, notificationOperation)
 	c.mu.Unlock()
 	c.signal()
 	return err
