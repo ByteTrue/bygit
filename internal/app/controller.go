@@ -62,10 +62,11 @@ type Entry struct {
 }
 
 type Document struct {
-	Path  string
-	Name  string
-	Text  string
-	Dirty bool
+	Path                  string
+	Name                  string
+	Text                  string
+	Dirty                 bool
+	ExternalChangePending bool
 }
 
 type Recovery struct {
@@ -91,56 +92,63 @@ type Options struct {
 	System    System
 	Browser   Browser
 	Platform  Platform
+	// WatcherFactory overrides directory monitoring; nil uses the system watcher.
+	WatcherFactory ProjectWatcherFactory
 }
 
 type State struct {
-	Project      Project
-	Sidebar      Sidebar
-	Entries      []Entry
-	Documents    []Document
-	Document     Document
-	Window       WindowState
-	Recoveries   []Recovery
-	CloseRequest *CloseRequest
-	Language     Language
-	Messages     Messages
-	Appearance   Appearance
-	Preferences  Preferences
-	IsRepository bool
-	Loading      bool
-	Changes      []Change
-	Selected     *Change
-	Diff         *DiffView
-	DiffLoading  bool
-	Notification *Notification
+	Project                    Project
+	Sidebar                    Sidebar
+	Entries                    []Entry
+	Documents                  []Document
+	Document                   Document
+	Window                     WindowState
+	Recoveries                 []Recovery
+	CloseRequest               *CloseRequest
+	Language                   Language
+	Messages                   Messages
+	Appearance                 Appearance
+	Preferences                Preferences
+	IsRepository               bool
+	Loading                    bool
+	Changes                    []Change
+	Selected                   *Change
+	Diff                       *DiffView
+	DiffLoading                bool
+	Notification               *Notification
+	ExternalChangeNotification *Notification
+	Watching                   bool
 }
 
 type Controller struct {
-	opMu          sync.Mutex
-	mu            sync.RWMutex
-	state         State
-	savedTexts    map[string]string
-	stateDir      string
-	configErr     error
-	resolvedRoot  string
-	platform      Platform
-	searchQuery   string
-	searchAfter   int
-	searchCancel  context.CancelFunc
-	markdownRoot  string
-	markdown      markdownView
-	browser       Browser
-	closed        bool
-	statusVersion uint64
-	diffVersion   uint64
-	updates       chan struct{}
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	system        System
-	configDir     string
-	locale        string
-	dark          bool
+	opMu           sync.Mutex
+	mu             sync.RWMutex
+	state          State
+	savedTexts     map[string]string
+	stateDir       string
+	configErr      error
+	resolvedRoot   string
+	platform       Platform
+	searchQuery    string
+	searchAfter    int
+	searchCancel   context.CancelFunc
+	markdownRoot   string
+	watcherFactory ProjectWatcherFactory
+	watcher        ProjectWatcher
+	markdown       markdownView
+	browser        Browser
+	closed         bool
+	statusVersion  uint64
+	diffVersion    uint64
+	refreshVersion uint64
+	updates        chan struct{}
+	ctx            context.Context
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
+	system         System
+	configDir      string
+	locale         string
+	dark           bool
 }
 
 type storedRecovery struct {
@@ -177,7 +185,7 @@ func newController(stateDir string, configErr error, browsers ...Browser) *Contr
 	return &Controller{
 		state: State{Sidebar: SidebarExplorer, Preferences: defaultPreferences()}, savedTexts: make(map[string]string),
 		stateDir: stateDir, configErr: configErr, updates: make(chan struct{}, 1),
-		ctx: ctx, cancel: cancel, browser: browser, platform: systemPlatform{},
+		ctx: ctx, cancel: cancel, browser: browser, platform: systemPlatform{}, watcherFactory: watchProject,
 	}
 }
 
@@ -192,6 +200,9 @@ func NewControllerWithOptions(options Options) (*Controller, error) {
 	c.configDir = options.ConfigDir
 	if options.Platform != nil {
 		c.platform = options.Platform
+	}
+	if options.WatcherFactory != nil {
+		c.watcherFactory = options.WatcherFactory
 	}
 	c.RefreshSystem()
 	return c, nil

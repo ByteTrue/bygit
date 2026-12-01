@@ -14,7 +14,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		ui.Row(c).Children(func() {
 			ui.Text(c, "Source Control").FontSize(12).Bold().Grow(1)
 			if ui.Button(c, "Refresh").Clicked() {
-				s.controller.RefreshSourceControl()
+				s.controller.RefreshProject()
 			}
 		})
 		ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)

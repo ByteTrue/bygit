@@ -64,7 +64,6 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 		session.Sidebar = SidebarExplorer
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.state.Project = Project{Root: root, Name: filepath.Base(root)}
 	c.state.Sidebar = session.Sidebar
 	c.state.Entries = entries
@@ -83,7 +82,12 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 		c.searchCancel()
 		c.searchCancel = nil
 	}
-	return c.saveSessionLocked()
+	err = c.saveSessionLocked()
+	c.mu.Unlock()
+	if err == nil {
+		c.startProjectWatcher(root)
+	}
+	return err
 }
 
 func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
@@ -207,10 +211,19 @@ func (c *Controller) SaveDocument(ctx context.Context) error {
 	if c.state.Document.Path == document.Path {
 		c.savedTexts[document.Path] = document.Text
 		c.state.Document.Dirty = c.state.Document.Text != document.Text
+		c.state.Document.ExternalChangePending = false
 		for i := range c.state.Documents {
 			if c.state.Documents[i].Path == document.Path {
 				c.state.Documents[i] = c.state.Document
 			}
+		}
+		pending := false
+		for _, open := range c.state.Documents {
+			pending = pending || open.ExternalChangePending
+		}
+		if !pending && c.state.ExternalChangeNotification != nil &&
+			c.state.ExternalChangeNotification.Summary == "External Change detected; unsaved changes were preserved" {
+			c.state.ExternalChangeNotification = nil
 		}
 		if err := c.removeRecoveryLocked(c.state.Project.Root, document.Path); err != nil {
 			return err
