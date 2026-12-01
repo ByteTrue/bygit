@@ -320,6 +320,11 @@ func TestSourceControlFetchAllPrunePullRebaseAndSyncRebaseUseSharedController(t 
 	tt.Frame()
 	wheelSourceControl(t, tt, "Fetch (Prune) origin")
 	if desktopRefExists(t, root, "refs/remotes/origin/stale") {
+		// The first press moved the control as the frame settled; release again
+		// on the settled control. Fetch (Prune) is idempotent.
+		clickMovedControl(t, tt, "Fetch (Prune) origin")
+	}
+	if desktopRefExists(t, root, "refs/remotes/origin/stale") {
 		t.Fatal("Fetch (Prune) kept the deleted remote branch")
 	}
 

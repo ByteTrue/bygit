@@ -63,3 +63,21 @@ func scrollSourceControlTop(t *testing.T, tt *ui.Tester, scroll *ui.ScrollState)
 	}
 	t.Fatalf("Source Control panel did not return to its start: %+v", scroll)
 }
+
+// clickMovedControl clicks label again once it has settled. A headless click
+// presses and releases at one place; if the frame moves the control between
+// the two, the release misses and the click does nothing. Pressing, letting
+// the frame settle, then releasing on the control lands the click.
+func clickMovedControl(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	rect, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("%q missing: %v", label, tt.Texts())
+	}
+	x, y := rect.X+rect.W/2, rect.Y+rect.H/2
+	tt.Press(x, y)
+	if settled, ok := tt.Find(label); ok {
+		x, y = settled.X+settled.W/2, settled.Y+settled.H/2
+	}
+	tt.Release(x, y)
+}
