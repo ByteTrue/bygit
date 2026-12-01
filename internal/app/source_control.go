@@ -163,6 +163,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.pendingRebase = nil
 	c.pendingRemoteChange = nil
 	c.pendingWorktreeRemove = nil
+	c.pendingUndoCommit = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.mergeEditorVersion++

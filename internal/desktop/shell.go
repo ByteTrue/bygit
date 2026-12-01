@@ -29,6 +29,7 @@ type shell struct {
 	confirmForcePush          func(string, string) (bool, error)
 	confirmRemoteChange       func(app.RemoteChange) (bool, error)
 	confirmWorktreeRemove     func(app.WorktreeRemoveConfirmation) (bool, error)
+	confirmUndoMerge          func(app.UndoCommitConfirmation) (bool, error)
 	worktrees                 []app.Worktree
 	worktreePath              string
 	worktreeBranch            string
@@ -88,7 +89,10 @@ type shell struct {
 	mergeEditorRunning        bool
 	commitMessage             string
 	commitAmend               bool
+	commitAll                 bool
+	commitEmpty               bool
 	commitNoVerify            bool
+	commitSignOff             bool
 	commitRunning             bool
 	mergeRevision             string
 	mergeVisible              bool
@@ -158,6 +162,14 @@ func newShell(controller *app.Controller) *shell {
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Remove worktree?",
 			Message: "Remove this worktree?", Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Remove"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmUndoMerge = func(confirmation app.UndoCommitConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Undo merge commit?",
+			Message: "Remove the merge result from the branch?", Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Undo Merge Commit"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}

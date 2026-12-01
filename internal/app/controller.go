@@ -164,6 +164,8 @@ type Controller struct {
 	drafts                    map[documentKey]documentDraft
 	pendingDiscard            *DiscardConfirmation
 	pendingStashDeletion      *StashDeletionConfirmation
+	pendingUndoCommit         *UndoCommitConfirmation
+	undoCommitNonce           uint64
 	pendingBranchDelete       *BranchDeleteConfirmation
 	branchDeleteNonce         uint64
 	pendingRemoteBranchDelete *RemoteBranchDeleteConfirmation
