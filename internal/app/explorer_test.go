@@ -37,7 +37,7 @@ func TestCopyPathCopiesAbsoluteProjectPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	platform := &recordingPlatform{}
-	controller := app.NewController(platform)
+	controller := newExplorerControllerWithPlatform(t, platform)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestRevealOpensAbsoluteProjectPathInFileManager(t *testing.T) {
 		t.Fatal(err)
 	}
 	platform := &recordingPlatform{}
-	controller := app.NewController(platform)
+	controller := newExplorerControllerWithPlatform(t, platform)
 	if err := controller.OpenProject(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +68,15 @@ func TestRevealOpensAbsoluteProjectPathInFileManager(t *testing.T) {
 	if want := filepath.Join(root, "note.md"); platform.revealed != want {
 		t.Fatalf("platform revealed %q, want %q", platform.revealed, want)
 	}
+}
+
+func newExplorerControllerWithPlatform(t *testing.T, platform app.Platform) *app.Controller {
+	t.Helper()
+	controller, err := app.NewControllerWithOptions(app.Options{ConfigDir: t.TempDir(), Platform: platform})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return controller
 }
 
 type recordingPlatform struct {
