@@ -182,6 +182,8 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					if ui.Button(c, "Skip "+name).Clicked() {
 						s.skipHistoryOperation(operation.Kind)
 					}
+				})
+				ui.Row(c).Gap(4).Children(func() {
 					if ui.Button(c, "Abort "+name).Clicked() {
 						s.abortHistoryOperation(operation.Kind)
 					}
@@ -196,6 +198,16 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					ui.Text(c, "Commit Graph").FontSize(11).Bold().Grow(1)
 					if state.HistorySelection != "" {
 						ui.Text(c, "Selected "+shortRevision(state.HistorySelection)).FontSize(10).TextColor(t.TextMuted)
+					}
+				})
+				ui.TextInput(c.Key("compare-ref"), &s.compareRef).Label("Compare with").Placeholder("Branch, tag, or ref").FillWidth()
+				ui.Row(c).Gap(4).Children(func() {
+					disabled := state.HistorySelection == "" || strings.TrimSpace(s.compareRef) == ""
+					if ui.Button(c, "Compare").Disabled(disabled).Clicked() {
+						s.compareHistoryCommit(state.HistorySelection, false)
+					}
+					if ui.Button(c, "Merge Base").Disabled(disabled).Clicked() {
+						s.compareHistoryCommit(state.HistorySelection, true)
 					}
 				})
 				graph := state.HistoryGraph
@@ -452,11 +464,21 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			if state.Diff == nil {
 				return
 			}
-			if ui.Button(c, "Split").Disabled(state.Diff.Layout == app.Split).Clicked() {
+			if ui.Button(c, "Auto").Disabled(state.Diff.LayoutAutomatic).Clicked() {
+				s.controller.SetDiffLayout(app.Automatic)
+			}
+			if ui.Button(c, "Split").Disabled(!state.Diff.LayoutAutomatic && state.Diff.Layout == app.Split).Clicked() {
 				s.controller.SetDiffLayout(app.Split)
 			}
-			if ui.Button(c, "Inline").Disabled(state.Diff.Layout == app.Inline).Clicked() {
+			if ui.Button(c, "Inline").Disabled(!state.Diff.LayoutAutomatic && state.Diff.Layout == app.Inline).Clicked() {
 				s.controller.SetDiffLayout(app.Inline)
+			}
+			unchangedLabel := "Expand unchanged"
+			if state.Diff.ExpandUnchanged {
+				unchangedLabel = "Collapse unchanged"
+			}
+			if ui.Button(c, unchangedLabel).Clicked() {
+				s.controller.SetDiffExpandUnchanged(!state.Diff.ExpandUnchanged)
 			}
 			if ui.Button(c, "Ignore whitespace").Clicked() {
 				s.controller.ToggleIgnoreWhitespace()
@@ -503,6 +525,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			return
 		}
 		s.syncDiff(state.Project.Root, state.Diff)
+		s.announceDiffChange(c, state.Diff)
 		if state.Diff.Editable && s.diffMatches(state) {
 			hunk, hunkOK := s.currentHunkSelection()
 			lines, linesOK := s.selectedLinesSelection()
@@ -534,7 +557,8 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			})
 		}
 		if s.diff != nil {
-			editor.DiffView(c, s.diff).Grow(1).FillWidth()
+			view := editor.DiffView(c, s.diff).Grow(1).FillWidth()
+			s.reportDiffWidth(view)
 			if s.diff.Editable && s.diff.New != nil {
 				_ = s.controller.EditDiff(s.diff.New.String())
 				s.diffTexts[s.diffKey] = s.diff.New.String()
@@ -915,6 +939,76 @@ func diffStateKey(root string, diff *app.DiffView, scope string) string {
 	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", scope, root, diff.Path, diff.OldPath, diff.Area)
 }
 
+// reportDiffWidth feeds the rendered diff width back to the controller so the
+// automatic layout follows the actual pane, not the window.
+func (s *shell) reportDiffWidth(view ui.Element) {
+	if bounds := view.LayoutBounds(); bounds.W > 0 {
+		s.controller.SetDiffViewportWidth(int(bounds.W))
+	}
+}
+
+// announceDiffChange tells assistive technology which change the caret entered.
+// A newly shown diff seeds its position silently: opening a file is not a
+// navigation event and should not read a hunk aloud.
+func (s *shell) announceDiffChange(c *ui.Context, diff *app.DiffView) {
+	if s.diff == nil || diff == nil {
+		return
+	}
+	hunk, inside := s.diff.CurrentHunk()
+	if s.announcedDiffKey != s.diffKey {
+		s.announcedDiffKey = s.diffKey
+		s.announcedDiffHunk = hunk
+		s.announcedDiffInside = inside
+		return
+	}
+	if hunk == s.announcedDiffHunk && inside == s.announcedDiffInside {
+		return
+	}
+	s.announcedDiffHunk = hunk
+	s.announcedDiffInside = inside
+	if hunk >= 0 && inside {
+		c.Announce(diff.ChangeSummary(hunk))
+	}
+}
+
+// navigateDiffChange moves the selected diff's caret one change, wrapping at
+// either end, and leaves focus in the diff for repeated keyboard navigation.
+func (s *shell) navigateDiffChange(delta int) {
+	if s.diff == nil {
+		return
+	}
+	total := len(s.diff.Hunks())
+	if total == 0 {
+		return
+	}
+	current, inside := s.diff.CurrentHunk()
+	next := current
+	switch {
+	case current < 0:
+		if delta < 0 {
+			next = total - 1
+		} else {
+			next = 0
+		}
+	case !inside:
+		if delta < 0 {
+			next = current
+		} else {
+			next = current + 1
+		}
+	default:
+		next = current + delta
+	}
+	if next < 0 {
+		next = total - 1
+	} else if next >= total {
+		next = 0
+	}
+	s.diff.GoToHunk(next)
+	s.diff.Focus()
+	s.update(func() {})
+}
+
 func (s *shell) syncDiff(root string, diff *app.DiffView, scopes ...string) {
 	scope := ""
 	if len(scopes) > 0 {
@@ -929,7 +1023,7 @@ func (s *shell) syncDiff(root string, diff *app.DiffView, scopes ...string) {
 		state.Layout = layout
 		state.Editable = diff.Editable
 		state.LineSelection = true
-		state.ExpandUnchanged = diff.ContextLines > 3
+		state.ExpandUnchanged = diff.ExpandUnchanged
 		if state.Old.String() != diff.OldText {
 			state.Old.Edit(editor.Edit{Start: 0, End: state.Old.Len(), Text: diff.OldText})
 		}
@@ -967,7 +1061,7 @@ func (s *shell) syncDiff(root string, diff *app.DiffView, scopes ...string) {
 		}
 		patch.Hunks = append(patch.Hunks, converted)
 	}
-	state := &editor.DiffState{Inline: editor.DiffInlineChar, ExpandUnchanged: diff.ContextLines > 3, Editable: diff.Editable, LineSelection: true}
+	state := &editor.DiffState{Inline: editor.DiffInlineChar, ExpandUnchanged: diff.ExpandUnchanged, Editable: diff.Editable, LineSelection: true}
 	if err := state.SetPatchFiles(patch, diff.OldText, diff.CurrentText); err != nil {
 		s.err = fmt.Sprintf("prepare diff: %v", err)
 		s.diff = nil

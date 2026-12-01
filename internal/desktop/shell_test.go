@@ -48,6 +48,38 @@ func TestBranchDeletionDialogsUseCancelAsDefault(t *testing.T) {
 	}
 }
 
+func TestForcePushDialogsUseCancelAsDefault(t *testing.T) {
+	check := func(name string, defaultButton, cancelButton int, buttons []string, destructive []int, action string) {
+		t.Helper()
+		if defaultButton != 0 || cancelButton != 0 {
+			t.Fatalf("%s defaults = button %d, cancel %d; want Cancel", name, defaultButton, cancelButton)
+		}
+		if len(buttons) != 2 || buttons[0] != "Cancel" || buttons[1] != action {
+			t.Fatalf("%s buttons = %v; want Cancel/%s", name, buttons, action)
+		}
+		if len(destructive) != 1 || destructive[0] != 1 {
+			t.Fatalf("%s destructive buttons = %v; want [1]", name, destructive)
+		}
+	}
+
+	impact := "Force push main to origin and overwrite remote history. Cancel is the safe default."
+	plain := forcePushDialog(nil, app.ForcePushConfirmation{Remote: "origin", Branch: "main", Impact: impact})
+	check("plain force", plain.DefaultButton, plain.CancelButton, plain.Buttons, plain.DestructiveButtons, "Force Push")
+	if !strings.Contains(plain.Title, "overwrite remote history") || plain.Message != "Force push main to origin?" || plain.Detail != impact {
+		t.Fatalf("plain force dialog = %+v", plain)
+	}
+
+	upstream := forcePushDialog(nil, app.ForcePushConfirmation{Branch: "main", Impact: impact})
+	if !strings.Contains(upstream.Message, "configured upstream") {
+		t.Fatalf("upstream force dialog message = %q", upstream.Message)
+	}
+
+	lease := forcePushWithLeaseDialog(nil, "origin", "main")
+	check("lease force", lease.DefaultButton, lease.CancelButton, lease.Buttons, lease.DestructiveButtons, "Force Push with Lease")
+	if lease.Message != "Force push main to origin with lease?" || !strings.Contains(lease.Detail, "lease rejects the push") {
+		t.Fatalf("lease force dialog = %+v", lease)
+	}
+}
 func TestExplorerEditorAndSaveShareControllerCommands(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "note.txt")

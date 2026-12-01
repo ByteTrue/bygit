@@ -171,7 +171,7 @@ func (c *Controller) startStashDiffLoadLocked(ignoreWhitespace bool, contextLine
 		if err != nil {
 			c.publishNotificationLocked(&Notification{Summary: "Could not load stash diff for " + change.Path, Detail: err.Error()}, notificationOperation)
 		} else {
-			diff.Layout = c.diffLayout
+			c.prepareDiffViewLocked(diff)
 			c.state.Diff = diff
 		}
 		c.signalLocked()

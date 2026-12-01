@@ -30,6 +30,7 @@ type shell struct {
 	confirmRemoteTagDelete    func(app.RemoteTagDeleteConfirmation) (bool, error)
 	confirmPushAllTags        func(app.PushAllTagsConfirmation) (bool, error)
 	confirmForcePush          func(string, string) (bool, error)
+	confirmPlainForcePush     func(app.ForcePushConfirmation) (bool, error)
 	confirmRemoteChange       func(app.RemoteChange) (bool, error)
 	confirmWorktreeRemove     func(app.WorktreeRemoveConfirmation) (bool, error)
 	confirmUndoMerge          func(app.UndoCommitConfirmation) (bool, error)
@@ -49,6 +50,7 @@ type shell struct {
 	remoteSetUpstream         bool
 	remoteFollowTags          bool
 	historyPath               string
+	compareRef                string
 	tagName                   string
 	tagTarget                 string
 	tagMessage                string
@@ -82,6 +84,9 @@ type shell struct {
 	markdown                  markdown.Options
 	diff                      *editor.DiffState
 	diffKey                   string
+	announcedDiffKey          string
+	announcedDiffHunk         int
+	announcedDiffInside       bool
 	diffStates                map[string]*editor.DiffState
 	diffTexts                 map[string]string
 	mergeBase                 *editor.State
@@ -172,6 +177,28 @@ func stashDropAllDialog(parent *mygo.Window, confirmation app.StashDropAllConfir
 	}
 }
 
+func forcePushWithLeaseDialog(parent *mygo.Window, remote, branch string) mygo.MessageOptions {
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Force push with lease?",
+		Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
+		Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
+		Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+}
+
+func forcePushDialog(parent *mygo.Window, confirmation app.ForcePushConfirmation) mygo.MessageOptions {
+	destination := confirmation.Remote
+	if destination == "" {
+		destination = "the configured upstream"
+	}
+	return mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageWarning, Title: "Force push and overwrite remote history?",
+		Message: fmt.Sprintf("Force push %s to %s?", confirmation.Branch, destination),
+		Detail:  confirmation.Impact,
+		Buttons: []string{"Cancel", "Force Push"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+}
+
 func newShell(controller *app.Controller) *shell {
 	s := &shell{
 		controller:      controller,
@@ -199,12 +226,11 @@ func newShell(controller *app.Controller) *shell {
 		return result.Button == 1, err
 	}
 	s.confirmForcePush = func(remote, branch string) (bool, error) {
-		result, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: s.window, Type: mygo.MessageWarning, Title: "Force push with lease?",
-			Message: fmt.Sprintf("Force push %s to %s with lease?", branch, remote),
-			Detail:  "This can replace remote commits. The lease rejects the push if the remote changed since your last fetch.",
-			Buttons: []string{"Cancel", "Force Push with Lease"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
-		})
+		result, err := mygo.Dialog.Message(forcePushWithLeaseDialog(s.window, remote, branch))
+		return result.Button == 1, err
+	}
+	s.confirmPlainForcePush = func(confirmation app.ForcePushConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(forcePushDialog(s.window, confirmation))
 		return result.Button == 1, err
 	}
 	s.confirmRemoteChange = func(change app.RemoteChange) (bool, error) {
@@ -395,6 +421,10 @@ func (s *shell) view(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyK, openCommands)
 	c.OnShortcut(0, ui.KeyEscape, func() { s.page = "" })
 	state := s.controller.Snapshot()
+	if state.Diff != nil && !state.Diff.Binary {
+		c.OnShortcut(0, ui.KeyF7, func() { s.navigateDiffChange(1) })
+		c.OnShortcut(ui.Shift, ui.KeyF7, func() { s.navigateDiffChange(-1) })
+	}
 	if s.page != "" {
 		ui.Column(c).Padding(24).Fill().Children(func() {
 			switch s.page {
@@ -505,7 +535,7 @@ func (s *shell) view(c *ui.Context) {
 			})
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.tabs(c, state.Documents, state.Document.Path)
-				s.documentHeader(c, state.Document, state.Messages)
+				s.documentHeader(c, state, state.Messages)
 				if len(state.Recoveries) > 0 {
 					s.recoveryComparison(c, state.Recoveries[0])
 				} else if s.editor != nil {
@@ -515,6 +545,9 @@ func (s *shell) view(c *ui.Context) {
 						ui.Text(c, state.Messages.SelectFile).FontSize(16)
 						ui.Text(c, state.Messages.FileOpenHint).TextColor(t.TextMuted)
 					})
+				}
+				if s.editor != nil {
+					s.inlineBlameStatus(c, state)
 				}
 			})
 		})
@@ -643,7 +676,8 @@ func (s *shell) recoveryComparison(c *ui.Context, recovery app.Recovery) {
 	})
 }
 
-func (s *shell) documentHeader(c *ui.Context, document app.Document, messages app.Messages) {
+func (s *shell) documentHeader(c *ui.Context, state app.State, messages app.Messages) {
+	document := state.Document
 	t := c.Theme()
 	ui.Row(c).Height(46).Padding(6, 12).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		name := messages.NoFileSelected
@@ -656,6 +690,15 @@ func (s *shell) documentHeader(c *ui.Context, document app.Document, messages ap
 		ui.Text(c, name).Grow(1)
 		ui.Text(c, document.Path).FontSize(12).TextColor(t.TextMuted)
 		s.markdownModeControls(c)
+		if document.Path != "" {
+			label := "Inline Blame"
+			if state.InlineBlame != nil && state.InlineBlame.Path == document.Path {
+				label = "Hide Blame"
+			}
+			if ui.Button(c.Key("inline-blame-toggle"), label).Clicked() {
+				s.toggleInlineBlame(document.Path)
+			}
+		}
 		if ui.Button(c, messages.Save).Disabled(document.Path == "" || !document.Dirty).Clicked() {
 			s.save()
 		}
