@@ -20,6 +20,7 @@ type shell struct {
 	pickProject          func() ([]string, error)
 	editor               *editor.State
 	editorPath           string
+	editorSyncPaused     bool
 	expanded             map[string]bool
 	restoredProject      string
 	closeDialogOpen      bool
@@ -33,6 +34,13 @@ type shell struct {
 	diagnostics          bool
 	page                 app.CommandEffect
 	query                string
+	showSearch           bool
+	searchQuery          string
+	searchReplacement    string
+	searchResult         app.ProjectSearchResult
+	searchStatus         string
+	searchCancel         func()
+	searchGeneration     uint64
 	fontSize             string
 	lineHeight           string
 	problem              string
@@ -96,9 +104,15 @@ func (s *shell) Save() {
 	s.save()
 }
 
+func (s *shell) ShowSearch() {
+	s.setSidebar(app.SidebarExplorer)
+	s.showSearch = true
+}
+
 func (s *shell) view(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyO, s.chooseProject)
 	c.OnShortcut(ui.Cmd, ui.KeyS, s.save)
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyF, func() { s.ShowSearch() })
 	c.OnShortcut(ui.Cmd, ui.KeyComma, func() { s.execute(app.CommandPreferences) })
 	openCommands := func() { s.execute(app.CommandShowAll) }
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyP, openCommands)
@@ -146,25 +160,36 @@ func (s *shell) view(c *ui.Context) {
 		ui.Row(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Width(54).FillHeight().PaddingY(10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 				if ui.Button(c, "Files").Label(state.Messages.Explorer).FontSize(11).Clicked() {
+					s.showSearch = false
 					s.setSidebar(app.SidebarExplorer)
 				}
-				if ui.Button(c, "Git").Label("Source Control").FontSize(11).Clicked() {
+				if ui.Button(c, "Search").Label("Search").FontSize(11).Clicked() {
+					s.ShowSearch()
+				}
+				if ui.Button(c, "Source Control").FontSize(11).Clicked() {
+					s.showSearch = false
 					s.setSidebar(app.SidebarSourceControl)
 					s.controller.RefreshSourceControl()
 				}
 			})
-			if state.Sidebar == app.SidebarSourceControl {
+			if state.Sidebar == app.SidebarSourceControl && !s.showSearch {
 				s.sourceControl(c, state)
 				return
 			}
-			ui.Column(c).Width(250).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
-				ui.Text(c, state.Messages.Explorer).FontSize(12).Bold()
+			ui.Column(c).Width(310).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
+				if s.showSearch {
+					s.searchPanel(c)
+				} else {
+					ui.Text(c, state.Messages.Explorer).FontSize(12).Bold()
+				}
 				ui.Text(c, state.Project.Name).FontSize(13).TextColor(t.TextMuted)
-				ui.Tree(c, func() {
-					for _, entry := range state.Entries {
-						s.entry(c, entry, state.Document.Path)
-					}
-				}).Grow(1).FillWidth()
+				if !s.showSearch {
+					ui.Tree(c, func() {
+						for _, entry := range state.Entries {
+							s.entry(c, entry, state.Document.Path)
+						}
+					}).Grow(1).FillWidth()
+				}
 			})
 			ui.Column(c).Grow(1).FillHeight().Children(func() {
 				s.tabs(c, state.Documents, state.Document.Path)
@@ -328,6 +353,9 @@ func (s *shell) syncEditor(document app.Document, preferences app.Preferences) {
 		Buffer: buffer, SoftWrap: true,
 		Font: ui.Font{Size: float32(preferences.EditorFontSize)}, LineHeight: float32(preferences.EditorLineHeight),
 	}
+	if !document.Dirty {
+		buffer.MarkSaved()
+	}
 	s.editorPath = document.Path
 }
 
@@ -345,7 +373,10 @@ func (s *shell) chooseProject() {
 			s.setError(err)
 			return
 		}
-		s.update(s.restoreWindow)
+		s.update(func() {
+			s.resetSearchView()
+			s.restoreWindow()
+		})
 	})
 }
 
@@ -355,7 +386,10 @@ func (s *shell) openProject(path string) {
 			s.setError(err)
 			return
 		}
-		s.update(s.restoreWindow)
+		s.update(func() {
+			s.resetSearchView()
+			s.restoreWindow()
+		})
 	})
 }
 
@@ -522,7 +556,7 @@ func (s *shell) save() {
 	if s.editor == nil {
 		return
 	}
-	_ = s.controller.EditDocument(s.editor.Buffer.String())
+	s.flushEditor()
 	s.run(func() {
 		if err := s.controller.SaveDocument(context.Background()); err != nil {
 			s.setError(err)

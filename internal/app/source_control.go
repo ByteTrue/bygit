@@ -232,6 +232,10 @@ func (c *Controller) Close() error {
 	}
 	c.closed = true
 	c.cancel()
+	if c.searchCancel != nil {
+		c.searchCancel()
+		c.searchCancel = nil
+	}
 	c.mu.Unlock()
 	c.wg.Wait()
 	return nil

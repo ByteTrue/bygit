@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+	"unicode/utf8"
 )
 
 func (c *Controller) OpenProject(ctx context.Context, path string) error {
@@ -75,40 +75,56 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.resetSourceControlLocked()
 	c.markdownRoot = canonicalRoot
 	c.setActiveDocumentLocked(active)
+	c.resetSearchCursor()
+	if c.searchCancel != nil {
+		c.searchCancel()
+		c.searchCancel = nil
+	}
 	return c.saveSessionLocked()
 }
 
 func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
-	c.mu.Lock()
+	c.mu.RLock()
 	root := c.state.Project.Root
 	markdownRoot := c.markdownRoot
+	canonical := filepath.ToSlash(filepath.Clean(filepath.FromSlash(relative)))
 	for _, document := range c.state.Documents {
-		if document.Path == filepath.ToSlash(relative) {
-			c.setActiveDocumentLocked(document)
-			err := c.saveSessionLocked()
-			c.mu.Unlock()
-			return err
+		if document.Path == canonical {
+			c.mu.RUnlock()
+			return c.SelectDocument(canonical)
 		}
 	}
-	c.mu.Unlock()
+	c.mu.RUnlock()
 	if root == "" {
 		return fmt.Errorf("open document: no project is open")
 	}
-	clean := filepath.Clean(filepath.FromSlash(relative))
-	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("open document: path %q is outside the Project root", relative)
+	path, canonical, err := resolveDocumentPath(root, relative)
+	if err != nil {
+		return err
 	}
-	path := filepath.Join(root, clean)
-	if isMarkdownDocument(relative) {
-		resolved, resolveErr := resolveMarkdownPath(markdownRoot, filepath.Join(markdownRoot, "_"), relative)
+	if isMarkdownDocument(canonical) {
+		resolved, resolveErr := resolveMarkdownPath(markdownRoot, filepath.Join(markdownRoot, "_"), canonical)
 		if resolveErr != nil {
-			return fmt.Errorf("open document %s: %w", relative, resolveErr)
+			return fmt.Errorf("open document %s: %w", canonical, resolveErr)
 		}
 		path = resolved
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("open document %s: %w", canonical, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("open document %s: not a regular file", canonical)
+	}
+	if info.Size() > maxTextBytes {
+		return &TextTooLargeError{Path: canonical, Size: info.Size(), Limit: maxTextBytes}
+	}
 	contents, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("open document %s: %w", relative, err)
+		return fmt.Errorf("open document %s: %w", canonical, err)
+	}
+	if !utf8.Valid(contents) {
+		return fmt.Errorf("open document %s: binary or non-UTF-8 file", canonical)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -116,8 +132,8 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	document := Document{
-		Path: filepath.ToSlash(relative),
-		Name: filepath.Base(relative),
+		Path: canonical,
+		Name: filepath.Base(canonical),
 		Text: string(contents),
 	}
 	c.setActiveDocumentLocked(document)
@@ -129,6 +145,10 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 func (c *Controller) EditDocument(text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.editDocumentLocked(text)
+}
+
+func (c *Controller) editDocumentLocked(text string) error {
 	if c.state.Document.Path == "" {
 		return fmt.Errorf("edit document: no document is open")
 	}
@@ -157,6 +177,7 @@ func (c *Controller) EditDocument(text string) error {
 			c.state.Documents[i] = c.state.Document
 		}
 	}
+	c.resetSearchCursor()
 	if c.markdown.document != nil {
 		c.refreshMarkdownLocked()
 	}

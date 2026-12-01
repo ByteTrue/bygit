@@ -120,6 +120,9 @@ type Controller struct {
 	savedTexts    map[string]string
 	stateDir      string
 	configErr     error
+	searchQuery   string
+	searchAfter   int
+	searchCancel  context.CancelFunc
 	markdownRoot  string
 	markdown      markdownView
 	browser       Browser
@@ -206,6 +209,7 @@ func (c *Controller) Snapshot() State {
 
 func (c *Controller) setActiveDocumentLocked(document Document) {
 	c.state.Document = document
+	c.resetSearchCursor()
 	c.markdown = markdownView{}
 	if document.Path != "" && isMarkdownDocument(document.Path) {
 		path := filepath.Join(c.markdownRoot, filepath.FromSlash(document.Path))
