@@ -31,4 +31,4 @@
 
 - 验证：对齐矩阵共 151 项（110 Match、31 Difference、10 Excluded），每行都给出可执行测试或带来源审计的证据，31 项 Difference 与 10 项 Excluded 均标注证据来源。真实临时 Git 仓库测试确认根提交撤销删除 HEAD 并执行 `reset` 清空索引，文件保留为 untracked；删除/重命名分组测试覆盖工作区删除、暂存删除与带 OldPath 的暂存重命名。`go vet ./...` 通过；`go test -race -count=1 ./...` 通过（`internal/app` 74.156s、`internal/desktop` 34.297s、`internal/release` 23.372s）。未放宽测试或超时。
 - 集成验证：合并提交 4d98b5d 上 `go vet ./...` 与 `go test -race -count=1 ./...` 均通过（`internal/app` 76.822s、`internal/desktop` 35.911s、`internal/release` 24.534s）；合并树与 ticket 提交 0629ea8 完全一致。
-- 限制：矩阵记录 31 项已记录差异（Difference），本次均未实现，必须作为有归属的后续 ticket 逐一排期，不能视为已交付能力。机器上未安装 VS Code，参考仅为固定的 VS Code 1.148.0 源码与文档提交，未做原生窗口、可访问性或人工对照。证据仅为源码固定且仅覆盖 macOS arm64（Go 1.27.3、Git 2.54.0），不声称 Windows、Linux、其他 Git 版本或其他 macOS 版本。未做人工原生验证，也不声称任何 Windows 验证。
+- 限制：矩阵记录 31 项已记录差异（Difference），本次均未实现，已按 docs/vscode-git-parity.md 的 Follow-up ownership 分派给 tickets 25–33，逐一排期交付，不能视为已交付能力。机器上未安装 VS Code，参考仅为固定的 VS Code 1.148.0 源码与文档提交，未做原生窗口、可访问性或人工对照。证据仅为源码固定且仅覆盖 macOS arm64（Go 1.27.3、Git 2.54.0），不声称 Windows、Linux、其他 Git 版本或其他 macOS 版本。未做人工原生验证，也不声称任何 Windows 验证。

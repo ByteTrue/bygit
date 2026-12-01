@@ -354,6 +354,24 @@ rather than inline editor decoration and a status bar item. Graph comparison wit
 arbitrary ref, a remote, or a merge base is absent. These are presentation or scope
 differences and are listed individually above rather than folded into a general claim.
 
+## Follow-up ownership
+
+Every Difference row is owned by one of the follow-up tickets below. None is a catch-all
+backlog item; each names the exact matrix rows it must convert to Match or to a documented
+bygit-specific decision.
+
+| Follow-up ticket | Matrix rows |
+| --- | --- |
+| 25: Hunk 级暂存与批量变更操作 | C5, C6, C7, C8, C9 |
+| 26: 提交选项补全 | D8, D9, D10, D11 |
+| 27: 分支操作补全 | F2, F3, F6, F8 |
+| 28: 远程同步补全 | G6, G7, G9, G13, G15 |
+| 29: Tag 推送补全 | G18, J4, J7 |
+| 30: Stash 全删与 Merge 收尾对齐 | H11, I22 |
+| 31: 历史比较与内联 Blame | K9, K10, K11 |
+| 32: Diff 阅读增强 | E12, E13, E14 |
+| 33: Worktree 强制删除与变更迁移 | L5, L6 |
+
 ## Acceptance commands and result
 
 The acceptance gate was run on 2026-12-01 against the pinned environment above:
