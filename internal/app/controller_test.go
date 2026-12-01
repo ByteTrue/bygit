@@ -295,6 +295,47 @@ func TestSourceControlClassifiesRealGitChanges(t *testing.T) {
 	}
 }
 
+func TestSourceControlGroupsDeletedAndRenamedPaths(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	for name, contents := range map[string]string{
+		"deleted-worktree.txt": "delete from worktree\n",
+		"deleted-staged.txt":   "delete from index\n",
+		"old-name.txt":         "rename this exact unique content\n",
+	} {
+		writeFile(t, root, name, contents)
+	}
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+
+	if err := os.Remove(filepath.Join(root, "deleted-worktree.txt")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "rm", "-q", "deleted-staged.txt")
+	git(t, root, "mv", "old-name.txt", "new-name.txt")
+
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(state app.SourceControlState) bool {
+		return !state.Loading
+	})
+
+	want := []app.Change{
+		{Path: "deleted-worktree.txt", Area: app.WorkingTree, Status: app.Deleted},
+		{Path: "deleted-staged.txt", Area: app.Staged, Status: app.Deleted},
+		{Path: "new-name.txt", OldPath: "old-name.txt", Area: app.Staged, Status: app.Renamed},
+	}
+	if !reflect.DeepEqual(state.Changes, want) {
+		t.Fatalf("changes = %#v, want %#v\nraw status: %q", state.Changes, want, git(t, root, "status", "--porcelain=v1", "-z", "--untracked-files=all"))
+	}
+}
+
 func TestSelectedWorkingTreeChangeLoadsStructuredSplitDiff(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init")
