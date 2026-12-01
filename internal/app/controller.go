@@ -12,7 +12,10 @@ import (
 
 type Sidebar string
 
-const SidebarExplorer Sidebar = "Explorer"
+const (
+	SidebarExplorer      Sidebar = "Explorer"
+	SidebarSourceControl Sidebar = "SourceControl"
+)
 
 type Project struct {
 	Root           string
@@ -37,27 +40,45 @@ type Document struct {
 }
 
 type State struct {
-	Project  Project
-	Sidebar  Sidebar
-	Entries  []Entry
-	Document Document
+	Project      Project
+	Sidebar      Sidebar
+	Entries      []Entry
+	Document     Document
+	IsRepository bool
+	Loading      bool
+	Changes      []Change
+	Selected     *Change
+	Diff         *DiffView
+	DiffLoading  bool
+	Notification *Notification
 }
 
 type Controller struct {
-	mu        sync.RWMutex
-	state     State
-	savedText string
-	git       systemGit
+	mu            sync.RWMutex
+	state         State
+	savedText     string
+	git           systemGit
+	closed        bool
+	statusVersion uint64
+	diffVersion   uint64
+	updates       chan struct{}
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
 }
 
 func NewController() *Controller {
-	return &Controller{state: State{Sidebar: SidebarExplorer}}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Controller{
+		state: State{Sidebar: SidebarExplorer}, updates: make(chan struct{}, 1),
+		ctx: ctx, cancel: cancel,
+	}
 }
 
 func (c *Controller) Snapshot() State {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.state
+	return cloneState(c.state)
 }
 
 func (c *Controller) OpenProject(ctx context.Context, path string) error {
@@ -85,6 +106,7 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.state.Sidebar = SidebarExplorer
 	c.state.Entries = entries
 	c.state.Document = Document{}
+	c.resetSourceControlLocked()
 	c.savedText = ""
 	return nil
 }

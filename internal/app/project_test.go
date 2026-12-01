@@ -41,14 +41,14 @@ func TestCloneProjectOpensClonedRepository(t *testing.T) {
 	if err := os.Mkdir(source, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, source, "init")
-	runGit(t, source, "config", "user.name", "bygit tests")
-	runGit(t, source, "config", "user.email", "bygit@example.invalid")
+	runProjectGit(t, source, "init")
+	runProjectGit(t, source, "config", "user.name", "bygit tests")
+	runProjectGit(t, source, "config", "user.email", "bygit@example.invalid")
 	if err := os.WriteFile(filepath.Join(source, "README.md"), []byte("local source\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, source, "add", "README.md")
-	runGit(t, source, "commit", "-m", "initial")
+	runProjectGit(t, source, "add", "README.md")
+	runProjectGit(t, source, "commit", "-m", "initial")
 
 	destination := filepath.Join(t.TempDir(), "clone")
 	controller := app.NewController()
@@ -73,7 +73,7 @@ func TestCloneProjectOpensClonedRepository(t *testing.T) {
 
 func TestOpenProjectFindsEnclosingRepositoryRoot(t *testing.T) {
 	repository := t.TempDir()
-	runGit(t, repository, "init")
+	runProjectGit(t, repository, "init")
 	nested := filepath.Join(repository, "one", "two")
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func assertFailedCommandHasNoProject(t *testing.T, controller *app.Controller, e
 	}
 }
 
-func runGit(t *testing.T, directory string, args ...string) {
+func runProjectGit(t *testing.T, directory string, args ...string) {
 	t.Helper()
 	command := exec.Command("git", args...)
 	command.Dir = directory

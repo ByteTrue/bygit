@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"bygit/internal/app"
 	"github.com/egoist/mygo/ui"
@@ -171,5 +172,81 @@ func runDesktopGit(t *testing.T, directory string, args ...string) {
 	command.Dir = directory
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, output)
+	}
+}
+
+func TestSourceControlShowsRealChangesAndReadOnlyDiffControls(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init"}, {"config", "user.name", "bygit tests"}, {"config", "user.email", "tests@example.invalid"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("old text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "."}, {"commit", "-m", "base"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("new text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	controller := app.NewController()
+	defer controller.Close()
+	if err := controller.OpenProject(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShell(controller)
+	shell.run = func(fn func()) { fn() }
+	shell.update = func(fn func()) { fn() }
+	tt := ui.NewTester(shell.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.Loading && len(s.Changes) == 1 })
+	tt.Frame()
+	if !tt.HasText("Working Tree") || !tt.HasText("note.txt") {
+		t.Fatalf("change list missing real Git change: %v", tt.Texts())
+	}
+	if err := tt.Click("note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopState(t, controller, func(s app.State) bool { return !s.DiffLoading && s.Diff != nil })
+	tt.Frame()
+	for _, label := range []string{"Split", "Inline", "Ignore whitespace", "Expand context"} {
+		if !tt.HasText(label) {
+			t.Fatalf("Diff View lacks %q control: %v", label, tt.Texts())
+		}
+	}
+	if err := tt.Click("Inline"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := controller.Snapshot().Diff.Layout; got != app.Inline {
+		t.Fatalf("layout = %v, want Inline", got)
+	}
+}
+
+func waitDesktopState(t *testing.T, controller *app.Controller, predicate func(app.State) bool) app.State {
+	t.Helper()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		state := controller.Snapshot()
+		if predicate(state) {
+			return state
+		}
+		select {
+		case <-controller.Updates():
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for desktop state: %#v", state)
+		}
 	}
 }

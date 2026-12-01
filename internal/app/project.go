@@ -13,8 +13,8 @@ var (
 	ErrNotRepository = errors.New("the current Project is not a Git repository")
 )
 
-// SourceControlState describes the repository backing Source Control.
-type SourceControlState struct {
+// RepositoryState describes the repository backing Source Control.
+type RepositoryState struct {
 	RepositoryRoot string
 }
 
@@ -49,18 +49,18 @@ func (c *Controller) CloneProject(ctx context.Context, source, destination strin
 }
 
 // SourceControl verifies that Source Control can operate on the open Project.
-func (c *Controller) SourceControl(ctx context.Context) (SourceControlState, error) {
+func (c *Controller) SourceControl(ctx context.Context) (RepositoryState, error) {
 	project := c.Snapshot().Project
 	if project.Root == "" {
-		return SourceControlState{}, ErrNoProject
+		return RepositoryState{}, ErrNoProject
 	}
 	if !project.IsRepository() {
-		return SourceControlState{}, ErrNotRepository
+		return RepositoryState{}, ErrNotRepository
 	}
 	if _, err := c.git.run(ctx, project.RepositoryRoot, "status", "status", "--porcelain=v1", "--untracked-files=all"); err != nil {
-		return SourceControlState{}, err
+		return RepositoryState{}, err
 	}
-	return SourceControlState{RepositoryRoot: project.RepositoryRoot}, nil
+	return RepositoryState{RepositoryRoot: project.RepositoryRoot}, nil
 }
 
 func sameDirectory(a, b string) bool {
