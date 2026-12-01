@@ -21,8 +21,11 @@ type shell struct {
 	pickProject          func() ([]string, error)
 	confirmDelete        func(string) (bool, error)
 	confirmBranchDelete  func(app.BranchDeleteConfirmation) (bool, error)
+	confirmRebase        func(app.RebaseConfirmation) (bool, error)
 	branchName           string
 	historyPath          string
+	rebaseTarget         string
+	cherryPickRevision   string
 	historyEditor        *editor.State
 	historyKey           string
 	editor               *editor.State
@@ -83,6 +86,14 @@ func newShell(controller *app.Controller) *shell {
 			Parent: s.window, Type: mygo.MessageWarning, Title: "Delete branch?",
 			Message: fmt.Sprintf("Delete %s?", confirmation.Name), Detail: confirmation.Impact,
 			Buttons: []string{"Cancel", "Delete"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+		})
+		return result.Button == 1, err
+	}
+	s.confirmRebase = func(confirmation app.RebaseConfirmation) (bool, error) {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Rebase branch?",
+			Message: "Rebase onto " + confirmation.Target + "?", Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Rebase"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return result.Button == 1, err
 	}

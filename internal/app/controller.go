@@ -119,6 +119,7 @@ type State struct {
 	Branches                   []Branch
 	CurrentBranch              string
 	History                    []HistoryCommit
+	Operation                  *HistoryOperation
 	HistoryPath                string
 	Version                    *FileVersion
 	CommitDiff                 *CommitDiff
@@ -149,6 +150,8 @@ type Controller struct {
 	pendingDiscard       *DiscardConfirmation
 	pendingBranchDelete  *BranchDeleteConfirmation
 	branchDeleteNonce    uint64
+	pendingRebase        *RebaseConfirmation
+	rebaseNonce          uint64
 	diffLayout           DiffLayout
 	diffIgnoreWhitespace bool
 	diffContextLines     int

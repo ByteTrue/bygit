@@ -57,6 +57,37 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 					s.showFileHistory()
 				}
 			})
+			ui.TextInput(c.Key("rebase-target"), &s.rebaseTarget).Label("Rebase onto").Placeholder("Target branch or commit").FillWidth()
+			if ui.Button(c, "Rebase").Disabled(s.rebaseTarget == "").Clicked() {
+				s.rebase()
+			}
+			ui.TextInput(c.Key("cherry-pick-revision"), &s.cherryPickRevision).Label("Cherry-pick commit").Placeholder("Commit to apply").FillWidth()
+			if ui.Button(c, "Cherry Pick").Disabled(s.cherryPickRevision == "").Clicked() {
+				s.cherryPick()
+			}
+			if operation := state.Operation; operation != nil {
+				name := "Cherry-pick"
+				if operation.Kind == app.OperationRebase {
+					name = "Rebase"
+				}
+				ui.Text(c, name+" paused: "+operation.Subject).Bold()
+				progress := shortRevision(operation.Commit)
+				if operation.Total > 0 {
+					progress = fmt.Sprintf("%d/%d · %s", operation.Step, operation.Total, progress)
+				}
+				ui.Text(c, progress).FontSize(11).TextColor(t.TextMuted)
+				ui.Row(c).Gap(4).Children(func() {
+					if ui.Button(c, "Continue "+name).Clicked() {
+						s.continueHistoryOperation(operation.Kind)
+					}
+					if ui.Button(c, "Skip "+name).Clicked() {
+						s.skipHistoryOperation(operation.Kind)
+					}
+					if ui.Button(c, "Abort "+name).Clicked() {
+						s.abortHistoryOperation(operation.Kind)
+					}
+				})
+			}
 			ui.TextInput(c.Key("history-path"), &s.historyPath).Label("History path").Placeholder("Project-relative file").FillWidth()
 			if len(state.History) > 0 {
 				ui.Scroll(c).Height(150).FillWidth().Children(func() {

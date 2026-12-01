@@ -178,10 +178,7 @@ func projectPath(root, name string) (string, error) {
 }
 
 func gitCommandError(result gitResult, err error) error {
-	detail := strings.TrimSpace(result.stderr)
-	if detail == "" {
-		detail = strings.TrimSpace(result.stdout)
-	}
+	detail := strings.TrimSpace(result.stdout + result.stderr)
 	if detail == "" {
 		detail = err.Error()
 	}

@@ -42,6 +42,10 @@ func cloneState(state State) State {
 	state.Changes = slices.Clone(state.Changes)
 	state.Branches = slices.Clone(state.Branches)
 	state.History = slices.Clone(state.History)
+	if state.Operation != nil {
+		operation := *state.Operation
+		state.Operation = &operation
+	}
 	if state.Version != nil {
 		version := *state.Version
 		state.Version = &version
@@ -81,6 +85,7 @@ func cloneEntries(entries []Entry) []Entry {
 func (c *Controller) resetSourceControlLocked() {
 	c.pendingDiscard = nil
 	c.pendingBranchDelete = nil
+	c.pendingRebase = nil
 	c.statusVersion++
 	c.diffVersion++
 	c.refreshVersion++
@@ -90,6 +95,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.Branches = nil
 	c.state.CurrentBranch = ""
 	c.state.History = nil
+	c.state.Operation = nil
 	c.state.HistoryPath = ""
 	c.state.Version = nil
 	c.state.CommitDiff = nil
@@ -149,8 +155,11 @@ func (c *Controller) RefreshSourceControl() {
 		var branches []Branch
 		var currentBranch string
 		var branchErr error
+		var operation *HistoryOperation
+		var operationErr error
 		if commandErr == nil && parseErr == nil {
 			branches, currentBranch, branchErr = readBranches(ctx, root)
+			operation, operationErr = readHistoryOperation(ctx, root)
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -159,10 +168,11 @@ func (c *Controller) RefreshSourceControl() {
 		}
 		c.state.Loading = false
 		c.state.IsRepository = commandErr == nil && parseErr == nil
-		if commandErr == nil && parseErr == nil && branchErr == nil {
+		if commandErr == nil && parseErr == nil && branchErr == nil && operationErr == nil {
 			c.state.Changes = changes
 			c.state.Branches = branches
 			c.state.CurrentBranch = currentBranch
+			c.state.Operation = operation
 			c.state.Notification = nil
 		} else {
 			err := parseErr
@@ -170,6 +180,8 @@ func (c *Controller) RefreshSourceControl() {
 				err = gitCommandError(result, commandErr)
 			} else if branchErr != nil {
 				err = branchErr
+			} else if operationErr != nil {
+				err = operationErr
 			}
 			c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
 		}
@@ -337,6 +349,11 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	c.mu.Unlock()
 	result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	changes, parseErr := parseGitStatus(result.stdout)
+	var operation *HistoryOperation
+	var operationErr error
+	if commandErr == nil && parseErr == nil {
+		operation, operationErr = readHistoryOperation(ctx, root)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if root != c.state.Project.Root || c.closed {
@@ -344,8 +361,11 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	}
 	c.state.Loading = false
 	c.state.IsRepository = commandErr == nil && parseErr == nil
-	if commandErr != nil || parseErr != nil {
+	if commandErr != nil || parseErr != nil || operationErr != nil {
 		err := parseErr
+		if operationErr != nil {
+			err = operationErr
+		}
 		if commandErr != nil {
 			err = gitCommandError(result, commandErr)
 		}
@@ -354,6 +374,7 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 		return err
 	}
 	c.state.Changes = changes
+	c.state.Operation = operation
 	c.state.Notification = nil
 	if preferred != nil {
 		for _, candidate := range changes {
