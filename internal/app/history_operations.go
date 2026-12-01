@@ -79,7 +79,7 @@ func (c *Controller) ConfirmRebase(ctx context.Context, confirmation RebaseConfi
 
 // ContinueRebase commits resolved conflicts and resumes the paused rebase.
 func (c *Controller) ContinueRebase(ctx context.Context) error {
-	return c.runHistoryOperation(ctx, "Could not continue rebase", "-c", "core.editor=true", "rebase", "--continue")
+	return c.runHistoryOperation(ctx, "Could not continue rebase", "rebase", "--continue")
 }
 
 // SkipRebase omits the paused commit and resumes the rebase.
@@ -110,7 +110,9 @@ func (c *Controller) runHistoryOperationLocked(ctx context.Context, summary stri
 	if len(unsaved) > 0 {
 		return fmt.Errorf("history operation: save or discard unsaved changes before continuing: %s", strings.Join(unsaved, ", "))
 	}
-	result, commandErr := runGit(ctx, root, args...)
+	// Force a no-op editor so continue never blocks on an interactive editor,
+	// even when the user's environment sets GIT_EDITOR or EDITOR.
+	result, commandErr := runGitInputEnv(ctx, root, "", []string{"GIT_EDITOR=true"}, args...)
 	if err := c.reloadDocumentsAfterBranchSwitch(root, canonicalRoot); err != nil {
 		return err
 	}

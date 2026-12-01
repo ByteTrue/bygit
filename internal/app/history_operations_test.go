@@ -553,6 +553,73 @@ func TestHistoryOperationStartPreservesDirtyAndStagedWork(t *testing.T) {
 	}
 }
 
+func TestHistoryOperationContinueDoesNotInvokeEditor(t *testing.T) {
+	t.Setenv("GIT_EDITOR", "false")
+	t.Run("cherry-pick", func(t *testing.T) {
+		root := newHistoryRepository(t)
+		main := strings.TrimSpace(git(t, root, "branch", "--show-current"))
+		git(t, root, "checkout", "-b", "feature")
+		writeFile(t, root, "note.txt", "feature\n")
+		git(t, root, "commit", "-am", "feature change")
+		feature := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
+		git(t, root, "checkout", main)
+		writeFile(t, root, "note.txt", "main\n")
+		git(t, root, "commit", "-am", "main change")
+		controller, err := app.OpenProject(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer controller.Close()
+		if err := controller.CherryPick(context.Background(), feature); err == nil {
+			t.Fatal("conflicting cherry-pick unexpectedly succeeded")
+		}
+		writeFile(t, root, "note.txt", "resolved\n")
+		if err := controller.StageChange(context.Background(), app.Change{Path: "note.txt", Area: app.Conflicts}); err != nil {
+			t.Fatal(err)
+		}
+		if err := controller.ContinueCherryPick(context.Background()); err != nil {
+			t.Fatalf("ContinueCherryPick must not invoke the user's editor: %v", err)
+		}
+		if state := controller.SourceControlState(); state.Operation != nil {
+			t.Fatalf("continued cherry-pick retained operation: %+v", state.Operation)
+		}
+	})
+
+	t.Run("rebase", func(t *testing.T) {
+		root := newHistoryRepository(t)
+		main := strings.TrimSpace(git(t, root, "branch", "--show-current"))
+		git(t, root, "checkout", "-b", "feature")
+		writeFile(t, root, "note.txt", "feature\n")
+		git(t, root, "commit", "-am", "feature change")
+		git(t, root, "checkout", main)
+		writeFile(t, root, "note.txt", "main\n")
+		git(t, root, "commit", "-am", "main change")
+		git(t, root, "checkout", "feature")
+		controller, err := app.OpenProject(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer controller.Close()
+		confirmation, err := controller.RequestRebase(main)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := controller.ConfirmRebase(context.Background(), confirmation); err == nil {
+			t.Fatal("conflicting rebase unexpectedly succeeded")
+		}
+		writeFile(t, root, "note.txt", "resolved\n")
+		if err := controller.StageChange(context.Background(), app.Change{Path: "note.txt", Area: app.Conflicts}); err != nil {
+			t.Fatal(err)
+		}
+		if err := controller.ContinueRebase(context.Background()); err != nil {
+			t.Fatalf("ContinueRebase must not invoke the user's editor: %v", err)
+		}
+		if state := controller.SourceControlState(); state.Operation != nil {
+			t.Fatalf("continued rebase retained operation: %+v", state.Operation)
+		}
+	})
+}
+
 func TestRefreshSourceControlDetectsExternallyPausedCherryPick(t *testing.T) {
 	root := newHistoryRepository(t)
 	main := strings.TrimSpace(git(t, root, "branch", "--show-current"))

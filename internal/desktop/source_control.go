@@ -15,6 +15,9 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 	ui.Column(c).Width(290).FillHeight().Padding(10, 8).Gap(8).Background(t.Surface).Children(func() {
 		ui.Row(c).Children(func() {
 			ui.Text(c, "Source Control").FontSize(12).Bold().Grow(1)
+			if ui.Button(c, "Remotes").Clicked() {
+				s.remotesExpanded = !s.remotesExpanded
+			}
 			if ui.Button(c, "Refresh").Clicked() {
 				s.controller.RefreshProject()
 			}
@@ -22,6 +25,7 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 		ui.Text(c, state.Project.Name).FontSize(12).TextColor(t.TextMuted)
 		if state.IsRepository {
 			ui.Text(c, "Current: "+state.CurrentBranch).FontSize(12).Bold()
+			s.remoteControls(c, state)
 			ui.TextInput(c.Key("branch-name"), &s.branchName).Label("Branch name").Placeholder("New or renamed branch").FillWidth()
 			ui.Row(c).Gap(6).Children(func() {
 				if ui.Button(c, "New Branch").Clicked() {

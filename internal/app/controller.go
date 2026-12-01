@@ -120,6 +120,7 @@ type State struct {
 	SelectedStash              *Stash
 	StashChanges               []Change
 	Branches                   []Branch
+	Remotes                    []Remote
 	CurrentBranch              string
 	Merge                      MergeState
 	History                    []HistoryCommit
@@ -131,6 +132,7 @@ type State struct {
 	Diff                       *DiffView
 	DiffLoading                bool
 	Notification               *Notification
+	RemoteOperation            *RemoteOperation
 	ExternalChangeNotification *Notification
 	Watching                   bool
 }
@@ -157,6 +159,8 @@ type Controller struct {
 	branchDeleteNonce    uint64
 	pendingRebase        *RebaseConfirmation
 	rebaseNonce          uint64
+	pendingRemoteChange  *RemoteChange
+	remoteChangeNonce    uint64
 	diffLayout           DiffLayout
 	diffIgnoreWhitespace bool
 	diffContextLines     int
@@ -168,6 +172,7 @@ type Controller struct {
 	searchQuery          string
 	searchAfter          int
 	searchCancel         context.CancelFunc
+	remoteCancel         context.CancelFunc
 	markdownRoot         string
 	watcherFactory       ProjectWatcherFactory
 	watcher              ProjectWatcher
@@ -175,6 +180,7 @@ type Controller struct {
 	browser              Browser
 	closed               bool
 	statusVersion        uint64
+	notificationSource   notificationSource
 	diffVersion          uint64
 	stashVersion         uint64
 	refreshVersion       uint64
