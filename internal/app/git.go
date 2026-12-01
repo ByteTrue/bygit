@@ -83,6 +83,13 @@ type Change struct {
 	Status  ChangeStatus
 }
 
+func (c Change) OldPathOrPath() string {
+	if c.OldPath != "" {
+		return c.OldPath
+	}
+	return c.Path
+}
+
 type gitResult struct {
 	command  string
 	stdout   string
@@ -91,10 +98,15 @@ type gitResult struct {
 }
 
 func runGit(ctx context.Context, root string, args ...string) (gitResult, error) {
+	return runGitInput(ctx, root, "", args...)
+}
+
+func runGitInput(ctx context.Context, root, input string, args ...string) (gitResult, error) {
 	allArgs := append([]string{"--no-optional-locks"}, args...)
 	cmd := exec.CommandContext(ctx, "git", allArgs...)
 	cmd.Dir = root
 	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Stdin = strings.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

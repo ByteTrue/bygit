@@ -100,6 +100,11 @@ func (c *Controller) OpenProject(ctx context.Context, path string) error {
 	c.state.Recoveries = recoveries
 	c.state.CloseRequest = nil
 	c.savedTexts = savedTexts
+	c.savedText = ""
+	c.drafts = make(map[documentKey]documentDraft)
+	c.diffLayout = Split
+	c.diffIgnoreWhitespace = false
+	c.diffContextLines = 3
 	c.resetSourceControlLocked()
 	c.resolvedRoot = canonicalRoot
 	c.markdownRoot = canonicalRoot
@@ -222,9 +227,11 @@ func (c *Controller) OpenDocument(ctx context.Context, relative string) error {
 		Name: filepath.Base(canonical),
 		Text: string(contents),
 	}
+	c.preserveActiveDraftLocked()
 	c.setActiveDocumentLocked(document)
 	c.state.Documents = append(c.state.Documents, c.state.Document)
 	c.savedTexts[c.state.Document.Path] = string(contents)
+	c.savedText = string(contents)
 	return c.saveSessionLocked()
 }
 
@@ -283,6 +290,9 @@ func (c *Controller) SaveDocument(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if document.Area == Staged {
+		return c.saveStagedDocument(ctx, root, document)
+	}
 	path := filepath.Join(root, filepath.FromSlash(document.Path))
 	if err := os.WriteFile(path, []byte(document.Text), 0o644); err != nil {
 		return fmt.Errorf("save document %s: %w", document.Path, err)
@@ -290,18 +300,93 @@ func (c *Controller) SaveDocument(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Document.Path == document.Path {
-		c.savedTexts[document.Path] = document.Text
-		c.state.Document.Dirty = c.state.Document.Text != document.Text
-		for i := range c.state.Documents {
-			if c.state.Documents[i].Path == document.Path {
-				c.state.Documents[i] = c.state.Document
-			}
-		}
+		c.completeSaveLocked(document)
 		if err := c.removeRecoveryLocked(c.state.Project.Root, document.Path); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (c *Controller) preserveActiveDraftLocked() {
+	current := c.state.Document
+	if current.Path != "" && current.Dirty {
+		c.drafts[documentKey{Path: current.Path, Area: current.Area}] = documentDraft{Text: current.Text}
+	}
+}
+
+// activateDocumentLocked switches diff files without discarding their unsaved drafts.
+func (c *Controller) activateDocumentLocked(path string, area ChangeArea, saved string) {
+	if current := c.state.Document; current.Path == path && current.Area == area && current.Dirty {
+		c.savedText = saved
+		c.state.Document.Dirty = current.Text != saved
+		return
+	}
+	c.preserveActiveDraftLocked()
+	document := Document{Path: path, Name: filepath.Base(path), Text: saved, Area: area}
+	if area != Staged {
+		for _, open := range c.state.Documents {
+			if open.Path == path && open.Dirty {
+				document.Text = open.Text
+				document.Dirty = true
+			}
+		}
+	}
+	key := documentKey{Path: path, Area: area}
+	if draft, ok := c.drafts[key]; ok {
+		document.Text = draft.Text
+		document.Dirty = draft.Text != saved
+		if !document.Dirty {
+			delete(c.drafts, key)
+		}
+	}
+	c.savedText = saved
+	if area != Staged {
+		c.savedTexts[path] = saved
+	}
+	c.setActiveDocumentLocked(document)
+}
+
+func (c *Controller) completeSaveLocked(document Document) {
+	key := documentKey{Path: document.Path, Area: document.Area}
+	if draft, ok := c.drafts[key]; ok && draft.Text == document.Text {
+		delete(c.drafts, key)
+	}
+	if c.state.Document.Path != document.Path || c.state.Document.Area != document.Area {
+		return
+	}
+	c.savedText = document.Text
+	c.state.Document.Dirty = c.state.Document.Text != document.Text
+	if c.state.Diff != nil && c.state.Diff.Path == document.Path && c.state.Diff.Area == document.Area {
+		c.state.Diff.Dirty = c.state.Document.Dirty
+	}
+	if document.Area == Staged {
+		return
+	}
+	c.savedTexts[document.Path] = document.Text
+	for i := range c.state.Documents {
+		if c.state.Documents[i].Path == document.Path {
+			c.state.Documents[i] = c.state.Document
+			c.state.Documents[i].Area = WorkingTree
+		}
+	}
+}
+
+func (c *Controller) hasUnsavedLocked(path string) bool {
+	if c.state.Document.Path == path && c.state.Document.Dirty {
+		return true
+	}
+	for _, document := range c.state.Documents {
+		if document.Path == path && document.Dirty {
+			return true
+		}
+	}
+	for key := range c.drafts {
+		if key.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 func scanDirectory(ctx context.Context, root, relative string) ([]Entry, error) {

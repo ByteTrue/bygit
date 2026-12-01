@@ -615,6 +615,423 @@ func TestStagedAndUntrackedSelectionsLoadTheirOwnDiffs(t *testing.T) {
 		}
 	}
 }
+func TestWorkingTreeDiffEditsSaveThroughTheSharedDocument(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "before\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "agent edit\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+	controller.SelectChange(state.Changes[0])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.DiffLoading && s.Diff != nil })
+	if !state.Diff.Editable || state.Diff.CurrentText != "agent edit\n" || state.Diff.OldText != "before\n" {
+		t.Fatalf("editable diff contents = %#v", state.Diff)
+	}
+	if state.Document.Path != "note.txt" || state.Document.Text != "agent edit\n" {
+		t.Fatalf("selected diff did not open the shared Text Editor document: %+v", state.Document)
+	}
+
+	if err := controller.EditDiff("human correction\nsecond line\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "agent edit\n" {
+		t.Fatalf("editing diff wrote disk before Save: %q", got)
+	}
+	if err := controller.SaveDiff(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "human correction\nsecond line\n" {
+		t.Fatalf("saved diff file = %q", got)
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && !s.DiffLoading && s.Diff != nil && s.Diff.CurrentText == "human correction\nsecond line\n"
+	})
+	if state.Document.Text != state.Diff.CurrentText || state.Document.Dirty || state.Diff.Dirty {
+		t.Fatalf("Text Editor and saved diff disagree: document=%+v diff=%+v", state.Document, state.Diff)
+	}
+	if diff := git(t, root, "diff", "--", "note.txt"); !strings.Contains(diff, "+human correction") || strings.Contains(diff, "+agent edit") {
+		t.Fatalf("Git diff did not refresh to saved contents:\n%s", diff)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contents
+}
+func TestStageChangeMovesTheSavedFileIntoTheRealGitIndex(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "before\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "ready to stage\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+
+	if err := controller.StageChange(context.Background(), state.Changes[0]); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "diff", "--cached", "--", "note.txt"); !strings.Contains(got, "+ready to stage") {
+		t.Fatalf("staged diff = %q", got)
+	}
+	if got := git(t, root, "diff", "--", "note.txt"); got != "" {
+		t.Fatalf("working tree still differs from index: %q", got)
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 1 && s.Changes[0].Area == app.Staged && s.Selected != nil && s.Selected.Area == app.Staged && s.Diff != nil && !s.DiffLoading
+	})
+	if state.Diff.CurrentText != "ready to stage\n" {
+		t.Fatalf("selected staged diff = %#v", state.Diff)
+	}
+}
+func TestUnstageChangeRestoresTheIndexWithoutRevertingWorkingText(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "staged\n")
+	git(t, root, "add", "note.txt")
+	writeFile(t, root, "note.txt", "working after staging\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		for _, change := range s.Changes {
+			if change.Area == app.Staged {
+				return !s.Loading
+			}
+		}
+		return false
+	})
+	staged := state.Changes[0]
+	if staged.Area != app.Staged {
+		staged = state.Changes[1]
+	}
+
+	if err := controller.UnstageChange(context.Background(), staged); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "show", ":note.txt"); got != "base\n" {
+		t.Fatalf("index after unstage = %q", got)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "working after staging\n" {
+		t.Fatalf("unstage changed working text = %q", got)
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 1 && s.Changes[0].Area == app.WorkingTree && s.Diff != nil && !s.DiffLoading
+	})
+	if state.Diff.CurrentText != "working after staging\n" {
+		t.Fatalf("working diff after unstage = %#v", state.Diff)
+	}
+}
+func TestStageChangeRejectsUnsavedDiffWithoutTouchingTheIndex(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "saved working\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+	controller.SelectChange(state.Changes[0])
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && !s.DiffLoading })
+	if err := controller.EditDiff("unsaved human work\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	err = controller.StageChange(context.Background(), state.Changes[0])
+	if err == nil || !strings.Contains(err.Error(), "unsaved") {
+		t.Fatalf("StageChange error = %v, want unsaved-edit protection", err)
+	}
+	if got := git(t, root, "show", ":note.txt"); got != "base\n" {
+		t.Fatalf("index changed despite unsaved edit: %q", got)
+	}
+	if got := controller.Snapshot().Document.Text; got != "unsaved human work\n" {
+		t.Fatalf("unsaved edit was lost: %q", got)
+	}
+}
+func TestSwitchingDiffFilesPreservesEachUnsavedEdit(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "a.txt", "a base\n")
+	writeFile(t, root, "b.txt", "b base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "a.txt", "a agent\n")
+	writeFile(t, root, "b.txt", "b agent\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 2 })
+	controller.SelectChange(state.Changes[0])
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.Path == "a.txt" && !s.DiffLoading })
+	if err := controller.EditDiff("a unsaved human\n"); err != nil {
+		t.Fatal(err)
+	}
+	controller.SelectChange(state.Changes[1])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.Path == "b.txt" && !s.DiffLoading })
+	if state.Document.Text != "b agent\n" || state.Document.Dirty {
+		t.Fatalf("second file did not open cleanly: %+v", state.Document)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "a.txt"))); got != "a agent\n" {
+		t.Fatalf("switching files wrote unsaved text: %q", got)
+	}
+	controller.SelectChange(state.Changes[0])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.Path == "a.txt" && !s.DiffLoading })
+	if state.Document.Text != "a unsaved human\n" || !state.Document.Dirty || state.Diff.CurrentText != "a unsaved human\n" || !state.Diff.Dirty {
+		t.Fatalf("first file draft was not restored: document=%+v diff=%+v", state.Document, state.Diff)
+	}
+}
+func TestDiscardRequiresConfirmationAndRestoresWorkingTreeFromIndex(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "safe base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "disposable agent edit\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+
+	confirmation, err := controller.RequestDiscard(state.Changes[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirmation.Path != "note.txt" || !strings.Contains(confirmation.Impact, "working-tree") {
+		t.Fatalf("discard confirmation = %+v", confirmation)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "disposable agent edit\n" {
+		t.Fatalf("requesting confirmation changed the file: %q", got)
+	}
+	controller.CancelDiscard()
+	if err := controller.ConfirmDiscard(context.Background(), confirmation); err == nil {
+		t.Fatal("canceled discard was still confirmed")
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "disposable agent edit\n" {
+		t.Fatalf("cancel changed the file: %q", got)
+	}
+	confirmation, err = controller.RequestDiscard(state.Changes[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ConfirmDiscard(context.Background(), confirmation); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "safe base\n" {
+		t.Fatalf("discard did not restore index contents: %q", got)
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading })
+	if len(state.Changes) != 0 || state.Diff != nil {
+		t.Fatalf("discarded change remains in Source Control: %+v", state)
+	}
+}
+func TestConfirmedDiscardDeletesOnlyTheUntrackedFile(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	writeFile(t, root, "new.txt", "not in Git\n")
+	writeFile(t, root, "keep.txt", "also untracked\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 2 })
+	confirmation, err := controller.RequestDiscard(state.Changes[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirmation.Path != "new.txt" || !strings.Contains(confirmation.Impact, "Permanently delete untracked file") {
+		t.Fatalf("untracked impact = %q", confirmation.Impact)
+	}
+	if err := controller.ConfirmDiscard(context.Background(), confirmation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "new.txt")); !os.IsNotExist(err) {
+		t.Fatalf("untracked file still exists or stat failed unexpectedly: %v", err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "keep.txt"))); got != "also untracked\n" {
+		t.Fatalf("unrelated untracked file changed: %q", got)
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 1 })
+	if state.Changes[0].Path != "keep.txt" {
+		t.Fatalf("remaining changes = %+v", state.Changes)
+	}
+}
+func TestGitMutationsProtectUnsavedEditsForTheSamePath(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "staged\n")
+	git(t, root, "add", "note.txt")
+	writeFile(t, root, "note.txt", "saved working\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 2 })
+	working, staged := state.Changes[0], state.Changes[1]
+	controller.SelectChange(working)
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && !s.DiffLoading })
+	if err := controller.EditDiff("precious unsaved\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.UnstageChange(context.Background(), staged); err == nil || !strings.Contains(err.Error(), "unsaved") {
+		t.Fatalf("UnstageChange error = %v, want unsaved-edit protection", err)
+	}
+	if _, err := controller.RequestDiscard(working); err == nil || !strings.Contains(err.Error(), "unsaved") {
+		t.Fatalf("RequestDiscard error = %v, want unsaved-edit protection", err)
+	}
+	if got := git(t, root, "show", ":note.txt"); got != "staged\n" {
+		t.Fatalf("protected operations changed index: %q", got)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "saved working\n" {
+		t.Fatalf("protected operations wrote working file: %q", got)
+	}
+	if got := controller.Snapshot().Document.Text; got != "precious unsaved\n" {
+		t.Fatalf("protected operations lost draft: %q", got)
+	}
+}
+func TestStagedDiffSaveUpdatesOnlyTheIndexBlob(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "note.txt", "base\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "note.txt", "staged\n")
+	git(t, root, "add", "note.txt")
+	writeFile(t, root, "note.txt", "different working version\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 2 })
+	controller.SelectChange(state.Changes[1])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return s.Diff != nil && s.Diff.Area == app.Staged && !s.DiffLoading
+	})
+	if !state.Diff.Editable || state.Diff.OldText != "base\n" || state.Diff.CurrentText != "staged\n" {
+		t.Fatalf("staged diff is not an editable index view: %#v", state.Diff)
+	}
+	if err := controller.EditDiff("corrected staged version\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.SaveDiff(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "show", ":note.txt"); got != "corrected staged version\n" {
+		t.Fatalf("index blob = %q", got)
+	}
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "different working version\n" {
+		t.Fatalf("saving staged diff overwrote working file: %q", got)
+	}
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && s.Diff != nil && !s.DiffLoading && s.Diff.Area == app.Staged && s.Diff.CurrentText == "corrected staged version\n"
+	})
+	if state.Document.Dirty || state.Diff.Dirty {
+		t.Fatalf("saved staged diff remains dirty: document=%+v diff=%+v", state.Document, state.Diff)
+	}
+	if err := controller.OpenDocument(context.Background(), "note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if got := controller.Snapshot().Document.Text; got != "different working version\n" {
+		t.Fatalf("Text Editor did not return to working version: %q", got)
+	}
+}
+func TestDiffOptionsAndUnsavedTextSurviveFileSelection(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init")
+	git(t, root, "config", "user.name", "bygit tests")
+	git(t, root, "config", "user.email", "tests@example.invalid")
+	writeFile(t, root, "a.txt", "a old\n")
+	writeFile(t, root, "b.txt", "b old\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", "base")
+	writeFile(t, root, "a.txt", "a new\n")
+	writeFile(t, root, "b.txt", "b new\n")
+	controller, err := app.OpenProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	controller.RefreshSourceControl()
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return !s.Loading && len(s.Changes) == 2 })
+	controller.SelectChange(state.Changes[0])
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.Path == "a.txt" && !s.DiffLoading })
+	controller.SetDiffLayout(app.Inline)
+	controller.ToggleIgnoreWhitespace()
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.IgnoreWhitespace && !s.DiffLoading })
+	controller.ExpandDiffContext()
+	waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.ContextLines > 3 && !s.DiffLoading })
+	if err := controller.EditDiff("a precious draft\n"); err != nil {
+		t.Fatal(err)
+	}
+	state = controller.Snapshot()
+	controller.SelectChange(state.Changes[1])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.Path == "b.txt" && !s.DiffLoading })
+	if state.Diff.Layout != app.Inline || !state.Diff.IgnoreWhitespace || state.Diff.ContextLines <= 3 {
+		t.Fatalf("diff options reset across files: %+v", state.Diff)
+	}
+	controller.SelectChange(state.Changes[0])
+	state = waitForSourceControl(t, controller, func(s app.SourceControlState) bool { return s.Diff != nil && s.Diff.Path == "a.txt" && !s.DiffLoading })
+	if state.Document.Text != "a precious draft\n" || !state.Document.Dirty || !state.Diff.Dirty {
+		t.Fatalf("draft lost after round trip: document=%+v diff=%+v", state.Document, state.Diff)
+	}
+}
 
 type fakeSystem struct {
 	locale string

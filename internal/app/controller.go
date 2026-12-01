@@ -69,6 +69,7 @@ type Document struct {
 	Name  string
 	Text  string
 	Dirty bool
+	Area  ChangeArea
 }
 
 type Recovery struct {
@@ -118,33 +119,48 @@ type State struct {
 	Notification *Notification
 }
 
+type documentKey struct {
+	Path string
+	Area ChangeArea
+}
+
+type documentDraft struct {
+	Text string
+}
+
 type Controller struct {
-	opMu          sync.Mutex
-	mu            sync.RWMutex
-	state         State
-	savedTexts    map[string]string
-	git           systemGit
-	stateDir      string
-	configErr     error
-	resolvedRoot  string
-	platform      Platform
-	searchQuery   string
-	searchAfter   int
-	searchCancel  context.CancelFunc
-	markdownRoot  string
-	markdown      markdownView
-	browser       Browser
-	closed        bool
-	statusVersion uint64
-	diffVersion   uint64
-	updates       chan struct{}
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	system        System
-	configDir     string
-	locale        string
-	dark          bool
+	opMu                 sync.Mutex
+	mu                   sync.RWMutex
+	state                State
+	savedText            string
+	savedTexts           map[string]string
+	drafts               map[documentKey]documentDraft
+	pendingDiscard       *DiscardConfirmation
+	diffLayout           DiffLayout
+	diffIgnoreWhitespace bool
+	diffContextLines     int
+	git                  systemGit
+	stateDir             string
+	configErr            error
+	resolvedRoot         string
+	platform             Platform
+	searchQuery          string
+	searchAfter          int
+	searchCancel         context.CancelFunc
+	markdownRoot         string
+	markdown             markdownView
+	browser              Browser
+	closed               bool
+	statusVersion        uint64
+	diffVersion          uint64
+	updates              chan struct{}
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	wg                   sync.WaitGroup
+	system               System
+	configDir            string
+	locale               string
+	dark                 bool
 }
 
 type storedRecovery struct {
@@ -180,6 +196,7 @@ func newController(stateDir string, configErr error, browsers ...Browser) *Contr
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Controller{
 		state: State{Sidebar: SidebarExplorer, Preferences: defaultPreferences()}, savedTexts: make(map[string]string),
+		drafts: make(map[documentKey]documentDraft), diffContextLines: 3,
 		stateDir: stateDir, configErr: configErr, updates: make(chan struct{}, 1),
 		ctx: ctx, cancel: cancel, browser: browser, platform: systemPlatform{},
 	}
@@ -233,7 +250,11 @@ func (c *Controller) SelectDocument(relative string) error {
 	defer c.mu.Unlock()
 	for _, document := range c.state.Documents {
 		if document.Path == relative {
+			c.preserveActiveDraftLocked()
+			document.Area = WorkingTree
 			c.setActiveDocumentLocked(document)
+			c.savedText = c.savedTexts[relative]
+			delete(c.drafts, documentKey{Path: relative, Area: WorkingTree})
 			return c.saveSessionLocked()
 		}
 	}

@@ -1,9 +1,11 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 
 	"bygit/internal/app"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -65,11 +67,27 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			if ui.Button(c, "Expand context").Disabled(state.Diff.ContextLines > 3).Clicked() {
 				s.controller.ExpandDiffContext()
 			}
+			if state.Diff.Editable && ui.Button(c, "Save Diff").Disabled(!state.Diff.Dirty).Clicked() {
+				s.saveDiff()
+			}
+			switch state.Selected.Area {
+			case app.WorkingTree, app.Untracked, app.Conflicts:
+				if ui.Button(c, "Stage").Clicked() {
+					s.stageSelected()
+				}
+			case app.Staged:
+				if ui.Button(c, "Unstage").Clicked() {
+					s.unstageSelected()
+				}
+			}
+			if state.Selected.Area == app.WorkingTree || state.Selected.Area == app.Untracked {
+				if ui.Button(c, "Discard").Clicked() {
+					s.discardSelected()
+				}
+			}
 		})
 		if state.DiffLoading {
 			ui.Text(c, "Loading diff…").Padding(12, 12).TextColor(t.TextMuted)
-			s.diff = nil
-			s.diffKey = ""
 			return
 		}
 		if state.Diff == nil {
@@ -79,14 +97,79 @@ func (s *shell) sourceControl(c *ui.Context, state app.State) {
 			ui.Text(c, "Binary file; no text diff is available.").Padding(12, 12)
 			return
 		}
-		if len(state.Diff.Hunks) == 0 {
-			ui.Text(c, "No text changes with the current options.").Padding(12, 12).TextColor(t.TextMuted)
-			return
-		}
-		s.syncDiff(state.Diff)
+		s.syncDiff(state.Project.Root, state.Diff)
 		if s.diff != nil {
 			editor.DiffView(c, s.diff).Grow(1).FillWidth()
+			if s.diff.Editable && s.diff.New != nil {
+				_ = s.controller.EditDiff(s.diff.New.String())
+				s.diffTexts[s.diffKey] = s.diff.New.String()
+			}
 		}
+	})
+}
+
+func (s *shell) stageSelected() {
+	state := s.controller.Snapshot()
+	if state.Selected == nil {
+		return
+	}
+	change := *state.Selected
+	s.run(func() {
+		if err := s.controller.StageChange(context.Background(), change); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) unstageSelected() {
+	state := s.controller.Snapshot()
+	if state.Selected == nil {
+		return
+	}
+	change := *state.Selected
+	s.run(func() {
+		if err := s.controller.UnstageChange(context.Background(), change); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
+	})
+}
+
+func (s *shell) discardSelected() {
+	state := s.controller.Snapshot()
+	if state.Selected == nil {
+		return
+	}
+	confirmation, err := s.controller.RequestDiscard(*state.Selected)
+	if err != nil {
+		s.err = fmt.Sprint(err)
+		return
+	}
+	s.run(func() {
+		result, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: s.window, Type: mygo.MessageWarning, Title: "Discard changes?",
+			Message: confirmation.Path, Detail: confirmation.Impact,
+			Buttons: []string{"Cancel", "Discard"}, DefaultButton: 0, CancelButton: 0,
+			DestructiveButtons: []int{1},
+		})
+		if err != nil {
+			s.controller.CancelDiscard()
+			s.setError(err)
+			return
+		}
+		if result.Button != 1 {
+			s.controller.CancelDiscard()
+			s.update(func() {})
+			return
+		}
+		if err := s.controller.ConfirmDiscard(context.Background(), confirmation); err != nil {
+			s.setError(err)
+			return
+		}
+		s.update(func() {})
 	})
 }
 
@@ -105,14 +188,27 @@ func areaName(area app.ChangeArea) string {
 	}
 }
 
-func (s *shell) syncDiff(diff *app.DiffView) {
-	key := fmt.Sprintf("%s\x00%d\x00%t\x00%d", diff.Path, diff.Area, diff.IgnoreWhitespace, diff.ContextLines)
+func (s *shell) syncDiff(root string, diff *app.DiffView) {
+	key := fmt.Sprintf("%s\x00%s\x00%s\x00%d", root, diff.Path, diff.OldPath, diff.Area)
 	layout := editor.DiffSplit
 	if diff.Layout == app.Inline {
 		layout = editor.DiffUnified
 	}
-	if s.diff != nil && s.diffKey == key {
-		s.diff.Layout = layout
+	if state := s.diffStates[key]; state != nil {
+		state.Layout = layout
+		state.Editable = diff.Editable
+		state.ExpandUnchanged = diff.ContextLines > 3
+		if state.Old.String() != diff.OldText {
+			state.Old.Edit(editor.Edit{Start: 0, End: state.Old.Len(), Text: diff.OldText})
+		}
+		if diff.Editable && state.New.String() != s.diffTexts[key] {
+			_ = s.controller.EditDiff(state.New.String())
+		} else if !diff.Dirty && state.New.String() != diff.CurrentText {
+			state.New.Edit(editor.Edit{Start: 0, End: state.New.Len(), Text: diff.CurrentText})
+		}
+		s.diffTexts[key] = state.New.String()
+		s.diff = state
+		s.diffKey = key
 		return
 	}
 	patch := editor.FilePatch{OldName: diff.OldPath, NewName: diff.Path, Binary: diff.Binary}
@@ -139,9 +235,15 @@ func (s *shell) syncDiff(diff *app.DiffView) {
 		}
 		patch.Hunks = append(patch.Hunks, converted)
 	}
-	state := &editor.DiffState{Inline: editor.DiffInlineChar, ExpandUnchanged: diff.ContextLines > 3}
-	state.SetPatch(patch)
+	state := &editor.DiffState{Inline: editor.DiffInlineChar, ExpandUnchanged: diff.ContextLines > 3, Editable: diff.Editable}
+	if err := state.SetPatchFiles(patch, diff.OldText, diff.CurrentText); err != nil {
+		s.err = fmt.Sprintf("prepare diff: %v", err)
+		s.diff = nil
+		return
+	}
 	state.Layout = layout
+	s.diffStates[key] = state
+	s.diffTexts[key] = diff.CurrentText
 	s.diff = state
 	s.diffKey = key
 }
