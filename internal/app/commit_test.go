@@ -348,7 +348,7 @@ func TestCommitWithoutStagedChangesFailsLikeSystemGit(t *testing.T) {
 	}
 }
 
-func TestUndoCommitRejectsRootCommitWithoutChangingRepository(t *testing.T) {
+func TestUndoCommitRemovesRootCommitAndLeavesFilesUntracked(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init")
 	git(t, root, "config", "user.name", "bygit tests")
@@ -356,25 +356,32 @@ func TestUndoCommitRejectsRootCommitWithoutChangingRepository(t *testing.T) {
 	writeFile(t, root, "note.txt", "root\n")
 	git(t, root, "add", "note.txt")
 	git(t, root, "commit", "-m", "root")
-	head := strings.TrimSpace(git(t, root, "rev-parse", "HEAD"))
 	controller, err := app.OpenProject(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer controller.Close()
 
-	err = controller.UndoCommit(context.Background())
-	if err == nil {
-		t.Fatal("UndoCommit on root commit succeeded")
+	if err := controller.UndoCommit(context.Background()); err != nil {
+		t.Fatalf("UndoCommit on root commit: %v", err)
 	}
-	if got := strings.TrimSpace(git(t, root, "rev-parse", "HEAD")); got != head {
-		t.Fatalf("failed undo moved HEAD to %s", got)
+	if _, err := runGit(root, "rev-parse", "--verify", "HEAD"); err == nil {
+		t.Fatal("undo of root commit left HEAD pointing at a commit")
 	}
-	if got := git(t, root, "show", ":note.txt"); got != "root\n" {
-		t.Fatalf("failed undo changed index: %q", got)
+	if got := git(t, root, "status", "--porcelain=v1", "--untracked-files=all"); got != "?? note.txt\n" {
+		t.Fatalf("status after root undo = %q, want untracked note.txt", got)
 	}
-	notification := controller.SourceControlState().Notification
-	if notification == nil || notification.Success || notification.Summary != "Could not undo commit" || !strings.Contains(notification.Detail, "git --no-optional-locks reset --soft HEAD~1") {
-		t.Fatalf("root undo diagnostic = %+v", notification)
+	if got := string(mustReadFile(t, filepath.Join(root, "note.txt"))); got != "root\n" {
+		t.Fatalf("root undo changed working tree = %q", got)
+	}
+	state := waitForSourceControl(t, controller, func(s app.SourceControlState) bool {
+		return !s.Loading && len(s.Changes) == 1 && s.Changes[0].Area == app.Untracked
+	})
+	if state.Changes[0].Path != "note.txt" || state.Changes[0].Status != app.Added {
+		t.Fatalf("root undo changes = %+v", state.Changes)
+	}
+	notification := state.Notification
+	if notification == nil || !notification.Success || notification.Summary != "Commit undone" {
+		t.Fatalf("root undo notification = %+v", notification)
 	}
 }

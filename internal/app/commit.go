@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 )
 
@@ -53,6 +54,8 @@ func (c *Controller) Commit(ctx context.Context, options CommitOptions) error {
 }
 
 // UndoCommit soft-resets the latest commit, keeping its contents in the index.
+// Like VS Code, undoing the repository's first commit removes HEAD and unstages
+// everything, leaving the files untracked in the working tree.
 func (c *Controller) UndoCommit(ctx context.Context) error {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
@@ -63,7 +66,27 @@ func (c *Controller) UndoCommit(ctx context.Context) error {
 		preferred = &Change{Path: c.state.Selected.Path, Area: Staged}
 	}
 	c.mu.RUnlock()
-	result, err := runGit(ctx, root, "reset", "--soft", "HEAD~1")
+	parents, err := runGit(ctx, root, "rev-list", "--parents", "-n", "1", "HEAD")
+	if err != nil {
+		return c.publishGitError("Could not undo commit", parents, err)
+	}
+	fields := strings.Fields(parents.stdout)
+	if len(fields) == 0 {
+		return c.publishGitError("Could not undo commit", parents, fmt.Errorf("HEAD does not point to a commit"))
+	}
+	var result gitResult
+	if len(fields) == 1 {
+		result, err = runGit(ctx, root, "update-ref", "-d", "HEAD")
+		if err == nil {
+			var unstaged gitResult
+			unstaged, err = runGit(ctx, root, "reset", "-q")
+			result.command += "\n" + unstaged.command
+			result.stdout += unstaged.stdout
+			result.stderr += unstaged.stderr
+		}
+	} else {
+		result, err = runGit(ctx, root, "reset", "--soft", "HEAD~1")
+	}
 	if err != nil {
 		return c.publishGitError("Could not undo commit", result, err)
 	}
