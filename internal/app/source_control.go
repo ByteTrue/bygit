@@ -40,6 +40,7 @@ func (c *Controller) SourceControlState() State {
 func cloneState(state State) State {
 	state.Entries = cloneEntries(state.Entries)
 	state.Changes = slices.Clone(state.Changes)
+	state.Submodules = slices.Clone(state.Submodules)
 	state.Stashes = slices.Clone(state.Stashes)
 	state.StashChanges = slices.Clone(state.StashChanges)
 	if state.SelectedStash != nil {
@@ -93,6 +94,7 @@ func (c *Controller) resetSourceControlLocked() {
 	c.state.IsRepository = false
 	c.state.Loading = false
 	c.state.Changes = nil
+	c.state.Submodules = nil
 	c.state.Stashes = nil
 	c.pendingStashDeletion = nil
 	c.state.SelectedStash = nil
@@ -146,6 +148,10 @@ func (c *Controller) RefreshSourceControl() {
 	c.statusVersion++
 	version := c.statusVersion
 	root := c.state.Project.Root
+	submoduleRoot := c.state.Project.RepositoryRoot
+	if submoduleRoot == "" {
+		submoduleRoot = root
+	}
 	ctx := c.ctx
 	c.state.Loading = true
 	c.wg.Add(1)
@@ -154,18 +160,22 @@ func (c *Controller) RefreshSourceControl() {
 
 	go func() {
 		defer c.wg.Done()
-		result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-		changes, parseErr := parseGitStatus(result.stdout)
+		changes, _, statusErr := readSourceControlStatus(ctx, root)
 		var stashes []Stash
 		var branches []Branch
 		var currentBranch string
-		var stashErr, branchErr error
-		if commandErr == nil && parseErr == nil {
+		var submodules []Submodule
+		var stashErr, branchErr, submoduleErr error
+		if statusErr == nil {
 			stashes, stashErr = loadStashes(ctx, root)
 			if stashErr != nil {
-				parseErr = stashErr
+				statusErr = stashErr
 			}
 			branches, currentBranch, branchErr = readBranches(ctx, root)
+			submodules, submoduleErr = loadSubmodules(ctx, submoduleRoot)
+			if submoduleErr == nil {
+				annotateSubmodules(changes, submodules)
+			}
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -173,9 +183,10 @@ func (c *Controller) RefreshSourceControl() {
 			return
 		}
 		c.state.Loading = false
-		c.state.IsRepository = commandErr == nil && parseErr == nil
-		if commandErr == nil && parseErr == nil && branchErr == nil {
+		c.state.IsRepository = statusErr == nil
+		if statusErr == nil && branchErr == nil {
 			c.state.Changes = changes
+			c.state.Submodules = submodules
 			c.state.Stashes = stashes
 			if c.state.SelectedStash != nil && !slices.Contains(stashes, *c.state.SelectedStash) {
 				c.stashVersion++
@@ -189,17 +200,54 @@ func (c *Controller) RefreshSourceControl() {
 			c.state.Branches = branches
 			c.state.CurrentBranch = currentBranch
 			c.state.Notification = nil
+			if submoduleErr != nil {
+				c.state.Notification = &Notification{Summary: "Source Control could not read submodules", Detail: submoduleErr.Error()}
+			} else {
+				c.state.Notification = submoduleAttentionNotification(submodules)
+			}
 		} else {
-			err := parseErr
-			if commandErr != nil {
-				err = gitCommandError(result, commandErr)
-			} else if branchErr != nil {
+			err := statusErr
+			if err == nil {
 				err = branchErr
 			}
 			c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
 		}
 		c.signalLocked()
 	}()
+}
+
+// readSourceControlStatus avoids letting one broken submodule hide every other
+// change in the Project. Git still owns the status interpretation; the fallback
+// only tells Git to skip submodules.
+func readSourceControlStatus(ctx context.Context, root string) ([]Change, gitResult, error) {
+	result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	changes, parseErr := parseGitStatus(result.stdout)
+	if commandErr == nil && parseErr == nil {
+		return changes, result, nil
+	}
+	fallbackResult, fallbackErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all")
+	fallbackChanges, fallbackParseErr := parseGitStatus(fallbackResult.stdout)
+	if fallbackErr == nil && fallbackParseErr == nil {
+		return fallbackChanges, fallbackResult, nil
+	}
+	if commandErr != nil {
+		return nil, result, gitCommandError(result, commandErr)
+	}
+	return nil, result, parseErr
+}
+
+func submoduleAttentionNotification(submodules []Submodule) *Notification {
+	for _, submodule := range submodules {
+		if !submodule.State.NeedsAttention() {
+			continue
+		}
+		detail := fmt.Sprintf("%s: %s", submodule.Path, submodule.Detail)
+		if submodule.Resolution != "" {
+			detail += "\n" + submodule.Resolution
+		}
+		return &Notification{Summary: "Some submodules need attention", Detail: detail}
+	}
+	return nil
 }
 
 // SelectChange asynchronously loads a selected file's real Git diff.
@@ -361,15 +409,25 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 	c.mu.Lock()
 	c.statusVersion++
 	root := c.state.Project.Root
+	submoduleRoot := c.state.Project.RepositoryRoot
+	if submoduleRoot == "" {
+		submoduleRoot = root
+	}
 	c.mu.Unlock()
-	result, commandErr := runGit(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-	changes, parseErr := parseGitStatus(result.stdout)
+	changes, _, statusErr := readSourceControlStatus(ctx, root)
 	var stashes []Stash
-	if commandErr == nil && parseErr == nil {
+	var submodules []Submodule
+	var submoduleErr error
+	if statusErr == nil {
 		var stashErr error
 		stashes, stashErr = loadStashes(ctx, root)
 		if stashErr != nil {
-			commandErr = stashErr
+			statusErr = stashErr
+		} else {
+			submodules, submoduleErr = loadSubmodules(ctx, submoduleRoot)
+			if submoduleErr == nil {
+				annotateSubmodules(changes, submodules)
+			}
 		}
 	}
 	c.mu.Lock()
@@ -378,19 +436,21 @@ func (c *Controller) refreshSourceControlNow(ctx context.Context, preferred *Cha
 		return fmt.Errorf("refresh Source Control: Project changed")
 	}
 	c.state.Loading = false
-	c.state.IsRepository = commandErr == nil && parseErr == nil
-	if commandErr != nil || parseErr != nil {
-		err := parseErr
-		if commandErr != nil {
-			err = gitCommandError(result, commandErr)
-		}
-		c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: err.Error()}
+	c.state.IsRepository = statusErr == nil
+	if statusErr != nil {
+		c.state.Notification = &Notification{Summary: "Source Control could not read Git status", Detail: statusErr.Error()}
 		c.signalLocked()
-		return err
+		return statusErr
 	}
 	c.state.Changes = changes
+	c.state.Submodules = submodules
 	c.state.Stashes = stashes
 	c.state.Notification = nil
+	if submoduleErr != nil {
+		c.state.Notification = &Notification{Summary: "Source Control could not read submodules", Detail: submoduleErr.Error()}
+	} else {
+		c.state.Notification = submoduleAttentionNotification(submodules)
+	}
 	if preferred == nil && c.state.SelectedStash != nil && slices.Contains(stashes, *c.state.SelectedStash) {
 		c.signalLocked()
 		return nil
